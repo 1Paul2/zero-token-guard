@@ -1,0 +1,53 @@
+name: Bug report
+description: zero-token-guard crashed, blocked your work or did something unexpected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! If the problem is a finding on code that is actually safe, use the
+        **False positive** template instead. Do not paste real secrets or personal data.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `zero-token-guard ...`
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output or error message
+      description: Paste the exact output. It is formatted as code automatically.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: zero-token-guard version
+      placeholder: output of `zero-token-guard --version`
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      placeholder: output of `python --version`

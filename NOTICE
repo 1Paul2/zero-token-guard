@@ -1,0 +1,21 @@
+zero-token-guard
+Copyright (c) 2026 Poll Garro Vargas and contributors
+Licensed under the MIT License (see LICENSE).
+
+This project is written from scratch. It does not include, execute or require any of the
+projects below. They are credited because their ideas inspired parts of the design.
+If a pattern or text is ever adapted from one of them, its license notice is added here.
+
+- gitleaks (https://github.com/gitleaks/gitleaks), MIT License.
+  Inspiration for the built-in secrets detector.
+
+- slopcheck, MIT License.
+  Inspiration for the hallucinated package detector.
+
+- OpenSSF "Security-Focused Guide for AI Code Assistant Instructions"
+  (https://best.openssf.org/Security-Focused-Guide-for-AI-Code-Assistant-Instructions).
+  Inspiration for the minimal CLAUDE.md snippet. Its license will be checked and recorded
+  here before any wording based on it is added (issue #31).
+
+Rules are written from public standards: OWASP Top 10, OWASP Cheat Sheet Series and
+MITRE CWE.

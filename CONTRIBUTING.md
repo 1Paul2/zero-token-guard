@@ -1,0 +1,97 @@
+# Contributing to zero-token-guard
+
+Thanks for helping! This guide gets you from a fresh clone to running the tests, and explains
+the few rules every change must follow. The full design is in
+[PROJECT_BRIEF.md](PROJECT_BRIEF.md).
+
+## Pick a task
+
+- Every task is an [issue](https://github.com/1Paul2/zero-token-guard/issues), grouped by
+  [milestone](https://github.com/1Paul2/zero-token-guard/milestones). Issues labeled
+  `good first issue` are small and self-contained.
+- **Comment on the issue before you start**, so two people do not work on the same thing.
+- One issue per pull request. Each issue has a "Done when" checklist: the pull request is ready
+  when every box can be ticked.
+- Ideas and questions that are not a concrete task yet go to
+  [Discussions](https://github.com/1Paul2/zero-token-guard/discussions).
+
+## Set up the project
+
+You need **Python 3.11 or newer** and git.
+
+```bash
+git clone https://github.com/1Paul2/zero-token-guard.git
+cd zero-token-guard
+python -m venv .venv
+```
+
+Activate the virtual environment:
+
+| System | Command |
+|---|---|
+| Windows (PowerShell) | `.venv\Scripts\Activate.ps1` |
+| Windows (cmd) | `.venv\Scripts\activate.bat` |
+| macOS / Linux | `source .venv/bin/activate` |
+
+> On Windows, if PowerShell refuses to run the script, allow it for your user once with
+> `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+Install the project in editable mode with the development tools:
+
+```bash
+python -m pip install -e ".[dev]"
+```
+
+Check that it works:
+
+```bash
+zero-token-guard --version
+```
+
+## Run the checks
+
+These are the same checks the CI runs on Windows, macOS and Linux:
+
+```bash
+ruff check .            # lint
+ruff format --check .   # formatting (run `ruff format .` to fix it)
+pytest                  # tests
+```
+
+A pull request is only merged when all three pass.
+
+## Make a change
+
+1. Update your copy of `dev` and create a branch from it, named after the issue, for example
+   `feat/15-secrets-detector` or `docs/38-rules-page`.
+2. Make small commits. The first line says what the commit does ("Add the secrets detector");
+   the body explains what was wrong before and what the change does now.
+3. Open the pull request **against `dev`** (never against `main`), fill in the template and
+   write `Closes #N` with the issue number.
+
+## Rules every change must follow
+
+- **Standard library only.** The core must not add runtime dependencies or call external
+  scanners (Semgrep, gitleaks, slopcheck...). Development tools (`pytest`, `ruff`) are fine.
+- **Never block the agent by accident.** Internal errors end with exit 0 and at most one short
+  warning; a crash of zero-token-guard must never break the user's session.
+- **Every new rule ships with tests**: at least one vulnerable example it must catch and one
+  safe example it must not flag. False positives get the tool uninstalled.
+- **Never print full secrets** (mask them) and never send user code over the network.
+- **Cross-platform.** Think about Windows paths (backslashes, spaces) and UTF-8.
+- **Code, comments and documentation in English.**
+
+## Never copy code or text without the right to use it
+
+Ideas and approaches are free; copyrighted code and text are not.
+
+- Write rules from public standards: OWASP Top 10, OWASP Cheat Sheets, CWE, OpenSSF guides.
+- Do not copy text from books, courses, blog posts or proprietary rule sets.
+- **Never copy Semgrep registry rules**: their license forbids redistribution.
+- If you adapt anything from an MIT-licensed project (for example a gitleaks pattern), say so in
+  the pull request and add its license notice to [NOTICE](NOTICE).
+
+## Reporting problems
+
+Use the issue templates: **bug report**, **false positive** (code that was flagged but is safe)
+or **new rule request**.

@@ -1,0 +1,43 @@
+name: New rule request
+description: Suggest a vulnerability, secret or risky pattern that zero-token-guard should detect.
+labels: ["detector", "enhancement"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What should be detected?
+      description: Describe the insecure pattern and why it is dangerous.
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language or file type
+      options:
+        - Python
+        - JavaScript / TypeScript
+        - Any file (secrets, personal data)
+        - Dependency files
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: vulnerable
+    attributes:
+      label: Vulnerable example (must be caught)
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: safe
+    attributes:
+      label: Safe example (must NOT be caught)
+      description: Similar code that is safe, so the rule does not produce false positives.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: reference
+    attributes:
+      label: CWE / OWASP reference
+      description: For example `CWE-89`, `A03:2021 Injection` or a link to an OWASP Cheat Sheet.
