@@ -1,4 +1,4 @@
-"""Create GitHub milestones, labels and issues from zero-token-guard-issues.md using GitHub CLI (gh).
+"""Create GitHub milestones, labels and issues from zero-token-guard-issues.md with GitHub CLI.
 
 Run from the repository root after `gh auth login`:
     python .github/backlog/create_issues.py                 # preview only, creates nothing
@@ -10,6 +10,7 @@ Issue numbers in GitHub match the backlog numbers ONLY if the repository has no
 issues or pull requests yet. The script refuses to run on a repository that already
 has them (unless --force) and stops at the first error, so numbers never shift silently.
 """
+
 import argparse
 import json
 import re
@@ -19,10 +20,19 @@ from pathlib import Path
 
 MD_FILE = Path(__file__).with_name("zero-token-guard-issues.md")
 LABEL_COLORS = {
-    "setup": "6f42c1", "docs": "0075ca", "research": "d4c5f9", "core": "b60205",
-    "detector": "e99695", "enhancement": "a2eeef", "config": "c5def5",
-    "installer": "fbca04", "security": "d93f0b", "testing": "0e8a16",
-    "release": "5319e7", "community": "f9d0c4", "good first issue": "7057ff",
+    "setup": "6f42c1",
+    "docs": "0075ca",
+    "research": "d4c5f9",
+    "core": "b60205",
+    "detector": "e99695",
+    "enhancement": "a2eeef",
+    "config": "c5def5",
+    "installer": "fbca04",
+    "security": "d93f0b",
+    "testing": "0e8a16",
+    "release": "5319e7",
+    "community": "f9d0c4",
+    "good first issue": "7057ff",
 }
 
 
@@ -36,9 +46,13 @@ def parse(md: str):
             continue
         m = re.match(r"^(\d+)\.\s+\*\*(.+?)\*\*\s*(.*)$", line)
         if m:
-            current = {"num": int(m.group(1)), "title": m.group(2),
-                       "labels": re.findall(r"\[([^\]]+)\]", m.group(3)),
-                       "body": [], "milestone": milestone}
+            current = {
+                "num": int(m.group(1)),
+                "title": m.group(2),
+                "labels": re.findall(r"\[([^\]]+)\]", m.group(3)),
+                "body": [],
+                "milestone": milestone,
+            }
             issues.append(current)
         elif current is not None:
             text = line.strip()
@@ -59,10 +73,19 @@ def check_order(issues):
 # show a clear message instead of a traceback when gh is not installed.
 def gh(*args):
     try:
-        return subprocess.run(["gh", *args], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", check=False)
+        return subprocess.run(
+            ["gh", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
     except FileNotFoundError:
-        sys.exit("GitHub CLI (gh) not found. Install it from https://cli.github.com and run `gh auth login`.")
+        sys.exit(
+            "GitHub CLI (gh) not found. Install it from https://cli.github.com "
+            "and run `gh auth login`."
+        )
 
 
 # Correccion - Poll: a failed `gh list` used to count as "no items"; now it stops,
@@ -93,7 +116,7 @@ def ensure_milestones(repo, milestones):
 
 
 def ensure_labels(issues):
-    for name in sorted({l for i in issues for l in i["labels"]}):
+    for name in sorted({label for i in issues for label in i["labels"]}):
         r = gh("label", "create", name, "--color", LABEL_COLORS.get(name, "ededed"), "--force")
         if r.returncode != 0:
             sys.exit(f"Could not create label '{name}': {r.stderr.strip()}")
@@ -113,10 +136,20 @@ def preview(issues, milestones):
 # the first failure, telling how to resume with --from.
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--create", action="store_true", help="actually create everything on GitHub")
-    parser.add_argument("--force", action="store_true", help="run even if the repo already has issues or PRs")
-    parser.add_argument("--from", dest="start", type=int, default=1, metavar="N",
-                        help="start creating issues at backlog item N (to resume after a failure)")
+    parser.add_argument(
+        "--create", action="store_true", help="actually create everything on GitHub"
+    )
+    parser.add_argument(
+        "--force", action="store_true", help="run even if the repo already has issues or PRs"
+    )
+    parser.add_argument(
+        "--from",
+        dest="start",
+        type=int,
+        default=1,
+        metavar="N",
+        help="start creating issues at backlog item N (to resume after a failure)",
+    )
     args = parser.parse_args()
 
     issues = parse(MD_FILE.read_text(encoding="utf-8"))
@@ -131,22 +164,35 @@ def main():
     if not repo:
         sys.exit("Run this inside the cloned repository after `gh auth login`.")
     if repo_has_items() and not args.force:
-        sys.exit("The repo already has issues or PRs: running again would create duplicates and the\n"
-                 "GitHub numbers would NOT match the backlog. Use --force (and --from N) only if you\n"
-                 "know what you are doing.")
+        sys.exit(
+            "The repo already has issues or PRs: running again would create duplicates and the\n"
+            "GitHub numbers would NOT match the backlog. Use --force (and --from N) only if you\n"
+            "know what you are doing."
+        )
 
     ensure_milestones(repo, milestones)
     ensure_labels(issues)
 
     print("\nBacklog -> GitHub")
     for i in (x for x in issues if x["num"] >= args.start):
-        cmd = ["issue", "create", "--title", i["title"], "--body", i["body"], "--milestone", i["milestone"]]
-        for l in i["labels"]:
-            cmd += ["--label", l]
+        cmd = [
+            "issue",
+            "create",
+            "--title",
+            i["title"],
+            "--body",
+            i["body"],
+            "--milestone",
+            i["milestone"],
+        ]
+        for label in i["labels"]:
+            cmd += ["--label", label]
         r = gh(*cmd)
         if r.returncode != 0:
             print(f"  {i['num']:2} -> FAILED  {i['title']}: {r.stderr.strip()}")
-            sys.exit(f"\nStopped. Fix the problem and resume with: --create --force --from {i['num']}")
+            sys.exit(
+                f"\nStopped. Fix the problem and resume with: --create --force --from {i['num']}"
+            )
         real = r.stdout.strip().rsplit("/", 1)[-1]
         note = "" if real == str(i["num"]) else "  (number differs!)"
         print(f"  {i['num']:2} -> #{real}  {i['title']}{note}")
