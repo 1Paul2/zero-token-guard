@@ -82,13 +82,16 @@ for a few seconds and exits.
   (PostToolUse input format, exit code behavior, how stderr is shown to Claude). Document findings
   in `docs/hooks-notes.md`. The flow above is the expected behavior and must be confirmed.
 
-### 5.2 Built-in detector 1: Secrets
+### 5.2 Built-in detector 1: Secrets and personal data
 - Regex-based rules for high-value secrets: AWS keys, GitHub tokens, Stripe, Google, Slack,
   private keys (`-----BEGIN ... PRIVATE KEY-----`), generic `password = "..."`, connection strings.
 - Inspired by **gitleaks** (MIT license). If any pattern is adapted from it, keep attribution in
   `NOTICE`.
 - Use entropy checks / allowlists to reduce false positives (e.g. placeholders like `your-api-key`).
 - Always mask the secret in output.
+- Personal data rules: personal email addresses, phone numbers, national ID numbers (only formats
+  with a checksum or a very specific shape) and credit card numbers (Luhn check). Allowlist for
+  `noreply` addresses, `example.com` and user-configured public addresses. Values are masked too.
 
 ### 5.3 Built-in detector 2: Hallucinated packages
 - Runs only when a dependency file changes: `requirements.txt`, `pyproject.toml`, `package.json`
@@ -133,21 +136,35 @@ for a few seconds and exits.
 - `zero-token-guard install` — add the hook to `.claude/settings.json` (project or global) without
   breaking or duplicating existing settings; add the CLAUDE.md snippet.
 - `zero-token-guard uninstall` — remove both cleanly.
-- `zero-token-guard doctor` — show version, Python version, whether the hook is installed,
-  active detectors, config file and network access for package checks.
+- `zero-token-guard install --git-hook` / `uninstall --git-hook` — add or remove the pre-commit
+  check (see 5.10).
+- `zero-token-guard doctor` — show version, Python version, whether the Claude Code hook and the
+  pre-commit check are installed, active detectors, config file, network access for package
+  checks and the commit email check.
 - `zero-token-guard hook` — the hook entry point (reads stdin).
-- `zero-token-guard scan <path>` — manual scan (useful for testing and CI).
+- `zero-token-guard scan <path>` — manual scan (useful for testing and CI); `scan --staged` scans
+  what is about to be committed.
 
 ### 5.8 Configuration
 `.zero-token-guard.toml`: enable/disable detectors, severity threshold, ignore paths, max findings,
-timeout.
+timeout, repeat limit, personal data allowlist, commit email check mode.
 
 ### 5.9 Avoid repeated noise
-Remember reported findings (fingerprint) during a session so the same issue is not repeated forever.
-Stay silent about a finding only while the file has not changed since it was reported; if the file
-is edited again and the problem is still there, report it again. A vulnerability must never be
-hidden just because it was seen once.
-Support inline ignore comments (e.g. `# ztg-ignore: CWE-89`) for accepted risks.
+Remember reported findings (fingerprint: rule + file + normalized line text) during a session.
+In the hook, the same finding is reported at most twice per session (configurable), then it stays
+silent to save tokens. `scan` and the pre-commit check never deduplicate, so a silenced finding is
+still caught before it is committed: nothing stays hidden for good.
+Support inline ignore comments (e.g. `# ztg-ignore: CWE-89`) for accepted risks; the rule or CWE
+must always be named.
+
+### 5.10 Pre-commit check and commit email
+- The Claude Code hook only sees files that Claude edits. Code or text the user writes or pastes
+  is covered by a git pre-commit check that runs `scan --staged` and blocks the commit when there
+  are findings (`git commit --no-verify` is the explicit way to skip it). Also offered through
+  `.pre-commit-hooks.yaml` for users of the pre-commit framework.
+- The same check (and `doctor`) warns when `git config user.email` is a personal address instead
+  of a GitHub `noreply` address, because that address is published in every pushed commit and
+  cannot be removed afterwards.
 
 ## 6. Legal and ethical rules for the project
 
@@ -227,17 +244,18 @@ zero-token-guard/
 0. Project setup — structure, NOTICE, README, CONTRIBUTING, CI
 1. Core hook — hook research, stdin parsing, file filtering, detector interface + single-pass
    runner, compact output, exit codes, safe failure, dedup/ignores, severity, privacy
-2. Built-in detectors — secrets, hallucinated packages, Python rules, JS/TS rules, rule metadata,
-   rule tests
-3. Configuration and installer — config, install/uninstall, project vs global, doctor, scan, Windows
+2. Built-in detectors — secrets, personal data, hallucinated packages, Python rules, JS/TS rules,
+   rule metadata, rule tests
+3. Configuration, installer and pre-commit — config, install/uninstall, project vs global, doctor,
+   scan, pre-commit check, commit email check, Windows
 4. Minimal CLAUDE.md snippet
 5. Testing and measurement — examples, unit tests, e2e checklist, token benchmark, performance
 6. Documentation and launch — rules docs, coverage table, demo GIF, FAQ, Spanish README,
    v0.1.0, PyPI, launch posts
 7. Future — full OWASP Top 10 and CWE Top 25, own vulnerable-dependency checker (OSV),
-   other agents, pre-commit integration
+   other agents
 
-The full list of 47 unassigned tasks is in `.github/backlog/zero-token-guard-issues.md`.
+The full list of 49 unassigned tasks is in `.github/backlog/zero-token-guard-issues.md`.
 `.github/backlog/create_issues.py` turns it into real GitHub milestones, labels and issues, in
 order. GitHub issue numbers match the backlog numbers only on a repo with no previous issues or
 pull requests; the script refuses to run on a repo that already has them (unless `--force`), stops at the first
