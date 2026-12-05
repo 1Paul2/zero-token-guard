@@ -1,0 +1,42 @@
+name: False positive
+description: A rule flagged code that is actually safe.
+labels: ["bug", "detector"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        False positives make people uninstall security tools, so these reports are very
+        valuable. Replace any real secret or personal data with a fake value before pasting.
+  - type: input
+    id: rule
+    attributes:
+      label: Rule ID
+      description: As shown in the message, for example `ZTG-PY-001` or `CWE-89`.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: Code that was flagged
+      description: The smallest piece of code that still triggers the finding.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: message
+    attributes:
+      label: Message shown
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: why-safe
+    attributes:
+      label: Why is this code safe?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: zero-token-guard version
+      placeholder: output of `zero-token-guard --version`
