@@ -26,6 +26,8 @@ LABEL_COLORS = {
 }
 
 
+# Correccion - Poll: blank lines inside an item were dropped, so headings and
+# checklists in the issue body ran together; now they are kept (collapsed to one).
 def parse(md: str):
     issues, milestone, current = [], "", None
     for line in md.splitlines():
@@ -38,8 +40,10 @@ def parse(md: str):
                        "labels": re.findall(r"\[([^\]]+)\]", m.group(3)),
                        "body": [], "milestone": milestone}
             issues.append(current)
-        elif current and line.strip():
-            current["body"].append(line.strip())
+        elif current is not None:
+            text = line.strip()
+            if text or (current["body"] and current["body"][-1]):
+                current["body"].append(text)
     for i in issues:
         i["body"] = "\n".join(i["body"]).strip() or i["title"]
     return issues
