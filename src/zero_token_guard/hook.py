@@ -17,6 +17,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from zero_token_guard.filters import FileFilter
+
 #: Tools that change files. MultiEdit is no longer documented but older versions still send it.
 FILE_EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 
@@ -85,5 +87,11 @@ def main(stdin: BinaryIO | None = None) -> int:
         return EXIT_OK
     if payload is None:
         return EXIT_OK
-    edited_paths(payload)
+    files_to_scan(payload)
     return EXIT_OK
+
+
+def files_to_scan(payload: Mapping[str, Any], env: Mapping[str, str] | None = None) -> list[Path]:
+    """The edited files that pass the file filter (#7)."""
+    file_filter = FileFilter(root=project_root(env))
+    return [path for path in edited_paths(payload, env) if file_filter.should_scan(path)]
