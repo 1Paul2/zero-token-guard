@@ -1,11 +1,11 @@
 """Claude Code hook entry point.
 
 After a file-editing tool runs, Claude Code starts `zero-token-guard hook` and sends a JSON
-payload on stdin (format documented in docs/hooks-notes.md). This module turns that payload
-into the list of edited files.
+payload on stdin (format documented in docs/hooks-notes.md). This module finds the edited
+files, scans them and reports the result through the exit code.
 
-Nothing here may break the user's session: any input it does not understand ends with exit 0
-and no output.
+Nothing here may break the user's session: any input it does not understand, and any internal
+error, ends with exit 0 and no output.
 """
 
 from __future__ import annotations
@@ -13,12 +13,13 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from zero_token_guard.detectors import default_detectors
+from zero_token_guard.detectors import Detector, default_detectors
 from zero_token_guard.filters import FileFilter
+from zero_token_guard.formatter import format_findings
 from zero_token_guard.runner import scan_files
 
 #: Tools that change files. MultiEdit is no longer documented but older versions still send it.
@@ -27,7 +28,10 @@ FILE_EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 #: Fields of `tool_input` that hold the edited file, in order of preference.
 PATH_FIELDS = ("file_path", "notebook_path")
 
+#: Clean, or nothing to do. Claude Code shows nothing to Claude.
 EXIT_OK = 0
+#: Findings. Claude Code shows stderr to Claude (docs/hooks-notes.md, section 4).
+EXIT_FINDINGS = 2
 
 
 def parse_payload(raw: bytes) -> dict[str, Any] | None:
@@ -80,17 +84,37 @@ def project_root(env: Mapping[str, str] | None = None) -> Path:
     return Path(root) if root else Path.cwd()
 
 
-def main(stdin: BinaryIO | None = None) -> int:
-    """Entry point of `zero-token-guard hook`. Returns the process exit code."""
-    stream = stdin if stdin is not None else sys.stdin.buffer
+def main(
+    stdin: BinaryIO | None = None,
+    stderr: BinaryIO | None = None,
+    detectors: Sequence[Detector] | None = None,
+    env: Mapping[str, str] | None = None,
+) -> int:
+    """Entry point of `zero-token-guard hook`. Returns the process exit code.
+
+    - No findings: exit 0 and print nothing, so Claude never notices (zero tokens).
+    - Findings: exit 2 and write the compact message to stderr. For `PostToolUse`, Claude
+      Code shows that stderr to Claude ("Shows stderr to Claude; the tool already ran").
+    - Anything unexpected: exit 0, so the hook can never break the session. Issue #11 adds
+      time limits and a short warning on top of this.
+    """
     try:
+        stream = stdin if stdin is not None else sys.stdin.buffer
         payload = parse_payload(stream.read())
-    except OSError:
+        if payload is None:
+            return EXIT_OK
+        active = default_detectors() if detectors is None else detectors
+        result = scan_files(files_to_scan(payload, env), active)
+        message = format_findings(result.findings, root=project_root(env))
+        if not message:
+            return EXIT_OK
+        out = stderr if stderr is not None else sys.stderr.buffer
+        # Always UTF-8: the console encoding on Windows cannot show every file name.
+        out.write(message.encode("utf-8"))
+        out.flush()
+        return EXIT_FINDINGS
+    except Exception:  # never break the user's session (see #11)
         return EXIT_OK
-    if payload is None:
-        return EXIT_OK
-    scan_files(files_to_scan(payload), default_detectors())
-    return EXIT_OK
 
 
 def files_to_scan(payload: Mapping[str, Any], env: Mapping[str, str] | None = None) -> list[Path]:
