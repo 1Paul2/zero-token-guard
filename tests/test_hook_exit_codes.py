@@ -88,14 +88,20 @@ def test_a_failing_detector_alone_does_not_report_or_block(tmp_path):
         def scan(self, source):
             raise RuntimeError("bug")
 
-    assert run_hook(tmp_path, "app.py", "DANGER\n", [Broken()]) == (EXIT_OK, "")
+    # Exit 0 (Claude sees nothing); one warning line for the user (#11).
+    assert run_hook(tmp_path, "app.py", "DANGER\n", [Broken()]) == (
+        EXIT_OK,
+        "zero-token-guard: some checks did not run (broken: RuntimeError)\n",
+    )
 
 
 def test_an_unexpected_internal_error_exits_0(tmp_path):
     class NotADetector:
         pass  # has neither handles() nor scan()
 
-    assert run_hook(tmp_path, "app.py", "DANGER\n", [NotADetector()]) == (EXIT_OK, "")
+    code, warning = run_hook(tmp_path, "app.py", "DANGER\n", [NotADetector()])
+    assert code == EXIT_OK
+    assert warning.startswith("zero-token-guard: ") and warning.count("\n") == 1
 
 
 def test_real_process_exit_codes_and_streams(tmp_path):

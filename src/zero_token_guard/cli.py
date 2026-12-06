@@ -6,7 +6,7 @@ Subcommands so far: `hook` (run by Claude Code after each edit). The `install`, 
 
 import argparse
 
-from zero_token_guard import __version__, hook
+from zero_token_guard import __version__
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -26,10 +26,20 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def run_hook() -> int:
+    """Run the hook. Even a broken installation (a module that fails to import) must not
+    break the user's session, so the import itself is protected and ends with exit 0."""
+    try:
+        from zero_token_guard import hook
+    except Exception:
+        return 0
+    return hook.main()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "hook":
-        return hook.main()
+        return run_hook()
     parser.print_help()
     return 0
