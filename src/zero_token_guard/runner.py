@@ -1,0 +1,127 @@
+"""Single-pass runner: read each file once and run every applicable detector on it.
+
+The runner protects the session from broken or slow detectors: a detector that raises is
+recorded and skipped, and a detector that runs past the time budget is abandoned (it keeps
+running in a background thread that dies with the process) while the others go on.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TypeVar
+
+from zero_token_guard.detectors.base import Detector, SourceFile
+from zero_token_guard.findings import Finding
+from zero_token_guard.suppress import finalize
+
+T = TypeVar("T")
+
+
+class DetectorTimeout(Exception):
+    """A detector did not finish within the remaining time budget."""
+
+
+@dataclass
+class ScanResult:
+    findings: list[Finding] = field(default_factory=list)
+    #: Checks that did not complete, as "name: reason". Only names and error types are kept,
+    #: never error messages, which could contain file content.
+    errors: list[str] = field(default_factory=list)
+
+
+def read_source(path: Path) -> SourceFile | None:
+    """Read `path` once. Returns None if it cannot be read."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    return SourceFile(path, data.decode("utf-8", errors="replace"))
+
+
+def scan_file(
+    path: Path, detectors: Sequence[Detector], deadline: float | None = None
+) -> ScanResult:
+    """Run every detector that handles `path` on a single read of the file.
+
+    `deadline` is a `time.monotonic()` value. Detectors that would start after it are
+    skipped, and a detector still running at the deadline is abandoned. In both cases, and
+    when a detector raises, the problem is recorded in `errors` and the others still run.
+    """
+    result = ScanResult()
+    applicable = []
+    for detector in detectors:
+        try:
+            if detector.handles(path):
+                applicable.append(detector)
+        except Exception as exc:  # a broken detector must not stop the others
+            result.errors.append(_describe(detector, type(exc).__name__))
+    if not applicable:
+        return result
+
+    source = read_source(path)
+    if source is None:
+        return result
+    for detector in applicable:
+        remaining = None if deadline is None else deadline - time.monotonic()
+        if remaining is not None and remaining <= 0:
+            result.errors.append(_describe(detector, "time budget exceeded"))
+            continue
+        try:
+            result.findings.extend(_call_with_timeout(detector.scan, source, remaining))
+        except DetectorTimeout:
+            result.errors.append(_describe(detector, "timeout"))
+        except Exception as exc:  # a broken detector must not stop the others
+            result.errors.append(_describe(detector, type(exc).__name__))
+    result.findings = finalize(result.findings, source.lines)
+    return result
+
+
+def scan_files(
+    paths: Iterable[Path], detectors: Sequence[Detector], deadline: float | None = None
+) -> ScanResult:
+    total = ScanResult()
+    for path in paths:
+        result = scan_file(path, detectors, deadline)
+        total.findings.extend(result.findings)
+        total.errors.extend(result.errors)
+    return total
+
+
+def _call_with_timeout(
+    func: Callable[[SourceFile], T], arg: SourceFile, timeout: float | None
+) -> T:
+    """Call `func(arg)`, giving up after `timeout` seconds (None = no limit).
+
+    The call runs in a daemon thread: if it never returns, it does not keep the process alive.
+    Errors raised by `func` are re-raised here, so they are never printed by the thread.
+    """
+    if timeout is None:
+        return func(arg)
+    outcome: dict[str, object] = {}
+
+    def target() -> None:
+        try:
+            outcome["value"] = func(arg)
+        except BaseException as exc:  # reported to the caller instead of printed
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=target, name="zero-token-guard-detector", daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        raise DetectorTimeout
+    if "error" in outcome:
+        error = outcome["error"]
+        if isinstance(error, Exception):
+            raise error
+        raise RuntimeError(type(error).__name__)
+    return outcome["value"]  # type: ignore[return-value]
+
+
+def _describe(detector: Detector, reason: str) -> str:
+    name = getattr(detector, "name", type(detector).__name__)
+    return f"{name}: {reason}"

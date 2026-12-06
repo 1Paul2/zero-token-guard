@@ -1,0 +1,172 @@
+"""Claude Code hook entry point.
+
+After a file-editing tool runs, Claude Code starts `zero-token-guard hook` and sends a JSON
+payload on stdin (format documented in docs/hooks-notes.md). This module finds the edited
+files, scans them and reports the result through the exit code.
+
+Nothing here may break the user's session: any input it does not understand, and any internal
+error, ends with exit 0 and no output.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+import time
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any, BinaryIO
+
+from zero_token_guard.detectors import Detector, default_detectors
+from zero_token_guard.filters import FileFilter
+from zero_token_guard.findings import DEFAULT_MIN_SEVERITY, Severity, at_least
+from zero_token_guard.formatter import format_findings
+from zero_token_guard.limits import DEFAULT_TIME_BUDGET
+from zero_token_guard.runner import scan_files
+from zero_token_guard.session import DEFAULT_REPEAT_LIMIT, SessionMemory
+
+#: Tools that change files. MultiEdit is no longer documented but older versions still send it.
+FILE_EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
+
+#: Fields of `tool_input` that hold the edited file, in order of preference.
+PATH_FIELDS = ("file_path", "notebook_path")
+
+#: Clean, or nothing to do. Claude Code shows nothing to Claude.
+EXIT_OK = 0
+#: Findings. Claude Code shows stderr to Claude (docs/hooks-notes.md, section 4).
+EXIT_FINDINGS = 2
+
+#: The single warning line written on exit 0 is cut to this many characters.
+MAX_WARNING_LENGTH = 200
+
+
+def parse_payload(raw: bytes) -> dict[str, Any] | None:
+    """Decode the bytes read from stdin. Returns None unless they are a JSON object."""
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def edited_paths(payload: Mapping[str, Any], env: Mapping[str, str] | None = None) -> list[Path]:
+    """Return the file(s) edited by the tool call described in `payload`.
+
+    Returns an empty list for other events, tools that do not edit files, or payloads
+    without a usable path. Relative paths are resolved against the session's working
+    directory.
+    """
+    event = payload.get("hook_event_name")
+    if event is not None and event != "PostToolUse":
+        return []
+    if payload.get("tool_name") not in FILE_EDIT_TOOLS:
+        return []
+    tool_input = payload.get("tool_input")
+    if not isinstance(tool_input, Mapping):
+        return []
+
+    for field in PATH_FIELDS:
+        value = tool_input.get(field)
+        if isinstance(value, str) and value.strip():
+            path = Path(value)
+            if not path.is_absolute():
+                path = working_dir(payload, env) / path
+            return [path]
+    return []
+
+
+def working_dir(payload: Mapping[str, Any], env: Mapping[str, str] | None = None) -> Path:
+    """The directory relative paths refer to: the payload's `cwd`, else the project root."""
+    cwd = payload.get("cwd")
+    if isinstance(cwd, str) and cwd.strip():
+        return Path(cwd)
+    return project_root(env)
+
+
+def project_root(env: Mapping[str, str] | None = None) -> Path:
+    """The project where the session started (`CLAUDE_PROJECT_DIR`), else the current dir."""
+    env = os.environ if env is None else env
+    root = env.get("CLAUDE_PROJECT_DIR", "").strip()
+    return Path(root) if root else Path.cwd()
+
+
+def main(
+    stdin: BinaryIO | None = None,
+    stderr: BinaryIO | None = None,
+    detectors: Sequence[Detector] | None = None,
+    env: Mapping[str, str] | None = None,
+    time_budget: float = DEFAULT_TIME_BUDGET,
+    repeat_limit: int | None = DEFAULT_REPEAT_LIMIT,
+    min_severity: Severity = DEFAULT_MIN_SEVERITY,
+) -> int:
+    """Entry point of `zero-token-guard hook`. Returns the process exit code.
+
+    - No findings: exit 0 and print nothing, so Claude never notices (zero tokens).
+    - Findings: exit 2 and write the compact message to stderr. For `PostToolUse`, Claude
+      Code shows that stderr to Claude ("Shows stderr to Claude; the tool already ran").
+    - A check that failed or ran out of time, or any internal error: exit 0 with at most one
+      short warning line. With exit 0 Claude never sees stderr, so this costs no tokens; it
+      only helps the user when debugging hooks.
+
+    Only findings of `min_severity` or higher are reported (high and critical by default).
+    The same finding is reported at most `repeat_limit` times per session (None disables
+    this memory, see `session.py`).
+    """
+    out = stderr if stderr is not None else _stderr_bytes()
+    try:
+        deadline = time.monotonic() + time_budget
+        stream = stdin if stdin is not None else sys.stdin.buffer
+        payload = parse_payload(stream.read())
+        if payload is None:
+            return EXIT_OK
+        active = default_detectors() if detectors is None else detectors
+        result = scan_files(files_to_scan(payload, env), active, deadline)
+        # The threshold comes first, so findings below it never use up the repeat limit.
+        findings = at_least(result.findings, min_severity)
+        memory = None
+        if repeat_limit is not None and findings:
+            memory = SessionMemory.for_session(payload.get("session_id"), env)
+        if memory is not None:
+            findings = memory.select(findings, repeat_limit)
+        message = format_findings(findings, root=project_root(env))
+        if message:
+            if memory is not None:
+                memory.save()
+            _write(out, message)
+            return EXIT_FINDINGS
+        if result.errors:
+            _warn(out, f"some checks did not run ({', '.join(result.errors)})")
+        return EXIT_OK
+    except Exception as exc:  # never break the user's session
+        _warn(out, f"internal error ({type(exc).__name__}), the edit was not scanned")
+        return EXIT_OK
+
+
+def _stderr_bytes() -> BinaryIO:
+    """The binary stderr, or a throwaway buffer when there is none (e.g. under pythonw)."""
+    return getattr(sys.stderr, "buffer", None) or io.BytesIO()
+
+
+def _write(out: BinaryIO, text: str) -> None:
+    # Always UTF-8: the console encoding on Windows cannot show every file name.
+    out.write(text.encode("utf-8"))
+    out.flush()
+
+
+def _warn(out: BinaryIO, text: str) -> None:
+    """Write one short warning line. Never raises: a broken stderr must not change the exit."""
+    line = f"zero-token-guard: {text}"
+    if len(line) > MAX_WARNING_LENGTH:
+        line = line[: MAX_WARNING_LENGTH - 3] + "..."
+    try:
+        _write(out, line + "\n")
+    except Exception:
+        pass
+
+
+def files_to_scan(payload: Mapping[str, Any], env: Mapping[str, str] | None = None) -> list[Path]:
+    """The edited files that pass the file filter (#7)."""
+    file_filter = FileFilter(root=project_root(env))
+    return [path for path in edited_paths(payload, env) if file_filter.should_scan(path)]

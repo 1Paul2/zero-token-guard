@@ -49,6 +49,23 @@ It is not a server or a background program: the hook runs for a moment after eac
   PyPI/npm to check that they exist.
 - Python standard library only, on Windows, macOS and Linux.
 
+## Privacy
+
+zero-token-guard is built so that it can never leak what it protects:
+
+- **Your code never leaves your machine.** Every check runs locally.
+- **The only network traffic** is the name (and, for known-vulnerability checks, the version)
+  of the packages listed in your dependency files, sent to the public PyPI and npm registries
+  to check that they exist. No file content, no paths, no telemetry. A test makes sure no
+  other part of the code can use the network.
+- **Secrets are never printed in full.** The message sent to Claude contains only the location
+  and the rule (`config.py:3  ZTG-SEC-001 AWS access key (CWE-798)  ...`), never the value.
+  Where a value has to be shown, it is masked: `AKIA****PLE`.
+- **Warnings** name the check that failed and the type of error, never the error text.
+- **The only file it writes** is a small cache in your user cache folder, outside the
+  repository, with hashes of findings already reported in the current session (so they are
+  not repeated). It never stores code or secrets.
+
 ## Learn more
 
 - [PROJECT_BRIEF.md](PROJECT_BRIEF.md): the full design, principles and roadmap.

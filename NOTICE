@@ -7,7 +7,9 @@ projects below. They are credited because their ideas inspired parts of the desi
 If a pattern or text is ever adapted from one of them, its license notice is added here.
 
 - gitleaks (https://github.com/gitleaks/gitleaks), MIT License.
-  Inspiration for the built-in secrets detector.
+  Inspiration for the built-in secrets detector. The detector's patterns were written for
+  this project from the token formats each provider publishes; no gitleaks pattern was
+  copied or adapted.
 
 - slopcheck, MIT License.
   Inspiration for the hallucinated package detector.
