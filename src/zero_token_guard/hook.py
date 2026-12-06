@@ -10,9 +10,11 @@ error, ends with exit 0 and no output.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -20,6 +22,7 @@ from typing import Any, BinaryIO
 from zero_token_guard.detectors import Detector, default_detectors
 from zero_token_guard.filters import FileFilter
 from zero_token_guard.formatter import format_findings
+from zero_token_guard.limits import DEFAULT_TIME_BUDGET
 from zero_token_guard.runner import scan_files
 
 #: Tools that change files. MultiEdit is no longer documented but older versions still send it.
@@ -32,6 +35,9 @@ PATH_FIELDS = ("file_path", "notebook_path")
 EXIT_OK = 0
 #: Findings. Claude Code shows stderr to Claude (docs/hooks-notes.md, section 4).
 EXIT_FINDINGS = 2
+
+#: The single warning line written on exit 0 is cut to this many characters.
+MAX_WARNING_LENGTH = 200
 
 
 def parse_payload(raw: bytes) -> dict[str, Any] | None:
@@ -89,32 +95,58 @@ def main(
     stderr: BinaryIO | None = None,
     detectors: Sequence[Detector] | None = None,
     env: Mapping[str, str] | None = None,
+    time_budget: float = DEFAULT_TIME_BUDGET,
 ) -> int:
     """Entry point of `zero-token-guard hook`. Returns the process exit code.
 
     - No findings: exit 0 and print nothing, so Claude never notices (zero tokens).
     - Findings: exit 2 and write the compact message to stderr. For `PostToolUse`, Claude
       Code shows that stderr to Claude ("Shows stderr to Claude; the tool already ran").
-    - Anything unexpected: exit 0, so the hook can never break the session. Issue #11 adds
-      time limits and a short warning on top of this.
+    - A check that failed or ran out of time, or any internal error: exit 0 with at most one
+      short warning line. With exit 0 Claude never sees stderr, so this costs no tokens; it
+      only helps the user when debugging hooks.
     """
+    out = stderr if stderr is not None else _stderr_bytes()
     try:
+        deadline = time.monotonic() + time_budget
         stream = stdin if stdin is not None else sys.stdin.buffer
         payload = parse_payload(stream.read())
         if payload is None:
             return EXIT_OK
         active = default_detectors() if detectors is None else detectors
-        result = scan_files(files_to_scan(payload, env), active)
+        result = scan_files(files_to_scan(payload, env), active, deadline)
         message = format_findings(result.findings, root=project_root(env))
-        if not message:
-            return EXIT_OK
-        out = stderr if stderr is not None else sys.stderr.buffer
-        # Always UTF-8: the console encoding on Windows cannot show every file name.
-        out.write(message.encode("utf-8"))
-        out.flush()
-        return EXIT_FINDINGS
-    except Exception:  # never break the user's session (see #11)
+        if message:
+            _write(out, message)
+            return EXIT_FINDINGS
+        if result.errors:
+            _warn(out, f"some checks did not run ({', '.join(result.errors)})")
         return EXIT_OK
+    except Exception as exc:  # never break the user's session
+        _warn(out, f"internal error ({type(exc).__name__}), the edit was not scanned")
+        return EXIT_OK
+
+
+def _stderr_bytes() -> BinaryIO:
+    """The binary stderr, or a throwaway buffer when there is none (e.g. under pythonw)."""
+    return getattr(sys.stderr, "buffer", None) or io.BytesIO()
+
+
+def _write(out: BinaryIO, text: str) -> None:
+    # Always UTF-8: the console encoding on Windows cannot show every file name.
+    out.write(text.encode("utf-8"))
+    out.flush()
+
+
+def _warn(out: BinaryIO, text: str) -> None:
+    """Write one short warning line. Never raises: a broken stderr must not change the exit."""
+    line = f"zero-token-guard: {text}"
+    if len(line) > MAX_WARNING_LENGTH:
+        line = line[: MAX_WARNING_LENGTH - 3] + "..."
+    try:
+        _write(out, line + "\n")
+    except Exception:
+        pass
 
 
 def files_to_scan(payload: Mapping[str, Any], env: Mapping[str, str] | None = None) -> list[Path]:
