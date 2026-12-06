@@ -16,6 +16,7 @@ from typing import TypeVar
 
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.findings import Finding
+from zero_token_guard.suppress import finalize
 
 T = TypeVar("T")
 
@@ -75,6 +76,7 @@ def scan_file(
             result.errors.append(_describe(detector, "timeout"))
         except Exception as exc:  # a broken detector must not stop the others
             result.errors.append(_describe(detector, type(exc).__name__))
+    result.findings = finalize(result.findings, source.lines)
     return result
 
 

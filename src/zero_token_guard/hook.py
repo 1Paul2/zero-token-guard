@@ -24,6 +24,7 @@ from zero_token_guard.filters import FileFilter
 from zero_token_guard.formatter import format_findings
 from zero_token_guard.limits import DEFAULT_TIME_BUDGET
 from zero_token_guard.runner import scan_files
+from zero_token_guard.session import DEFAULT_REPEAT_LIMIT, SessionMemory
 
 #: Tools that change files. MultiEdit is no longer documented but older versions still send it.
 FILE_EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
@@ -96,6 +97,7 @@ def main(
     detectors: Sequence[Detector] | None = None,
     env: Mapping[str, str] | None = None,
     time_budget: float = DEFAULT_TIME_BUDGET,
+    repeat_limit: int | None = DEFAULT_REPEAT_LIMIT,
 ) -> int:
     """Entry point of `zero-token-guard hook`. Returns the process exit code.
 
@@ -105,6 +107,9 @@ def main(
     - A check that failed or ran out of time, or any internal error: exit 0 with at most one
       short warning line. With exit 0 Claude never sees stderr, so this costs no tokens; it
       only helps the user when debugging hooks.
+
+    The same finding is reported at most `repeat_limit` times per session (None disables
+    this memory, see `session.py`).
     """
     out = stderr if stderr is not None else _stderr_bytes()
     try:
@@ -115,8 +120,16 @@ def main(
             return EXIT_OK
         active = default_detectors() if detectors is None else detectors
         result = scan_files(files_to_scan(payload, env), active, deadline)
-        message = format_findings(result.findings, root=project_root(env))
+        findings = result.findings
+        memory = None
+        if repeat_limit is not None and findings:
+            memory = SessionMemory.for_session(payload.get("session_id"), env)
+        if memory is not None:
+            findings = memory.select(findings, repeat_limit)
+        message = format_findings(findings, root=project_root(env))
         if message:
+            if memory is not None:
+                memory.save()
             _write(out, message)
             return EXIT_FINDINGS
         if result.errors:

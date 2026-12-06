@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import IntEnum
 from pathlib import Path
 
@@ -45,3 +45,6 @@ class Finding:
     message: str
     fix_hint: str
     cwe: str | None = None
+    #: Identifies "the same problem" across edits: a hash of the rule, the file and the
+    #: flagged line's text (not its number, so it survives lines moving). Set by the runner.
+    fingerprint: str = field(default="", compare=False)
