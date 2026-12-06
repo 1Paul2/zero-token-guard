@@ -1,0 +1,67 @@
+"""The interface every detector implements, and the file object they all share."""
+
+from __future__ import annotations
+
+import ast
+import warnings
+from abc import ABC, abstractmethod
+from functools import cached_property
+from pathlib import Path
+from typing import ClassVar
+
+from zero_token_guard.findings import Finding
+
+PYTHON_EXTENSIONS = frozenset({".py", ".pyw"})
+
+
+class SourceFile:
+    """A file read once, shared by every detector that scans it.
+
+    The text is decoded as UTF-8 (invalid bytes replaced). Derived views such as the list of
+    lines or the Python syntax tree are computed the first time a detector asks for them and
+    then reused by the others.
+    """
+
+    def __init__(self, path: Path, text: str) -> None:
+        self.path = path
+        self.text = text
+
+    @cached_property
+    def lines(self) -> list[str]:
+        return self.text.splitlines()
+
+    @cached_property
+    def python_ast(self) -> ast.Module | None:
+        """The parsed Python module, or None if this is not Python or does not parse."""
+        if self.path.suffix.casefold() not in PYTHON_EXTENSIONS:
+            return None
+        try:
+            # Warnings such as "invalid escape sequence" would be printed on stderr, which
+            # Claude Code shows to Claude: keep them silent.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                return ast.parse(self.text, filename=str(self.path))
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return None
+
+
+class Detector(ABC):
+    """Base class for detectors.
+
+    A detector declares which files it handles (by default, by extension) and returns the
+    findings for one file. It must not read the file itself: everything it needs is in the
+    `SourceFile`, so each file is read only once per run.
+    """
+
+    #: Short unique name, used in warnings and in the config file (#22).
+    name: ClassVar[str]
+
+    #: Extensions this detector handles (lowercase, with the dot). None means every file.
+    extensions: ClassVar[frozenset[str] | None] = None
+
+    def handles(self, path: Path) -> bool:
+        return self.extensions is None or path.suffix.casefold() in self.extensions
+
+    @abstractmethod
+    def scan(self, source: SourceFile) -> list[Finding]:
+        """Return the findings for `source` (an empty list when it is clean)."""

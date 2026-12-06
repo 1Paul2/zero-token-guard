@@ -17,7 +17,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from zero_token_guard.detectors import default_detectors
 from zero_token_guard.filters import FileFilter
+from zero_token_guard.runner import scan_files
 
 #: Tools that change files. MultiEdit is no longer documented but older versions still send it.
 FILE_EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
@@ -87,7 +89,7 @@ def main(stdin: BinaryIO | None = None) -> int:
         return EXIT_OK
     if payload is None:
         return EXIT_OK
-    files_to_scan(payload)
+    scan_files(files_to_scan(payload), default_detectors())
     return EXIT_OK
 
 
