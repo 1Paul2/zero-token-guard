@@ -104,7 +104,11 @@ CASES = {
     ),
     "ZTG-SEC-020": (f'DB_PASSWORD = "{PASSWORD}"', 'DB_PASSWORD = os.environ["DB_PASSWORD"]'),
     "ZTG-SEC-021": (f'AUTH = "Bearer {JWT}"', 'prefix = "eyJ"'),
+    "ZTG-SEC-022": (f"DB_PASSWORD={PASSWORD}", "DB_PASSWORD=changeme"),
 }
+
+#: File each example is scanned as (default: app.py).
+CASE_FILES = {"ZTG-SEC-022": ".env"}
 
 
 def test_every_rule_has_examples():
@@ -114,13 +118,13 @@ def test_every_rule_has_examples():
 @pytest.mark.parametrize("rule_id", sorted(CASES))
 def test_vulnerable_example_is_caught(rule_id):
     vulnerable, _ = CASES[rule_id]
-    assert [f.rule_id for f in scan(vulnerable)] == [rule_id]
+    assert [f.rule_id for f in scan(vulnerable, CASE_FILES.get(rule_id, "app.py"))] == [rule_id]
 
 
 @pytest.mark.parametrize("rule_id", sorted(CASES))
 def test_safe_example_is_not_flagged(rule_id):
     _, safe = CASES[rule_id]
-    assert scan(safe) == []
+    assert scan(safe, CASE_FILES.get(rule_id, "app.py")) == []
 
 
 # --- generic rules: avoid false positives ---------------------------------------------------
@@ -190,20 +194,72 @@ def test_severities():
     assert all(rule.cwe.startswith("CWE-") and rule.fix_hint for rule in RULES)
 
 
+# --- environment files ----------------------------------------------------------------------
+
+
 @pytest.mark.parametrize(
-    ("name", "scanned"),
+    "name", [".env", ".env.local", ".env.production", "prod.env", ".env.example", ".ENV"]
+)
+def test_env_files_are_scanned(name):
+    assert SecretsDetector().handles(Path(name))
+    assert [f.rule_id for f in scan(f"GITHUB_TOKEN={GITHUB}\n", name)] == ["ZTG-SEC-003"]
+
+
+@pytest.mark.parametrize(
+    "line",
     [
-        (".env", False),
-        (".env.local", False),
-        (".env.production", False),
-        (".env.example", True),
-        (".env.sample", True),
-        ("settings.py", True),
-        ("environment.ts", True),
+        f"DB_PASSWORD={PASSWORD}",
+        f'DB_PASSWORD="{PASSWORD}"',
+        f"export DB_PASSWORD='{PASSWORD}'",
+        f"  SESSION_SECRET = {PASSWORD}  # rotated monthly",
+        f"DB_PASSWORD={PASSWORD}\r",
+        f"SLACK_BOT_TOKEN={PASSWORD}",
     ],
 )
-def test_local_env_files_are_skipped(name, scanned):
-    assert SecretsDetector().handles(Path(name)) is scanned
+def test_env_file_assignments_are_caught(line):
+    assert [f.rule_id for f in scan(line, ".env")] == ["ZTG-SEC-022"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "DB_PASSWORD=",
+        "DB_PASSWORD=changeme",
+        "API_KEY=your-api-key-here",
+        "API_KEY=<api key>",
+        "DB_PASSWORD=${VAULT_DB_PASSWORD}",
+        "TOKEN_URL=https://auth.example.com/token",
+        "PASSWORD_MIN_LENGTH=12",
+        "SECRET_NAME=Prod-Db-Secret-2",
+        "DEBUG=true",
+        f"# DB_PASSWORD={PASSWORD}  (old)",
+    ],
+)
+def test_env_file_false_positives(line):
+    assert scan(line, ".env") == []
+
+
+def test_unquoted_rule_only_runs_in_env_files():
+    assert scan(f"DB_PASSWORD={PASSWORD}", "deploy.sh") == []
+
+
+@pytest.mark.parametrize(
+    ("name", "hint_start"),
+    [
+        (".env", "make sure this file is in .gitignore"),
+        (".env.production", "make sure this file is in .gitignore"),
+        (".env.example", "this template gets committed"),
+        ("settings.py", "read it from an environment variable"),
+    ],
+)
+def test_fix_hint_fits_the_file(name, hint_start):
+    [finding] = scan(f"GITHUB_TOKEN={GITHUB}\n", name)
+    assert finding.fix_hint.startswith(hint_start)
+
+
+def test_env_secret_is_masked():
+    [finding] = scan(f"DB_PASSWORD={PASSWORD}\n", ".env")
+    assert PASSWORD not in finding.message
 
 
 def test_entropy():
@@ -234,6 +290,22 @@ def test_hook_reports_a_real_token_without_printing_it(tmp_path):
         "read it from an environment variable or a secrets manager, and revoke this one"
     )
     assert GITHUB not in message
+
+
+def test_hook_reports_a_secret_written_to_a_dotenv_file(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text(f"DEBUG=true\nDB_PASSWORD={PASSWORD}\n", encoding="utf-8")
+    payload = {"tool_name": "Write", "tool_input": {"file_path": str(path)}}
+    stderr = io.BytesIO()
+    code = main(
+        stdin=io.BytesIO(json.dumps(payload).encode()),
+        stderr=stderr,
+        env={"CLAUDE_PROJECT_DIR": str(tmp_path)},
+    )
+    message = stderr.getvalue().decode()
+    assert code == 2
+    assert message.splitlines()[1].startswith(".env:2  ZTG-SEC-022 Secret in environment file")
+    assert PASSWORD not in message
 
 
 def test_hook_is_silent_on_clean_code(tmp_path):

@@ -12,9 +12,12 @@ Two kinds of rules:
   also require the value to look like a real secret: no placeholder words, mixed characters
   and enough randomness (Shannon entropy).
 
-Values are always masked in findings. Files named `.env` are skipped: they are the intended
-place for local secrets and are normally excluded from git (`.env.example` and similar
-templates are still scanned, because they get committed).
+Environment files (`.env`, `.env.local`, `prod.env`, `.env.example`...) are scanned too: a
+real secret there leaks the moment the file is committed or shared. They get one extra
+rule for the unquoted `NAME=value` lines they use, and a fix hint that fits them (keep the
+file out of git) instead of "read it from an environment variable".
+
+Values are always masked in findings.
 """
 
 from __future__ import annotations
@@ -24,7 +27,6 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass
-from pathlib import Path
 
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.findings import Finding, Severity
@@ -34,6 +36,13 @@ HINT_TOKEN = "read it from an environment variable or a secrets manager, and rev
 HINT_PRIVATE_KEY = "load the key from a file outside the repository, and replace this key"
 HINT_CONNECTION = "build the connection URL from environment variables"
 HINT_PASSWORD = "read the value from an environment variable or a secrets manager"
+HINT_ENV_FILE = (
+    "make sure this file is in .gitignore and never committed; share a .env.example "
+    "with placeholders instead"
+)
+HINT_ENV_TEMPLATE = (
+    "this template gets committed: replace the value with a placeholder and revoke the real one"
+)
 
 CWE_HARDCODED_CREDENTIALS = "CWE-798"
 CWE_HARDCODED_PASSWORD = "CWE-259"
@@ -52,6 +61,8 @@ class SecretRule:
     group: int = 1
     #: Generic rules require the value to look random and not like a placeholder.
     generic: bool = False
+    #: Rules that only make sense in environment files (`NAME=value` without quotes).
+    env_only: bool = False
 
 
 def _rule(rule_id, title, pattern, severity=Severity.CRITICAL, flags=0, **kwargs) -> SecretRule:
@@ -136,6 +147,22 @@ RULES: tuple[SecretRule, ...] = (
         flags=re.IGNORECASE,
         generic=True,
     ),
+    # Placed before ZTG-SEC-020 so a quoted value in an environment file is reported once,
+    # with the hint that fits the file.
+    _rule(
+        "ZTG-SEC-022",
+        "Secret in environment file",
+        r"^[ \t]*(?:export[ \t]+)?([A-Za-z0-9_]*(?:password|passwd|pwd|secret|token|api_?key"
+        r"|access_?key|private_?key|credentials?)[A-Za-z0-9_]*)[ \t]*=[ \t]*"
+        r"([\"']?)([^\"'\s]{8,})\2[ \t\r]*(?:#[^\n]*)?$",
+        severity=Severity.HIGH,
+        fix_hint=HINT_ENV_FILE,
+        cwe=CWE_HARDCODED_PASSWORD,
+        flags=re.IGNORECASE | re.MULTILINE,
+        group=3,
+        generic=True,
+        env_only=True,
+    ),
     _rule(
         "ZTG-SEC-020",
         "Hardcoded password or secret",
@@ -181,23 +208,26 @@ NEWLINE = re.compile("\n")
 class SecretsDetector(Detector):
     name = "secrets"
 
-    def handles(self, path: Path) -> bool:
-        return not _is_local_env_file(path.name)
-
+    # Correccion - Poll: environment files (.env, .env.local...) used to be skipped; they are
+    # now scanned, with an extra rule for unquoted NAME=value lines and a fitting fix hint.
     def scan(self, source: SourceFile) -> list[Finding]:
         text = source.text
         line_starts = [0] + [match.end() for match in NEWLINE.finditer(text)]
         findings: list[Finding] = []
         covered: list[tuple[int, int]] = []
+        env_kind = _env_file_kind(source.path.name)
 
         for rule in RULES:
+            if rule.env_only and env_kind is None:
+                continue
             for match in rule.pattern.finditer(text):
                 start, end = match.span(rule.group)
                 value = match.group(rule.group)
                 if any(start < c_end and c_start < end for c_start, c_end in covered):
                     continue
                 if rule.generic:
-                    name = match.group(1) if rule.group == 2 else ""
+                    # The variable name is group 1 when the value is in a later group.
+                    name = match.group(1) if rule.group >= 2 else ""
                     if not _looks_like_real_secret(value, name):
                         continue
                 elif _is_placeholder(value):
@@ -211,7 +241,7 @@ class SecretsDetector(Detector):
                         title=rule.title,
                         severity=rule.severity,
                         message=f"{rule.title}: {mask(value)}",
-                        fix_hint=rule.fix_hint,
+                        fix_hint=_fix_hint(rule, env_kind),
                         cwe=rule.cwe,
                     )
                 )
@@ -254,10 +284,27 @@ def _looks_like_real_secret(value: str, name: str = "") -> bool:
     return shannon_entropy(value) >= MIN_GENERIC_ENTROPY
 
 
-def _is_local_env_file(name: str) -> bool:
+ENV_TEMPLATE_SUFFIXES = (".example", ".sample", ".template", ".dist", ".defaults")
+
+
+# Correccion - Poll: replaces the check that skipped local .env files; it now only tells
+# which kind of environment file it is, so every one of them is scanned.
+def _env_file_kind(name: str) -> str | None:
+    """Return "local" for `.env`, `.env.local` or `prod.env`, "template" for `.env.example`
+    and similar files meant to be committed, and None for any other file."""
     lowered = name.casefold()
-    if lowered == ".env":
-        return True
-    if not lowered.startswith(".env."):
-        return False
-    return not lowered.endswith((".example", ".sample", ".template", ".dist", ".defaults"))
+    if lowered.startswith(".env.") and lowered.endswith(ENV_TEMPLATE_SUFFIXES):
+        return "template"
+    if lowered == ".env" or lowered.startswith(".env.") or lowered.endswith(".env"):
+        return "local"
+    return None
+
+
+def _fix_hint(rule: SecretRule, env_kind: str | None) -> str:
+    """In an environment file the value is already outside the code, so "read it from an
+    environment variable" does not apply: keep the file out of git instead."""
+    if env_kind == "local":
+        return HINT_ENV_FILE
+    if env_kind == "template":
+        return HINT_ENV_TEMPLATE
+    return rule.fix_hint
