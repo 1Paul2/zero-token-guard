@@ -335,6 +335,24 @@ while exit 0 is silent.
   report only findings inside the changed lines, but the whole file must still be scanned:
   an edit can make an existing line dangerous.
 
+## What Claude actually receives (checked in #10)
+
+A second session (Claude Code 2.1.337, Windows) ran the real hook code of #10 with one test
+detector. Claude was asked to quote every hook message verbatim. For a file with a finding it
+received:
+
+```
+PostToolUse:Write hook blocking error from command: ""<command>"": [<command>]: zero-token-guard found 1 problem:
+config.py:2  ZTG-TEST-001 Test marker (CWE-000)  delete the DANGER_TEST marker
+```
+
+For a clean file it received nothing, and the session finished normally.
+
+**Consequence for the installer (#23):** Claude Code puts the hook's full command **twice** in
+front of our message, so every character of the command costs tokens on every report.
+Register the shortest possible command, `zero-token-guard hook`, never a long absolute path to
+a Python interpreter and script.
+
 ## Differences from `PROJECT_BRIEF.md`
 
 - `MultiEdit` is no longer a documented tool. `Write` and `Edit` are the main tools, plus
