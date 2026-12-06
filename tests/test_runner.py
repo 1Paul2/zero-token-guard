@@ -94,8 +94,11 @@ def test_scan_files_merges_results(tmp_path):
     assert len(scan_files(paths, [MarkerDetector()]).findings) == 3
 
 
-def test_no_detectors_enabled_by_default_yet():
-    assert default_detectors() == []
+def test_default_detectors_follow_the_interface():
+    detectors = default_detectors()
+    assert detectors
+    assert all(isinstance(d, Detector) and d.name for d in detectors)
+    assert len({d.name for d in detectors}) == len(detectors)
 
 
 # --- each file is read only once ------------------------------------------------------------

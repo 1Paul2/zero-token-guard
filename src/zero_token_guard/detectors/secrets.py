@@ -1,0 +1,310 @@
+"""Built-in secrets detector (issue #15).
+
+Finds API keys, tokens, private keys and passwords written directly in files. The patterns
+were written for this project from the token formats each provider publishes (prefixes and
+lengths); no pattern was copied from another tool.
+
+Two kinds of rules:
+- **Provider rules** match a documented token format (`ghp_...`, `AKIA...`, `sk_live_...`).
+  They are precise, so only templates (`xxxx`, `****`, `<...>`) and example values
+  (`your-token-here`, AWS's documented `...EXAMPLE` keys) are skipped.
+- **Generic rules** (connection strings, `password = "..."`) match a variable name, so they
+  also require the value to look like a real secret: no placeholder words, mixed characters
+  and enough randomness (Shannon entropy).
+
+Environment files (`.env`, `.env.local`, `prod.env`, `.env.example`...) are scanned too: a
+real secret there leaks the moment the file is committed or shared. They get one extra
+rule for the unquoted `NAME=value` lines they use, and a fix hint that fits them (keep the
+file out of git) instead of "read it from an environment variable".
+
+Values are always masked in findings.
+"""
+
+from __future__ import annotations
+
+import bisect
+import math
+import re
+from collections import Counter
+from dataclasses import dataclass
+
+from zero_token_guard.detectors.base import Detector, SourceFile
+from zero_token_guard.findings import Finding, Severity
+from zero_token_guard.privacy import mask
+
+HINT_TOKEN = "read it from an environment variable or a secrets manager, and revoke this one"
+HINT_PRIVATE_KEY = "load the key from a file outside the repository, and replace this key"
+HINT_CONNECTION = "build the connection URL from environment variables"
+HINT_PASSWORD = "read the value from an environment variable or a secrets manager"
+HINT_ENV_FILE = (
+    "make sure this file is in .gitignore and never committed; share a .env.example "
+    "with placeholders instead"
+)
+HINT_ENV_TEMPLATE = (
+    "this template gets committed: replace the value with a placeholder and revoke the real one"
+)
+
+CWE_HARDCODED_CREDENTIALS = "CWE-798"
+CWE_HARDCODED_PASSWORD = "CWE-259"
+CWE_HARDCODED_KEY = "CWE-321"
+
+
+@dataclass(frozen=True)
+class SecretRule:
+    rule_id: str
+    title: str
+    pattern: re.Pattern[str]
+    severity: Severity
+    fix_hint: str = HINT_TOKEN
+    cwe: str = CWE_HARDCODED_CREDENTIALS
+    #: Regex group holding the secret value (0 = whole match).
+    group: int = 1
+    #: Generic rules require the value to look random and not like a placeholder.
+    generic: bool = False
+    #: Rules that only make sense in environment files (`NAME=value` without quotes).
+    env_only: bool = False
+
+
+def _rule(rule_id, title, pattern, severity=Severity.CRITICAL, flags=0, **kwargs) -> SecretRule:
+    return SecretRule(rule_id, title, re.compile(pattern, flags), severity, **kwargs)
+
+
+# Provider rules first: when a value matches a provider rule and a generic rule, only the
+# provider rule (more precise title and hint) is reported.
+RULES: tuple[SecretRule, ...] = (
+    _rule("ZTG-SEC-001", "AWS access key ID", r"\b((?:AKIA|ASIA)[A-Z0-9]{16})\b"),
+    _rule(
+        "ZTG-SEC-002",
+        "AWS secret access key",
+        r"\baws_?secret_?(?:access_?)?key\b[\"']?\s*[:=]\s*[\"']?"
+        r"([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+=])",
+        flags=re.IGNORECASE,
+    ),
+    _rule("ZTG-SEC-003", "GitHub token", r"\b(gh[pousr]_[A-Za-z0-9]{36,255})\b"),
+    _rule("ZTG-SEC-004", "GitHub fine-grained token", r"\b(github_pat_[A-Za-z0-9_]{22,255})\b"),
+    _rule("ZTG-SEC-005", "GitLab token", r"\b(glpat-[A-Za-z0-9_\-]{20,})"),
+    _rule("ZTG-SEC-006", "Stripe live key", r"\b((?:sk|rk)_live_[A-Za-z0-9]{20,})\b"),
+    _rule(
+        "ZTG-SEC-007",
+        "Google API key",
+        r"\b(AIza[0-9A-Za-z_\-]{35})(?![0-9A-Za-z_\-])",
+        severity=Severity.HIGH,
+    ),
+    _rule("ZTG-SEC-008", "Slack token", r"\b(xox[abposr]-[A-Za-z0-9\-]{10,})"),
+    _rule(
+        "ZTG-SEC-009",
+        "Slack webhook URL",
+        r"(https://hooks\.slack\.com/services/T[A-Za-z0-9_]+/B[A-Za-z0-9_]+/[A-Za-z0-9_]+)",
+        severity=Severity.HIGH,
+    ),
+    _rule(
+        "ZTG-SEC-010",
+        "Private key",
+        # The header must be followed by key data, so code that only mentions the header
+        # (e.g. to check a file) is not flagged. "\\n" covers keys written in a string.
+        r"(-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----)(?:\s|\\n|\\r)*"
+        r"(?:[A-Za-z\-]+:[^\n]*(?:\s|\\n)+)*[A-Za-z0-9+/=]{40}",
+        fix_hint=HINT_PRIVATE_KEY,
+        cwe=CWE_HARDCODED_KEY,
+    ),
+    _rule(
+        "ZTG-SEC-011",
+        "OpenAI API key",
+        r"\b(sk-(?:proj|svcacct|admin)-[A-Za-z0-9_\-]{20,}"
+        r"|sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20})",
+    ),
+    _rule("ZTG-SEC-012", "Anthropic API key", r"\b(sk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_\-]{20,})"),
+    _rule(
+        "ZTG-SEC-013",
+        "SendGrid API key",
+        r"\b(SG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43})(?![A-Za-z0-9_\-])",
+    ),
+    _rule("ZTG-SEC-014", "npm access token", r"\b(npm_[A-Za-z0-9]{36})\b"),
+    _rule("ZTG-SEC-015", "PyPI API token", r"\b(pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_\-]{50,})"),
+    _rule(
+        "ZTG-SEC-016", "Hugging Face token", r"\b(hf_[A-Za-z0-9]{34,})\b", severity=Severity.HIGH
+    ),
+    _rule(
+        "ZTG-SEC-017",
+        "Telegram bot token",
+        r"\b(\d{8,10}:AA[A-Za-z0-9_\-]{33})(?![A-Za-z0-9_\-])",
+        severity=Severity.HIGH,
+    ),
+    _rule(
+        "ZTG-SEC-018",
+        "Azure storage account key",
+        r"AccountKey=([A-Za-z0-9+/]{86}==)",
+        flags=re.IGNORECASE,
+    ),
+    _rule(
+        "ZTG-SEC-019",
+        "Password in connection URL",
+        r"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver"
+        r"|oracle|s?ftp|smtps?|ldaps?)://[^\s:/@\"'`]+:([^\s@/\"'`]+)@[^\s\"'`]+",
+        severity=Severity.HIGH,
+        fix_hint=HINT_CONNECTION,
+        cwe=CWE_HARDCODED_PASSWORD,
+        flags=re.IGNORECASE,
+        generic=True,
+    ),
+    # Placed before ZTG-SEC-020 so a quoted value in an environment file is reported once,
+    # with the hint that fits the file.
+    _rule(
+        "ZTG-SEC-022",
+        "Secret in environment file",
+        r"^[ \t]*(?:export[ \t]+)?([A-Za-z0-9_]*(?:password|passwd|pwd|secret|token|api_?key"
+        r"|access_?key|private_?key|credentials?)[A-Za-z0-9_]*)[ \t]*=[ \t]*"
+        r"([\"']?)([^\"'\s]{8,})\2[ \t\r]*(?:#[^\n]*)?$",
+        severity=Severity.HIGH,
+        fix_hint=HINT_ENV_FILE,
+        cwe=CWE_HARDCODED_PASSWORD,
+        flags=re.IGNORECASE | re.MULTILINE,
+        group=3,
+        generic=True,
+        env_only=True,
+    ),
+    _rule(
+        "ZTG-SEC-020",
+        "Hardcoded password or secret",
+        r"\b([A-Za-z0-9_]*(?:password|passwd|pwd|secret|api_?key|access_?token|auth_?token"
+        r"|client_?secret|private_?key)[A-Za-z0-9_]*)[\"']?\s*(?::=|=>|:|=)\s*"
+        r"[\"']([^\"'\s]{8,})[\"']",
+        severity=Severity.HIGH,
+        fix_hint=HINT_PASSWORD,
+        cwe=CWE_HARDCODED_PASSWORD,
+        flags=re.IGNORECASE,
+        group=2,
+        generic=True,
+    ),
+    _rule(
+        "ZTG-SEC-021",
+        "JSON Web Token",
+        r"\b(eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,})",
+        severity=Severity.MEDIUM,
+    ),
+)
+
+#: Words that mark a value as an example or a template, not a real secret.
+PLACEHOLDER_WORDS = (
+    "example", "sample", "dummy", "placeholder", "changeme", "change_me", "change-me",
+    "your", "redacted", "todo", "fixme", "insert", "replace", "fake", "test",
+    "process.env", "os.environ", "getenv",
+)  # fmt: skip
+
+#: Variable names that hold the *name* or location of a secret, not the secret itself.
+NON_SECRET_NAME_SUFFIXES = (
+    "_name", "_names", "_field", "_label", "_url", "_uri", "_path", "_file", "_env", "_var",
+    "_header", "_param", "_prompt", "_policy", "_length", "_len", "_min", "_max", "_regex",
+    "_pattern", "_hash", "_id", "_type",
+)  # fmt: skip
+
+TEMPLATE_MARKERS = ("<", ">", "${", "{{", "%s", "%(", "*" * 4, "x" * 8, "X" * 8, "." * 6)
+
+MIN_GENERIC_ENTROPY = 3.0
+
+NEWLINE = re.compile("\n")
+
+
+class SecretsDetector(Detector):
+    name = "secrets"
+
+    # Correccion - Poll: environment files (.env, .env.local...) used to be skipped; they are
+    # now scanned, with an extra rule for unquoted NAME=value lines and a fitting fix hint.
+    def scan(self, source: SourceFile) -> list[Finding]:
+        text = source.text
+        line_starts = [0] + [match.end() for match in NEWLINE.finditer(text)]
+        findings: list[Finding] = []
+        covered: list[tuple[int, int]] = []
+        env_kind = _env_file_kind(source.path.name)
+
+        for rule in RULES:
+            if rule.env_only and env_kind is None:
+                continue
+            for match in rule.pattern.finditer(text):
+                start, end = match.span(rule.group)
+                value = match.group(rule.group)
+                if any(start < c_end and c_start < end for c_start, c_end in covered):
+                    continue
+                if rule.generic:
+                    # The variable name is group 1 when the value is in a later group.
+                    name = match.group(1) if rule.group >= 2 else ""
+                    if not _looks_like_real_secret(value, name):
+                        continue
+                elif _is_placeholder(value):
+                    continue
+                covered.append((start, end))
+                findings.append(
+                    Finding(
+                        file=source.path,
+                        line=bisect.bisect_right(line_starts, start),
+                        rule_id=rule.rule_id,
+                        title=rule.title,
+                        severity=rule.severity,
+                        message=f"{rule.title}: {mask(value)}",
+                        fix_hint=_fix_hint(rule, env_kind),
+                        cwe=rule.cwe,
+                    )
+                )
+        findings.sort(key=lambda f: f.line)
+        return findings
+
+
+def shannon_entropy(value: str) -> float:
+    """Bits per character: about 2-3 for words, 4 or more for random keys."""
+    if not value:
+        return 0.0
+    counts = Counter(value)
+    total = len(value)
+    return -sum(n / total * math.log2(n / total) for n in counts.values())
+
+
+def _is_placeholder(value: str) -> bool:
+    """Templates (`${VAR}`, `<...>`, `xxxx`) and example values (`your-token-here`)."""
+    lowered = value.casefold()
+    return any(marker in value for marker in TEMPLATE_MARKERS) or any(
+        word in lowered for word in PLACEHOLDER_WORDS
+    )
+
+
+def _looks_like_real_secret(value: str, name: str = "") -> bool:
+    lowered = value.casefold()
+    if name and name.casefold().endswith(NON_SECRET_NAME_SUFFIXES):
+        return False
+    if _is_placeholder(value):
+        return False
+    if lowered.startswith(("http://", "https://", "/", "./", "../")):
+        return False
+    if name and lowered == name.casefold():
+        return False
+    # Require a digit or mixed case: plain identifiers and words are not secrets.
+    has_digit = any(char.isdigit() for char in value)
+    mixed_case = any(char.islower() for char in value) and any(char.isupper() for char in value)
+    if not (has_digit or mixed_case):
+        return False
+    return shannon_entropy(value) >= MIN_GENERIC_ENTROPY
+
+
+ENV_TEMPLATE_SUFFIXES = (".example", ".sample", ".template", ".dist", ".defaults")
+
+
+# Correccion - Poll: replaces the check that skipped local .env files; it now only tells
+# which kind of environment file it is, so every one of them is scanned.
+def _env_file_kind(name: str) -> str | None:
+    """Return "local" for `.env`, `.env.local` or `prod.env`, "template" for `.env.example`
+    and similar files meant to be committed, and None for any other file."""
+    lowered = name.casefold()
+    if lowered.startswith(".env.") and lowered.endswith(ENV_TEMPLATE_SUFFIXES):
+        return "template"
+    if lowered == ".env" or lowered.startswith(".env.") or lowered.endswith(".env"):
+        return "local"
+    return None
+
+
+def _fix_hint(rule: SecretRule, env_kind: str | None) -> str:
+    """In an environment file the value is already outside the code, so "read it from an
+    environment variable" does not apply: keep the file out of git instead."""
+    if env_kind == "local":
+        return HINT_ENV_FILE
+    if env_kind == "template":
+        return HINT_ENV_TEMPLATE
+    return rule.fix_hint
