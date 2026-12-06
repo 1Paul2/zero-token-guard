@@ -21,6 +21,7 @@ from typing import Any, BinaryIO
 
 from zero_token_guard.detectors import Detector, default_detectors
 from zero_token_guard.filters import FileFilter
+from zero_token_guard.findings import DEFAULT_MIN_SEVERITY, Severity, at_least
 from zero_token_guard.formatter import format_findings
 from zero_token_guard.limits import DEFAULT_TIME_BUDGET
 from zero_token_guard.runner import scan_files
@@ -98,6 +99,7 @@ def main(
     env: Mapping[str, str] | None = None,
     time_budget: float = DEFAULT_TIME_BUDGET,
     repeat_limit: int | None = DEFAULT_REPEAT_LIMIT,
+    min_severity: Severity = DEFAULT_MIN_SEVERITY,
 ) -> int:
     """Entry point of `zero-token-guard hook`. Returns the process exit code.
 
@@ -108,6 +110,7 @@ def main(
       short warning line. With exit 0 Claude never sees stderr, so this costs no tokens; it
       only helps the user when debugging hooks.
 
+    Only findings of `min_severity` or higher are reported (high and critical by default).
     The same finding is reported at most `repeat_limit` times per session (None disables
     this memory, see `session.py`).
     """
@@ -120,7 +123,8 @@ def main(
             return EXIT_OK
         active = default_detectors() if detectors is None else detectors
         result = scan_files(files_to_scan(payload, env), active, deadline)
-        findings = result.findings
+        # The threshold comes first, so findings below it never use up the repeat limit.
+        findings = at_least(result.findings, min_severity)
         memory = None
         if repeat_limit is not None and findings:
             memory = SessionMemory.for_session(payload.get("session_id"), env)

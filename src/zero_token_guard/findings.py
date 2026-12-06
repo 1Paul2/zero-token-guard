@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import IntEnum
 from pathlib import Path
@@ -29,6 +30,11 @@ class Severity(IntEnum):
             raise ValueError(f"unknown severity {value!r} (expected one of: {choices})") from None
 
 
+#: Findings below this severity are not reported unless the user lowers the threshold
+#: (config file #22, `scan --min-severity` #27).
+DEFAULT_MIN_SEVERITY = Severity.HIGH
+
+
 @dataclass(frozen=True)
 class Finding:
     """One problem found in one file.
@@ -48,3 +54,8 @@ class Finding:
     #: Identifies "the same problem" across edits: a hash of the rule, the file and the
     #: flagged line's text (not its number, so it survives lines moving). Set by the runner.
     fingerprint: str = field(default="", compare=False)
+
+
+def at_least(findings: Iterable[Finding], minimum: Severity) -> list[Finding]:
+    """The findings whose severity is `minimum` or higher."""
+    return [finding for finding in findings if finding.severity >= minimum]
