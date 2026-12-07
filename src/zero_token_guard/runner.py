@@ -61,6 +61,25 @@ def scan_file(
     `errors` and the others still run.
     """
     result = ScanResult()
+    applicable = _applicable(path, detectors, result)
+    if not applicable:
+        return result
+    source = read_source(path)
+    if source is None:
+        return result
+    return _run(source, applicable, deadline, result)
+
+
+def scan_source(
+    source: SourceFile, detectors: Sequence[Detector], deadline: float | None = None
+) -> ScanResult:
+    """Like `scan_file`, for content that is already in memory (e.g. staged in git, #27)."""
+    result = ScanResult()
+    applicable = _applicable(source.path, detectors, result)
+    return _run(source, applicable, deadline, result) if applicable else result
+
+
+def _applicable(path: Path, detectors: Sequence[Detector], result: ScanResult) -> list[Detector]:
     applicable = []
     for detector in detectors:
         try:
@@ -68,12 +87,15 @@ def scan_file(
                 applicable.append(detector)
         except Exception as exc:  # a broken detector must not stop the others
             result.errors.append(_describe(detector, type(exc).__name__))
-    if not applicable:
-        return result
+    return applicable
 
-    source = read_source(path)
-    if source is None:
-        return result
+
+def _run(
+    source: SourceFile,
+    applicable: Sequence[Detector],
+    deadline: float | None,
+    result: ScanResult,
+) -> ScanResult:
     for detector in applicable:
         remaining = None if deadline is None else deadline - time.monotonic()
         if remaining is not None and remaining < MIN_DETECTOR_TIME:

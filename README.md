@@ -67,6 +67,26 @@ zero-token-guard is built so that it can never leak what it protects:
   repeated), and the registry answers for package names (exists or not, first release date).
   They never store code or secrets.
 
+## Manual scans
+
+The same detectors can run outside Claude Code, on demand or in CI:
+
+```bash
+zero-token-guard scan                        # the current folder
+zero-token-guard scan src app.py             # files and folders
+zero-token-guard scan --staged               # what `git commit` would record
+zero-token-guard scan --min-severity medium  # also report medium findings
+```
+
+A manual scan lists every finding with its severity, never hides a finding it already
+reported, and has no time limit. The config file (below) still applies.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | No problems found. |
+| `1` | Problems found (the list is on standard output). Use it to fail a CI job. |
+| `2` | The scan could not run: wrong arguments, a path that does not exist, or `--staged` outside a git repository. |
+
 ## Configuration
 
 Everything works without a config file. To change a setting, create `.zero-token-guard.toml`

@@ -91,6 +91,21 @@ class FileFilter:
             return "unreadable"
         return None
 
+    def skip_reason_for_content(self, path: Path, data: bytes) -> str | None:
+        """Like `skip_reason`, for content that is not on disk (a file staged in git)."""
+        rel = self._relative(path)
+        if any(part.casefold() in SKIP_DIRS for part in rel.parts[:-1]):
+            return "excluded folder"
+        if path.suffix.casefold() in BINARY_EXTENSIONS:
+            return "binary file type"
+        if self._ignored_by_config(rel):
+            return "ignored by config"
+        if len(data) > self.max_bytes:
+            return "file too large"
+        if b"\x00" in data[:SNIFF_BYTES]:
+            return "binary content"
+        return None
+
     def _relative(self, path: Path) -> PurePath:
         if self.root is not None:
             try:

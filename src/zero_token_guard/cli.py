@@ -1,12 +1,16 @@
 """Command-line interface.
 
-Subcommands so far: `hook` (run by Claude Code after each edit). The `install`, `uninstall`,
-`doctor` and `scan` subcommands are added by their own issues.
+Subcommands so far: `hook` (run by Claude Code after each edit) and `scan` (manual scans,
+CI and the pre-commit check). The `install`, `uninstall` and `doctor` subcommands are added
+by their own issues.
 """
 
 import argparse
+import sys
 
 from zero_token_guard import __version__
+
+SEVERITIES = ("low", "medium", "high", "critical")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -22,6 +26,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="Claude Code hook entry point: reads the tool call JSON from stdin.",
         description="Run by Claude Code after a file-editing tool. Reads the JSON payload "
         "from stdin. Not meant to be run by hand.",
+    )
+    scan = commands.add_parser(
+        "scan",
+        help="Scan files, folders or the staged changes, and list every finding.",
+        description="Scan files and folders (default: the current folder) or, with --staged, "
+        "what git would commit. Exit codes: 0 = no problems, 1 = problems found, "
+        "2 = the scan could not run.",
+    )
+    scan.add_argument("paths", nargs="*", help="files or folders to scan (default: .)")
+    scan.add_argument(
+        "--staged", action="store_true", help="scan the content staged in git instead"
+    )
+    scan.add_argument(
+        "--min-severity",
+        choices=SEVERITIES,
+        help="lowest severity to report (default: the config file's, else high)",
     )
     return parser
 
@@ -41,5 +61,19 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "hook":
         return run_hook()
+    if args.command == "scan":
+        return run_scan(args)
     parser.print_help()
     return 0
+
+
+def run_scan(args: argparse.Namespace) -> int:
+    from zero_token_guard.findings import Severity
+    from zero_token_guard.scan import run_scan as scan
+
+    for stream in (sys.stdout, sys.stderr):
+        # File names the console cannot show must not crash the scan.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+    severity = Severity.parse(args.min_severity) if args.min_severity else None
+    return scan(args.paths, staged=args.staged, min_severity=severity)
