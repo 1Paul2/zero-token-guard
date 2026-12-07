@@ -163,13 +163,14 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 OK    config: no .zero-token-guard.toml found, defaults used
 OK    detectors: secrets, personal-data, packages, vulnerabilities, python, javascript
 OK    package registries: PyPI and npm answered
+OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
 ```
 
 It checks whether the Claude Code hook is installed in this project, globally, or in both,
 and whether the program it runs still exists. It also checks the pre-commit check, the config
-file, the active detectors, the package registries (by asking about one well-known package
-name, nothing else) and the commit email. The exit code is 1 when something needs attention.
+file, the active detectors, the package registries and OSV (by asking about one well-known
+package name and version, nothing else) and the commit email. The exit code is 1 when something needs attention.
 
 ## Manual scans
 
