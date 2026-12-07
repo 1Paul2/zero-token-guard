@@ -1,8 +1,8 @@
 """Command-line interface.
 
 Subcommands so far: `hook` (run by Claude Code after each edit), `scan` (manual scans, CI
-and the pre-commit check) and `install` (add the hook to Claude Code's settings). The
-`uninstall` and `doctor` subcommands are added by their own issues.
+and the pre-commit check), `install` and `uninstall` (add or remove the hook in Claude Code's
+settings). The `doctor` subcommand is added by its own issue.
 """
 
 import argparse
@@ -52,6 +52,13 @@ def build_parser() -> argparse.ArgumentParser:
         "are kept, the file is backed up first, and running it again changes nothing.",
     )
     add_scope_options(install)
+    uninstall = commands.add_parser(
+        "uninstall",
+        help="Remove the hook from Claude Code's settings (this project, or --global).",
+        description="Remove only the zero-token-guard hook from Claude Code's settings; every "
+        "other setting and hook is kept. Nothing changes if the hook is not installed.",
+    )
+    add_scope_options(uninstall)
     return parser
 
 
@@ -72,8 +79,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_hook()
     if args.command == "scan":
         return run_scan(args)
-    if args.command == "install":
-        return run_install(args)
+    if args.command in ("install", "uninstall"):
+        return run_settings_change(args)
     parser.print_help()
     return 0
 
@@ -120,12 +127,14 @@ def settings_paths(scope: str):
     return (user, project) if scope == "global" else (project, user)
 
 
-def run_install(args: argparse.Namespace) -> int:
-    from zero_token_guard.install import SettingsError, install
+def run_settings_change(args: argparse.Namespace) -> int:
+    """`install` or `uninstall`; exit 1 when the settings file cannot be changed safely."""
+    from zero_token_guard.install import SettingsError, install, uninstall
 
+    change = install if args.command == "install" else uninstall
     path, other = settings_paths(args.scope)
     try:
-        result = install(path, other=other)
+        result = change(path, other=other)
     except SettingsError as error:
         print(f"zero-token-guard: {error}", file=sys.stderr)
         return 1

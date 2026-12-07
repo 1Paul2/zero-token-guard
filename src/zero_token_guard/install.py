@@ -1,4 +1,4 @@
-"""`zero-token-guard install`: add the hook to Claude Code's settings (issues #23, #24).
+"""`zero-token-guard install` and `uninstall`: Claude Code's settings (issues #23, #24, #26).
 
 Two locations (docs/hooks-notes.md): the project's `.claude/settings.json` (the default,
 `--project`) protects one project; the user's settings (`--global`) protect every project.
@@ -17,6 +17,7 @@ that is not valid JSON is left untouched.
 
 from __future__ import annotations
 
+import codecs
 import json
 import os
 import shutil
@@ -126,16 +127,22 @@ class SettingsFile:
     path: Path
     data: dict[str, Any]
     existed: bool
-    #: Indentation of the original file, kept when writing it back.
+    #: Indentation, line endings and byte order mark of the original file, kept when writing
+    #: it back.
     indent: int | str = 2
     final_newline: bool = True
+    newline: str = "\n"
+    bom: bool = False
 
+    # Correccion - Poll: keep the file's line endings (CRLF on Windows) and byte order mark
     @classmethod
     def read(cls, path: Path) -> SettingsFile:
         if not path.exists():
             return cls(path, {}, existed=False)
         try:
-            raw = path.read_text(encoding="utf-8-sig")
+            # Bytes, not read_text: read_text turns CRLF into LF and the ending would be lost.
+            content = path.read_bytes()
+            raw = content.decode("utf-8-sig")
         except (OSError, UnicodeDecodeError) as error:
             raise SettingsError(f"{path}: cannot be read ({type(error).__name__})") from None
         if not raw.strip():
@@ -149,27 +156,45 @@ class SettingsFile:
             ) from None
         if not isinstance(data, dict):
             raise SettingsError(f"{path}: expected a JSON object; it was not changed")
-        return cls(path, data, True, _indent_of(raw), raw.endswith("\n"))
+        newline = "\r\n" if "\r\n" in raw else "\n"
+        bom = content.startswith(codecs.BOM_UTF8)
+        return cls(path, data, True, _indent_of(raw), raw.endswith("\n"), newline, bom)
 
+    # Correccion - Poll: write the file back with its original line endings and byte order mark
     def write(self, data: dict[str, Any]) -> Path | None:
         """Write `data` atomically, after backing up the current file. Returns the backup."""
-        backup = None
-        if self.existed:
-            stamp = time.strftime("%Y%m%d-%H%M%S")
-            backup = self.path.with_name(f"{self.path.name}.{stamp}.bak")
+        backup = backup_path(self.path) if self.existed else None
+        if backup is not None:
             shutil.copy2(self.path, backup)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         text = json.dumps(data, indent=self.indent, ensure_ascii=False)
         text += "\n" if self.final_newline else ""
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".settings-", suffix=".tmp")
         try:
-            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+            encoding = "utf-8-sig" if self.bom else "utf-8"
+            with os.fdopen(fd, "w", encoding=encoding, newline=self.newline) as stream:
                 stream.write(text)
             os.replace(tmp, self.path)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
         return backup
+
+
+# Correccion - Poll: a second change in the same second no longer overwrites the first backup
+def backup_path(path: Path) -> Path:
+    """`settings.json.<date>-<time>.bak`, with `-2`, `-3`... if that name is already taken.
+
+    Two changes in the same second (install, then uninstall) would otherwise share a name,
+    and the second backup would replace the first one, which holds the original file.
+    """
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    candidate = path.with_name(f"{path.name}.{stamp}.bak")
+    number = 2
+    while candidate.exists():
+        candidate = path.with_name(f"{path.name}.{stamp}-{number}.bak")
+        number += 1
+    return candidate
 
 
 def _indent_of(raw: str) -> int | str:
@@ -261,3 +286,74 @@ def install(path: Path, command: str | None = None, other: Path | None = None) -
         message += "\n" + PATH_NOTE.format(executable=EXECUTABLE, folder=folder)
     message = "\n".join([message, *notes])
     return Result(path, True, backup, command, message)
+
+
+# --- uninstall (#26) --------------------------------------------------------------------------
+
+#: Shown by `uninstall` when the other location still has the hook.
+OTHER_NOTE = "note: the hook is still installed in {other}"
+
+
+def remove_our_hooks(data: dict[str, Any]) -> int:
+    """Remove our hook from parsed settings, in place. Returns how many entries went.
+
+    Only our hook is removed: a group that also holds other hooks keeps them, and a group,
+    the `PostToolUse` list or the `hooks` object is removed only when ours left it empty.
+    """
+    hooks = data.get("hooks")
+    groups = hooks.get(HOOK_EVENT) if isinstance(hooks, dict) else None
+    if not isinstance(groups, list):
+        return 0
+    removed = 0
+    kept_groups = []
+    for group in groups:
+        inner = group.get("hooks") if isinstance(group, dict) else None
+        if not isinstance(inner, list):
+            kept_groups.append(group)
+            continue
+        kept = [h for h in inner if not (isinstance(h, dict) and is_our_command(h.get("command")))]
+        removed += len(inner) - len(kept)
+        if kept or len(kept) == len(inner):
+            group["hooks"] = kept
+            kept_groups.append(group)
+    if removed:
+        assert isinstance(hooks, dict)
+        if kept_groups:
+            hooks[HOOK_EVENT] = kept_groups
+        else:
+            del hooks[HOOK_EVENT]
+        if not hooks:
+            del data["hooks"]
+    return removed
+
+
+def uninstall(path: Path, other: Path | None = None) -> Result:
+    """Remove our hook from the settings file at `path`, keeping everything else.
+
+    A file left empty (`{}`) held nothing but our hook, so it is deleted, together with its
+    `.claude` folder when that folder is then empty: the project looks as it did before
+    `install` created them. Running it when the hook is not there changes nothing.
+    """
+    settings = SettingsFile.read(path)
+    data = json.loads(json.dumps(settings.data))  # work on a copy
+    notes = []
+    if other is not None and other != path and is_installed(other):
+        notes.append(OTHER_NOTE.format(other=other))
+    if not settings.existed or not remove_our_hooks(data):
+        message = "\n".join([f"not installed in {path}; nothing changed", *notes])
+        return Result(path, changed=False, message=message)
+    backup = None
+    try:
+        if data:
+            backup = settings.write(data)
+            message = f"removed the hook from {path}"
+        else:
+            path.unlink()
+            if path.parent.name == ".claude" and not any(path.parent.iterdir()):
+                path.parent.rmdir()
+            message = f"removed the hook: deleted {path}, which held nothing else"
+    except OSError as error:
+        raise SettingsError(f"{path}: cannot be written ({type(error).__name__})") from None
+    if backup:
+        message += f"\nbackup of the previous file: {backup}"
+    return Result(path, True, backup, message="\n".join([message, *notes]))

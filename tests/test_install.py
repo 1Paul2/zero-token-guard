@@ -32,7 +32,7 @@ OTHER_SETTINGS = {
 
 
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def write(path, data, indent=2):
@@ -181,6 +181,19 @@ def test_empty_file_and_bom_are_accepted(tmp_path):
     assert read(path)["model"] == "sonnet"
 
 
+@pytest.mark.parametrize("bom", [b"", b"\xef\xbb\xbf"])
+@pytest.mark.parametrize("newline", [b"\r\n", b"\n"])
+def test_line_endings_and_byte_order_mark_are_kept(tmp_path, newline, bom):
+    path = project_settings(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(bom + b"{" + newline + b'  "model": "sonnet"' + newline + b"}" + newline)
+    install(path, command=HOOK_COMMAND)
+    content = path.read_bytes()
+    assert content.startswith(bom + b"{" + newline) and content.endswith(b"}" + newline)
+    assert content.count(newline) == content.count(b"\n")  # every line ends the same way
+    assert read(path)["model"] == "sonnet"
+
+
 def test_original_indentation_and_unicode_are_kept(tmp_path):
     path = project_settings(tmp_path)
     write(path, {"note": "configuración"}, indent=4)
@@ -256,3 +269,17 @@ def test_cli_install_reports_a_broken_file(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert cli.main(["install"]) == 1
     assert "not valid JSON" in capsys.readouterr().err
+
+
+def test_backups_in_the_same_second_do_not_overwrite_each_other(tmp_path, monkeypatch):
+    from zero_token_guard import install as module
+
+    monkeypatch.setattr(module.time, "strftime", lambda fmt: "20261207-120000")
+    path = project_settings(tmp_path)
+    write(path, {"model": "sonnet"})
+    first = module.SettingsFile.read(path).write({"model": "opus"})
+    second = module.SettingsFile.read(path).write({"model": "haiku"})
+    assert first is not None and second is not None
+    assert first.name == "settings.json.20261207-120000.bak"
+    assert second.name == "settings.json.20261207-120000-2.bak"
+    assert read(first) == {"model": "sonnet"} and read(second) == {"model": "opus"}

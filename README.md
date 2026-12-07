@@ -94,6 +94,17 @@ example, you installed it in a virtual environment that is not activated), the f
 the program is used instead, and you get a note: Claude Code repeats the command before every
 report, so the short form costs fewer tokens.
 
+To remove it:
+
+```bash
+zero-token-guard uninstall            # this project (same as --project)
+zero-token-guard uninstall --global   # the user settings
+```
+
+Only the zero-token-guard hook is removed; every other setting and hook stays. If the file
+held nothing but the hook, it is deleted, so the project looks as it did before `install`.
+If the hook is not installed, nothing changes.
+
 ## Manual scans
 
 The same detectors can run outside Claude Code, on demand or in CI:
