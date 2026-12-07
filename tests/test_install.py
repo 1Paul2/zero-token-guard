@@ -32,7 +32,7 @@ OTHER_SETTINGS = {
 
 
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def write(path, data, indent=2):
@@ -178,6 +178,19 @@ def test_empty_file_and_bom_are_accepted(tmp_path):
     assert install(path, command=HOOK_COMMAND).changed
     path.write_text('\ufeff{"model": "sonnet"}', encoding="utf-8")
     install(path, command=HOOK_COMMAND)
+    assert read(path)["model"] == "sonnet"
+
+
+@pytest.mark.parametrize("bom", [b"", b"\xef\xbb\xbf"])
+@pytest.mark.parametrize("newline", [b"\r\n", b"\n"])
+def test_line_endings_and_byte_order_mark_are_kept(tmp_path, newline, bom):
+    path = project_settings(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(bom + b"{" + newline + b'  "model": "sonnet"' + newline + b"}" + newline)
+    install(path, command=HOOK_COMMAND)
+    content = path.read_bytes()
+    assert content.startswith(bom + b"{" + newline) and content.endswith(b"}" + newline)
+    assert content.count(newline) == content.count(b"\n")  # every line ends the same way
     assert read(path)["model"] == "sonnet"
 
 

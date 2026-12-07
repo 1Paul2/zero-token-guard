@@ -17,6 +17,7 @@ that is not valid JSON is left untouched.
 
 from __future__ import annotations
 
+import codecs
 import json
 import os
 import shutil
@@ -126,16 +127,22 @@ class SettingsFile:
     path: Path
     data: dict[str, Any]
     existed: bool
-    #: Indentation of the original file, kept when writing it back.
+    #: Indentation, line endings and byte order mark of the original file, kept when writing
+    #: it back.
     indent: int | str = 2
     final_newline: bool = True
+    newline: str = "\n"
+    bom: bool = False
 
+    # Correccion - Poll: keep the file's line endings (CRLF on Windows) and byte order mark
     @classmethod
     def read(cls, path: Path) -> SettingsFile:
         if not path.exists():
             return cls(path, {}, existed=False)
         try:
-            raw = path.read_text(encoding="utf-8-sig")
+            # Bytes, not read_text: read_text turns CRLF into LF and the ending would be lost.
+            content = path.read_bytes()
+            raw = content.decode("utf-8-sig")
         except (OSError, UnicodeDecodeError) as error:
             raise SettingsError(f"{path}: cannot be read ({type(error).__name__})") from None
         if not raw.strip():
@@ -149,8 +156,11 @@ class SettingsFile:
             ) from None
         if not isinstance(data, dict):
             raise SettingsError(f"{path}: expected a JSON object; it was not changed")
-        return cls(path, data, True, _indent_of(raw), raw.endswith("\n"))
+        newline = "\r\n" if "\r\n" in raw else "\n"
+        bom = content.startswith(codecs.BOM_UTF8)
+        return cls(path, data, True, _indent_of(raw), raw.endswith("\n"), newline, bom)
 
+    # Correccion - Poll: write the file back with its original line endings and byte order mark
     def write(self, data: dict[str, Any]) -> Path | None:
         """Write `data` atomically, after backing up the current file. Returns the backup."""
         backup = None
@@ -163,7 +173,8 @@ class SettingsFile:
         text += "\n" if self.final_newline else ""
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".settings-", suffix=".tmp")
         try:
-            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+            encoding = "utf-8-sig" if self.bom else "utf-8"
+            with os.fdopen(fd, "w", encoding=encoding, newline=self.newline) as stream:
                 stream.write(text)
             os.replace(tmp, self.path)
         except BaseException:
