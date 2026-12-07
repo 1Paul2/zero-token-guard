@@ -1,0 +1,206 @@
+"""`zero-token-guard install` (issue #23)."""
+
+import json
+import re
+
+import pytest
+
+from zero_token_guard import cli
+from zero_token_guard.install import (
+    HOOK_COMMAND,
+    MATCHER,
+    SettingsError,
+    hook_command,
+    hook_entry,
+    install,
+    installed_commands,
+    is_our_command,
+    project_settings,
+)
+
+OTHER_SETTINGS = {
+    "permissions": {"allow": ["Bash(npm test)"]},
+    "hooks": {
+        "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo pre"}]}],
+        "PostToolUse": [
+            {"matcher": "Write", "hooks": [{"type": "command", "command": "prettier --write"}]}
+        ],
+    },
+}
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write(path, data, indent=2):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=indent) + "\n", encoding="utf-8")
+
+
+def backups(path):
+    return sorted(path.parent.glob(path.name + ".*.bak"))
+
+
+def test_project_settings_path(tmp_path):
+    assert project_settings(tmp_path) == tmp_path / ".claude" / "settings.json"
+
+
+# --- the three cases required by the issue --------------------------------------------------
+
+
+def test_no_settings_file(tmp_path):
+    path = project_settings(tmp_path)
+    result = install(path, command=HOOK_COMMAND)
+    assert result.changed and result.backup is None
+    assert read(path) == {"hooks": {"PostToolUse": [hook_entry(HOOK_COMMAND)]}}
+    assert read(path)["hooks"]["PostToolUse"][0] == {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [{"type": "command", "command": "zero-token-guard hook", "timeout": 30}],
+    }
+    assert result.message.startswith("created ") and "zero-token-guard hook" in result.message
+
+
+def test_a_file_with_other_hooks_keeps_them(tmp_path):
+    path = project_settings(tmp_path)
+    write(path, OTHER_SETTINGS)
+    result = install(path, command=HOOK_COMMAND)
+    data = read(path)
+    assert data["permissions"] == OTHER_SETTINGS["permissions"]
+    assert data["hooks"]["PreToolUse"] == OTHER_SETTINGS["hooks"]["PreToolUse"]
+    assert data["hooks"]["PostToolUse"] == [
+        OTHER_SETTINGS["hooks"]["PostToolUse"][0],
+        hook_entry(HOOK_COMMAND),
+    ]
+    assert result.backup is not None and read(result.backup) == OTHER_SETTINGS
+    assert "backup of the previous file" in result.message
+
+
+def test_already_installed_changes_nothing(tmp_path):
+    path = project_settings(tmp_path)
+    settings = {"hooks": {"PostToolUse": [hook_entry('"C:/tools/zero-token-guard.exe" hook')]}}
+    write(path, settings)
+    before = path.read_bytes()
+    result = install(path, command=HOOK_COMMAND)
+    assert not result.changed and result.message.startswith("already installed")
+    assert path.read_bytes() == before and backups(path) == []
+
+
+def test_running_install_twice_changes_nothing_the_second_time(tmp_path):
+    path = project_settings(tmp_path)
+    write(path, OTHER_SETTINGS)
+    install(path, command=HOOK_COMMAND)
+    after_first = path.read_bytes()
+    second = install(path, command=HOOK_COMMAND)
+    assert not second.changed
+    assert path.read_bytes() == after_first
+    assert len(backups(path)) == 1
+    assert installed_commands(read(path)) == [HOOK_COMMAND]
+
+
+# --- keeping the file safe ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("content", "error"),
+    [
+        ("{ not json", "not valid JSON (line 1)"),
+        ("[1, 2]", "expected a JSON object"),
+        ('{"hooks": []}', '"hooks" is not an object'),
+        ('{"hooks": {"PostToolUse": {}}}', '"hooks.PostToolUse" is not a list'),
+    ],
+)
+def test_a_file_that_cannot_be_merged_is_left_untouched(tmp_path, content, error):
+    path = project_settings(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(SettingsError, match=re.escape(error)):
+        install(path, command=HOOK_COMMAND)
+    assert path.read_text(encoding="utf-8") == content and backups(path) == []
+
+
+def test_empty_file_and_bom_are_accepted(tmp_path):
+    path = project_settings(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text("", encoding="utf-8")
+    assert install(path, command=HOOK_COMMAND).changed
+    path.write_text('\ufeff{"model": "sonnet"}', encoding="utf-8")
+    install(path, command=HOOK_COMMAND)
+    assert read(path)["model"] == "sonnet"
+
+
+def test_original_indentation_and_unicode_are_kept(tmp_path):
+    path = project_settings(tmp_path)
+    write(path, {"note": "configuración"}, indent=4)
+    install(path, command=HOOK_COMMAND)
+    text = path.read_text(encoding="utf-8")
+    assert '\n    "note": "configuración",' in text and text.endswith("}\n")
+
+
+@pytest.mark.parametrize(
+    ("command", "ours"),
+    [
+        ("zero-token-guard hook", True),
+        ('"C:/Users/me/venv/Scripts/zero-token-guard.exe" hook', True),
+        ("/home/me/.local/bin/zero-token-guard hook", True),
+        ("C:\\tools\\ZERO-TOKEN-GUARD.EXE hook", True),
+        ("zero-token-guard scan", False),
+        ("other-tool hook", False),
+        ("echo zero-token-guard", False),
+        (None, False),
+    ],
+)
+def test_recognizes_our_command(command, ours):
+    assert is_our_command(command) is ours
+
+
+def test_command_is_short_when_on_the_path():
+    assert hook_command(which=lambda name: "/usr/bin/zero-token-guard") == HOOK_COMMAND
+
+
+@pytest.mark.parametrize("name", ["zero-token-guard.exe", "zero-token-guard"])
+def test_command_uses_the_scripts_folder_when_not_on_the_path(tmp_path, name):
+    (tmp_path / name).write_text("", encoding="utf-8")
+    command = hook_command(which=lambda n: None, scripts_dir=str(tmp_path))
+    assert command == f'"{(tmp_path / name).as_posix()}" hook'
+    assert is_our_command(command)
+
+
+def test_command_falls_back_to_the_python_module(tmp_path):
+    command = hook_command(
+        which=lambda n: None, scripts_dir=str(tmp_path), python="C:/Py/python.exe"
+    )
+    assert command == '"C:/Py/python.exe" -m zero_token_guard hook'
+    assert is_our_command(command)
+
+
+def test_a_long_command_comes_with_a_path_note(tmp_path):
+    long = '"C:/venv/Scripts/zero-token-guard.exe" hook'
+    assert "is not on your PATH" in install(project_settings(tmp_path), command=long).message
+    other = tmp_path / "other"
+    assert "PATH" not in install(project_settings(other), command=HOOK_COMMAND).message
+
+
+def test_matcher_covers_every_file_editing_tool():
+    assert set(MATCHER.split("|")) == {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+
+
+# --- command line ---------------------------------------------------------------------------
+
+
+def test_cli_install(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["install"]) == 0
+    assert "added a PostToolUse hook" in capsys.readouterr().out
+    assert installed_commands(read(project_settings(tmp_path)))
+    assert cli.main(["install"]) == 0
+    assert "already installed" in capsys.readouterr().out
+
+
+def test_cli_install_reports_a_broken_file(tmp_path, monkeypatch, capsys):
+    path = project_settings(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text("{", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["install"]) == 1
+    assert "not valid JSON" in capsys.readouterr().err

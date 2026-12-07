@@ -1,8 +1,8 @@
 """Command-line interface.
 
-Subcommands so far: `hook` (run by Claude Code after each edit) and `scan` (manual scans,
-CI and the pre-commit check). The `install`, `uninstall` and `doctor` subcommands are added
-by their own issues.
+Subcommands so far: `hook` (run by Claude Code after each edit), `scan` (manual scans, CI
+and the pre-commit check) and `install` (add the hook to Claude Code's settings). The
+`uninstall` and `doctor` subcommands are added by their own issues.
 """
 
 import argparse
@@ -43,6 +43,13 @@ def build_parser() -> argparse.ArgumentParser:
         choices=SEVERITIES,
         help="lowest severity to report (default: the config file's, else high)",
     )
+    commands.add_parser(
+        "install",
+        help="Add the hook to this project's Claude Code settings (.claude/settings.json).",
+        description="Add the zero-token-guard hook to .claude/settings.json in the current "
+        "folder. Other settings and hooks are kept, the file is backed up first, and running "
+        "it again changes nothing.",
+    )
     return parser
 
 
@@ -63,6 +70,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_hook()
     if args.command == "scan":
         return run_scan(args)
+    if args.command == "install":
+        return run_install()
     parser.print_help()
     return 0
 
@@ -77,3 +86,17 @@ def run_scan(args: argparse.Namespace) -> int:
             stream.reconfigure(errors="replace")
     severity = Severity.parse(args.min_severity) if args.min_severity else None
     return scan(args.paths, staged=args.staged, min_severity=severity)
+
+
+def run_install() -> int:
+    from pathlib import Path
+
+    from zero_token_guard.install import SettingsError, install, project_settings
+
+    try:
+        result = install(project_settings(Path.cwd()))
+    except SettingsError as error:
+        print(f"zero-token-guard: {error}", file=sys.stderr)
+        return 1
+    print(f"zero-token-guard: {result.message}")
+    return 0
