@@ -32,6 +32,7 @@ and `doctor` can show one short warning.
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -138,10 +139,25 @@ def load_config(project_root: Path, env: Mapping[str, str] | None = None) -> Con
     except (OSError, UnicodeDecodeError):
         return Config(path=path, problems=("cannot be read",))
     except tomllib.TOMLDecodeError as error:
-        line = getattr(error, "lineno", None)
+        line = _error_line(error)
         where = f" (line {line})" if line else ""
         return Config(path=path, problems=(f"not valid TOML{where}",))
     return parse_config(data, path)
+
+
+#: Python 3.11 to 3.13 only give the line inside the message: "... (at line 2, column 16)".
+ERROR_LINE = re.compile(r"\bat line (\d+)\b")
+
+
+# Correccion - Poll: find the line of a TOML error on Python 3.11 to 3.13 too
+def _error_line(error: tomllib.TOMLDecodeError) -> int | None:
+    """The line of a TOML error. Only the number is taken from the message, never its text,
+    which may quote part of the file."""
+    line = getattr(error, "lineno", None)  # Python 3.14 and later
+    if isinstance(line, int):
+        return line
+    match = ERROR_LINE.search(str(error))
+    return int(match.group(1)) if match else None
 
 
 def parse_config(data: Mapping[str, Any], path: Path | None = None) -> Config:
