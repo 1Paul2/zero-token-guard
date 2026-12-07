@@ -62,9 +62,56 @@ zero-token-guard is built so that it can never leak what it protects:
   and the rule (`config.py:3  ZTG-SEC-001 AWS access key (CWE-798)  ...`), never the value.
   Where a value has to be shown, it is masked: `AKIA****PLE`.
 - **Warnings** name the check that failed and the type of error, never the error text.
-- **The only file it writes** is a small cache in your user cache folder, outside the
-  repository, with hashes of findings already reported in the current session (so they are
-  not repeated). It never stores code or secrets.
+- **The only files it writes** are two small caches in your user cache folder, outside the
+  repository: hashes of findings already reported in the current session (so they are not
+  repeated), and the registry answers for package names (exists or not, first release date).
+  They never store code or secrets.
+
+## Configuration
+
+Everything works without a config file. To change a setting, create `.zero-token-guard.toml`
+in the project root (or in your home folder, to use it for every project). The project file
+is used first; every setting is optional.
+
+```toml
+min_severity = "high"    # lowest severity reported: low, medium, high or critical
+max_findings = 5         # findings listed in one message; the rest are counted as "+N more"
+max_file_size = 1000000  # bytes; larger files are skipped
+time_budget = 5          # seconds the hook may spend on one edit (up to 15)
+repeat_limit = 2         # times the same finding is reported per session; 0 = every time
+ignore = ["generated/", "*.min.js", "docs/legacy/"]  # files and folders never scanned
+
+[detectors]              # every built-in detector is on by default
+secrets = true
+personal-data = true
+packages = true          # the only one that uses the network (package names only)
+python = true
+javascript = true
+
+[personal-data]
+allow = ["me@mycompany.com", "mycompany.com"]  # addresses or domains meant to be public
+
+[commit-email]
+mode = "warn"            # warn, block or off
+allow = ["me@mycompany.com"]
+```
+
+| Setting | Default | What it does |
+|---|---|---|
+| `min_severity` | `"high"` | Findings below this severity are not reported. Medium rules (phone numbers, JSON Web Tokens) need `"medium"`. |
+| `max_findings` | `5` | How many findings one message lists (1 to 100). Fewer findings means fewer tokens. |
+| `max_file_size` | `1000000` | Files larger than this many bytes are skipped. |
+| `time_budget` | `5` | Seconds the hook may spend on one edit. Checks still running are skipped, never the edit. |
+| `repeat_limit` | `2` | After reporting the same finding this many times in a session, the hook stays silent about it. `0` reports it every time. Manual scans and the pre-commit check always report everything. |
+| `ignore` | `[]` | Patterns of files never scanned. Without `/` they match any file or folder name (`*.min.js`, `vendor`); with `/` they match the path from the project root (`generated/`, `src/legacy/*.py`). |
+| `[detectors]` | all `true` | Turn a built-in detector off with `false`. |
+| `[personal-data] allow` | `[]` | Email addresses or whole domains that are meant to be public and must not be reported. |
+| `[commit-email] mode` | `"warn"` | What to do when your git email would publish a personal address: `warn`, `block` the commit, or `off`. |
+| `[commit-email] allow` | `[]` | Commit email addresses that are meant to be public. |
+
+A broken config file never stops the tool: a file that is not valid TOML is ignored, a
+setting with a wrong value keeps its default, and the problem is shown as one short warning
+(never in the message Claude receives).
 
 ## Learn more
 
