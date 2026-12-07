@@ -252,4 +252,7 @@ def test_error_line_on_every_python_version():
     new = OldTomlError("Invalid value")
     new.lineno = 7  # Python 3.14 and later
     assert _error_line(new) == 7
-    assert _error_line(OldTomlError("Invalid value (at end of document)")) is None
+    end = OldTomlError("Unclosed array (at end of document)")
+    assert _error_line(end, "max_findings = [\n") == 2  # what Python 3.14 reports
+    assert _error_line(end) is None
+    assert _error_line(OldTomlError("Invalid value")) is None
