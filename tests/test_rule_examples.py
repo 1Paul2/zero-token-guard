@@ -28,9 +28,14 @@ def examples(kind):
     ]
 
 
+def scanned_name(path):
+    """`vulnerable@package.json` is scanned as `package.json`; other files by their name."""
+    return path.name.split("@", 1)[1] if "@" in path.name else path.name
+
+
 def scan(path):
     """Run every enabled detector on the example, as if it were a file named like it."""
-    source = SourceFile(Path(path.name), expand(path.read_text(encoding="utf-8")))
+    source = SourceFile(Path(scanned_name(path)), expand(path.read_text(encoding="utf-8")))
     findings = []
     for detector in default_detectors():
         if detector.handles(source.path):

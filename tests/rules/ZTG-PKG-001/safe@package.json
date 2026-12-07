@@ -1,0 +1,9 @@
+{
+  "name": "shop",
+  "dependencies": {
+    "express": "^4.19.0",
+    "my-lodash": "npm:lodash@^4.17.21",
+    "local-lib": "file:../local-lib",
+    "forked": "github:org/repo"
+  }
+}

@@ -15,6 +15,11 @@ tests/rules/ZTG-PY-001/safe.py         # must not be reported by any rule
 
 More than one example of each kind is welcome: `vulnerable-fstring.py`, `safe-orm.py`...
 The file extension matters, because detectors choose files by name (`.py`, `.js`, `.env`).
+When the whole name matters, write it after an `@`: `vulnerable@package.json` and
+`safe@requirements.txt` are scanned as `package.json` and `requirements.txt`.
+
+Package examples (`ZTG-PKG-*`) never reach the network: `tests/conftest.py` answers for the
+registry.
 
 ## Fake secrets
 

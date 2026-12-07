@@ -1,0 +1,6 @@
+[project]
+name = "app"
+dependencies = [
+    "flask>=3",
+    "flask-login-manager-plus>=0.1",
+]

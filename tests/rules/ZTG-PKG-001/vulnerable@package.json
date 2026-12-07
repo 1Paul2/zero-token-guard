@@ -1,0 +1,7 @@
+{
+  "name": "shop",
+  "dependencies": {
+    "express": "^4.19.0",
+    "express-secure-session-guard": "^2.0.1"
+  }
+}

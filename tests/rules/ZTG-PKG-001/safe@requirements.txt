@@ -1,0 +1,7 @@
+# Web API
+fastapi==0.115.0
+uvicorn[standard]>=0.30  # server
+-r requirements-dev.txt
+--index-url https://pypi.org/simple
+./libs/local-package
+git+https://github.com/org/repo.git

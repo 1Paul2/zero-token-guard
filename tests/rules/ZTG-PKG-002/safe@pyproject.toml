@@ -1,0 +1,9 @@
+[project]
+name = "app"
+dependencies = [
+    "flask>=3",
+    "flask-login>=0.6",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
