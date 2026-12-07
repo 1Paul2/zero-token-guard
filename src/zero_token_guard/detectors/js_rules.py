@@ -16,6 +16,8 @@ Rules (`.js .jsx .ts .tsx .mjs .cjs`):
 - ZTG-JS-004 SQL written in a template literal with `${...}` (tagged templates such as
   sql`...` are parameterized by the driver and not reported).
 - ZTG-JS-005 TLS checks off: `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED=0`.
+- ZTG-JS-006 A password, token or key passed to `console.log` or a logger
+  (`logger.info(...)`).
 
 Known limits of the approach:
 - Values are not followed through variables: `const q = \\`SELECT ${id}\\`; db.query(q)` is
@@ -85,6 +87,14 @@ TLS_RULE = _register(
     "A07",
     "keep rejectUnauthorized: true; pass a private CA with the ca option instead",
     "Transport_Layer_Security_Cheat_Sheet",
+)
+LOG_SECRET_RULE = _register(
+    "ZTG-JS-006",
+    "Secret written to a log",
+    "CWE-532",
+    "A09",
+    "log that the value was used, never the value itself; mask it if it must be identified",
+    "Logging_Cheat_Sheet",
 )
 
 
@@ -344,6 +354,85 @@ TLS_OFF = re.compile(
     r"|NODE_TLS_REJECT_UNAUTHORIZED=0"
 )
 
+#: `console.log(`, `logger.info(`, `this.logger.warn(`, `log.error(`.
+LOG_CALL = re.compile(
+    r"(?<![\w$])(?:console|[\w$]*[lL]ogger|log|LOG|_log)\s*\.\s*"
+    r"(?:log|info|warn|warning|error|debug|trace|fatal|verbose)\s*\("
+)
+#: A member chain such as `req.body.password`, not followed by a call.
+CHAIN = re.compile(r"(?<![\w$.])[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*(?![\w$])")
+#: The last word of a name that holds a secret: `password`, `accessToken`, `API_KEY`.
+SECRET_WORDS = frozenset(
+    {"password", "passwd", "pwd", "passphrase", "secret", "token", "apikey", "credential",
+     "credentials"}
+)  # fmt: skip
+SECRET_PAIRS = frozenset({("api", "key"), ("secret", "key"), ("private", "key"), ("access", "key")})
+WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+
+
+def is_secret_name(name: str) -> bool:
+    """`password`, `accessToken`, `API_KEY`: yes. `passwordHash`, `tokenCount`: no."""
+    words = [w.casefold() for w in WORD.findall(name)]
+    if not words:
+        return False
+    return words[-1] in SECRET_WORDS or tuple(words[-2:]) in SECRET_PAIRS
+
+
+def _call_arguments(views: Views, i: int) -> tuple[int, int] | None:
+    """The span of the arguments of the call whose `(` is at `i - 1`."""
+    depth = 0
+    for j in range(i, len(views.code)):
+        char = views.code[j]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            if depth == 0:
+                return i, j
+            depth -= 1
+    return None
+
+
+def _top_level_code(views: Views, start: int, end: int) -> str:
+    """The arguments as code, with the inside of nested calls blanked: `mask(token)` and
+    `token.slice(0, 4)` hide the value. `${...}` parts of templates are kept."""
+    chars = list(views.code[start:end])
+    for token in views.tokens:  # put back the expressions inside template literals
+        if token.kind == "template" and start <= token.start < end:
+            body = views.text[token.start : token.end]
+            k = 0
+            while (k := body.find("${", k)) != -1:
+                close = body.find("}", k)
+                close = len(body) - 1 if close == -1 else close
+                for m in range(k + 2, close):
+                    chars[token.start - start + m] = body[m]
+                k = close
+    code = "".join(chars)
+    out, depth, previous = [], 0, ""
+    for char in code:
+        if char == "(" and depth == 0 and (previous.isalnum() or previous in "_$"):
+            depth = 1
+            out.append(" ")
+        elif depth:
+            depth += {"(": 1, ")": -1}.get(char, 0)
+            out.append("\n" if char == "\n" else " ")
+        else:
+            out.append(char)
+        if not char.isspace():
+            previous = char
+    return "".join(out)
+
+
+def _shows_secret(views: Views, start: int, end: int) -> bool:
+    code = _top_level_code(views, start, end)
+    for match in CHAIN.finditer(code):
+        after = code[match.end() :].lstrip()
+        if after.startswith(":"):
+            continue  # an object key: `{ password: "..." }` names it, the value decides
+        last = re.split(r"\s*\??\.\s*", match.group(0))[-1]
+        if is_secret_name(last):
+            return True
+    return False
+
 
 class JavaScriptRulesDetector(Detector):
     name = DETECTOR_NAME
@@ -399,6 +488,11 @@ class JavaScriptRulesDetector(Detector):
 
         for match in TLS_OFF.finditer(text):
             report(TLS_RULE, match.start())
+
+        for match in LOG_CALL.finditer(code):
+            span = _call_arguments(views, match.end())
+            if span and _shows_secret(views, *span):
+                report(LOG_SECRET_RULE, match.start())
 
         findings.sort(key=lambda f: (f.line, f.rule_id))
         return findings

@@ -12,11 +12,13 @@ Rules:
 - ZTG-PY-004 TLS certificate checks turned off (`verify=False`, unverified SSL contexts).
 - ZTG-PY-005 `pickle` / `marshal` / `dill` loads, and `yaml.load` without a safe loader.
 - ZTG-PY-006 `DEBUG = True` hardcoded in a settings file that is not a dev/test one.
+- ZTG-PY-007 A password, token or key passed to a logging call (`logger.info(...)`).
 """
 
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 from zero_token_guard.detectors.base import PYTHON_EXTENSIONS, Detector, SourceFile
@@ -80,6 +82,14 @@ DEBUG_RULE = _register(
     "read DEBUG from an environment variable and keep it False in production",
     "Django_Security_Cheat_Sheet",
 )
+LOG_SECRET_RULE = _register(
+    "ZTG-PY-007",
+    "Secret written to a log",
+    "CWE-532",
+    "A09",
+    "log that the value was used, never the value itself; mask it if it must be identified",
+    "Logging_Cheat_Sheet",
+)
 
 SQL_METHODS = frozenset(
     {"execute", "executemany", "executescript", "mogrify", "raw", "read_sql", "read_sql_query"}
@@ -95,6 +105,21 @@ HTTP_FUNCTIONS = frozenset(
 )  # fmt: skip
 UNSAFE_LOADERS = frozenset({"Loader", "UnsafeLoader", "FullLoader"})
 PICKLE_MODULES = frozenset({"pickle", "cPickle", "_pickle", "dill", "marshal", "cloudpickle"})
+
+#: Logging methods, called on something named like a logger (`logger`, `log`, `self.logger`).
+LOG_METHODS = frozenset(
+    {"debug", "info", "warning", "warn", "error", "critical", "exception", "fatal", "log"}
+)
+#: The last word of a name that holds a secret: `password`, `user.password`, `access_token`.
+SECRET_WORDS = frozenset(
+    {"password", "passwd", "pwd", "passphrase", "secret", "token", "apikey", "credential",
+     "credentials"}
+)  # fmt: skip
+#: Two-word endings that hold a secret: `api_key`, `SECRET_KEY`, `privateKey`.
+SECRET_PAIRS = frozenset({("api", "key"), ("secret", "key"), ("private", "key"), ("access", "key")})
+#: Calls whose result still shows the value they get (anything else, such as `len` or `mask`,
+#: is taken to hide it).
+SHOWING_CALLS = frozenset({"str", "repr", "format", "dumps", "dict"})
 
 #: Settings files where DEBUG = True is fine.
 DEV_SETTINGS_WORDS = ("dev", "local", "test", "debug", "example", "sample")
@@ -117,6 +142,48 @@ def _owner(node: ast.AST) -> str:
     if isinstance(node, ast.Attribute):
         return _name(node.value)
     return ""
+
+
+WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+
+
+def is_secret_name(name: str) -> bool:
+    """`password`, `user_password`, `accessToken`, `SECRET_KEY`: yes. `password_hash`,
+    `token_count`, `tokenizer`: no (the last word decides)."""
+    words = [w.casefold() for w in WORD.findall(name)]
+    if not words:
+        return False
+    return words[-1] in SECRET_WORDS or tuple(words[-2:]) in SECRET_PAIRS
+
+
+def _shown_secret(node: ast.AST) -> bool:
+    """True if `node`, written to a log, shows a variable, attribute or key named like a
+    secret. Values passed through other functions (`len(token)`, `mask(token)`) or compared
+    (`token is None`) are not shown."""
+    if isinstance(node, ast.Name):
+        return is_secret_name(node.id)
+    if isinstance(node, ast.Attribute):
+        return is_secret_name(node.attr)
+    if isinstance(node, ast.Subscript):
+        key = node.slice
+        return (
+            isinstance(key, ast.Constant)
+            and isinstance(key.value, str)
+            and is_secret_name(key.value)
+        )
+    if isinstance(node, ast.Call):
+        if _name(node.func) not in SHOWING_CALLS:
+            return False
+        return any(_shown_secret(arg) for arg in [*node.args, *(k.value for k in node.keywords)])
+    if isinstance(node, ast.Compare | ast.BoolOp | ast.UnaryOp | ast.Lambda):
+        return False
+    return any(_shown_secret(child) for child in ast.iter_child_nodes(node))
+
+
+def _is_logger(node: ast.AST) -> bool:
+    """`logging`, `logger`, `log`, `self.logger`, `app.logger`, `LOG`, `_log`."""
+    name = _name(node).casefold().strip("_")
+    return name in {"log", "logger", "logging"} or name.endswith(("_log", "logger"))
 
 
 def _keyword(call: ast.Call, name: str) -> ast.expr | None:
@@ -265,6 +332,12 @@ class _Visitor(ast.NodeVisitor):
             self._report(TLS_RULE, node)
         elif name == "_create_unverified_context" and owner == "ssl":
             self._report(TLS_RULE, node)
+
+        if name in LOG_METHODS and isinstance(node.func, ast.Attribute):
+            if _is_logger(node.func.value) and any(
+                _shown_secret(arg) for arg in [*node.args, *(k.value for k in node.keywords)]
+            ):
+                self._report(LOG_SECRET_RULE, node)
 
         if name in {"loads", "load", "Unpickler"} and owner in PICKLE_MODULES:
             self._report(DESERIALIZATION_RULE, node)
