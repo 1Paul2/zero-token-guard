@@ -1,0 +1,1 @@
+WEBHOOK = "@@SLACK_HOOK@@"
