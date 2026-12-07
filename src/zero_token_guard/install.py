@@ -163,10 +163,8 @@ class SettingsFile:
     # Correccion - Poll: write the file back with its original line endings and byte order mark
     def write(self, data: dict[str, Any]) -> Path | None:
         """Write `data` atomically, after backing up the current file. Returns the backup."""
-        backup = None
-        if self.existed:
-            stamp = time.strftime("%Y%m%d-%H%M%S")
-            backup = self.path.with_name(f"{self.path.name}.{stamp}.bak")
+        backup = backup_path(self.path) if self.existed else None
+        if backup is not None:
             shutil.copy2(self.path, backup)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         text = json.dumps(data, indent=self.indent, ensure_ascii=False)
@@ -181,6 +179,22 @@ class SettingsFile:
             Path(tmp).unlink(missing_ok=True)
             raise
         return backup
+
+
+# Correccion - Poll: a second change in the same second no longer overwrites the first backup
+def backup_path(path: Path) -> Path:
+    """`settings.json.<date>-<time>.bak`, with `-2`, `-3`... if that name is already taken.
+
+    Two changes in the same second (install, then uninstall) would otherwise share a name,
+    and the second backup would replace the first one, which holds the original file.
+    """
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    candidate = path.with_name(f"{path.name}.{stamp}.bak")
+    number = 2
+    while candidate.exists():
+        candidate = path.with_name(f"{path.name}.{stamp}-{number}.bak")
+        number += 1
+    return candidate
 
 
 def _indent_of(raw: str) -> int | str:

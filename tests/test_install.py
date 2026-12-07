@@ -269,3 +269,17 @@ def test_cli_install_reports_a_broken_file(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert cli.main(["install"]) == 1
     assert "not valid JSON" in capsys.readouterr().err
+
+
+def test_backups_in_the_same_second_do_not_overwrite_each_other(tmp_path, monkeypatch):
+    from zero_token_guard import install as module
+
+    monkeypatch.setattr(module.time, "strftime", lambda fmt: "20261207-120000")
+    path = project_settings(tmp_path)
+    write(path, {"model": "sonnet"})
+    first = module.SettingsFile.read(path).write({"model": "opus"})
+    second = module.SettingsFile.read(path).write({"model": "haiku"})
+    assert first is not None and second is not None
+    assert first.name == "settings.json.20261207-120000.bak"
+    assert second.name == "settings.json.20261207-120000-2.bak"
+    assert read(first) == {"model": "sonnet"} and read(second) == {"model": "opus"}
