@@ -43,6 +43,9 @@ def isolated(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("HOME", home)
     monkeypatch.setenv("USERPROFILE", home)
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    # The commit email check (#29) must see each test repository's own git config.
+    for name in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL", "EMAIL"):
+        monkeypatch.delenv(name, raising=False)
     registry = FakeRegistry(EXAMPLE_ANSWERS)
     monkeypatch.setattr(packages, "_default_registry", registry)
     # A real request would fail loudly instead of reaching the network.

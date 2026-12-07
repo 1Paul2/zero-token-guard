@@ -11,8 +11,10 @@ Unlike the hook, a manual scan lists every finding (no "+N more"), never stays s
 finding it already reported (no session memory), shows the severity of each finding, and has
 no time budget. The config file (#22) still applies: ignored paths, size limit, detectors.
 
-Exit codes: 0 = clean, 1 = findings, 2 = the scan could not run (bad arguments, not a git
-repository for --staged).
+With --staged it also runs the commit email check (#29): by default it only warns.
+
+Exit codes: 0 = clean, 1 = findings (or a commit email blocked by the config file), 2 = the
+scan could not run (bad arguments, not a git repository for --staged).
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TextIO
 
+from zero_token_guard.commit_email import BLOCK, check_commit_email
 from zero_token_guard.config import Config, load_config
 from zero_token_guard.detectors import Detector, SourceFile
 from zero_token_guard.filters import SKIP_DIRS, FileFilter
@@ -113,11 +116,13 @@ def run_scan(
         )
         active = config.detectors() if detectors is None else detectors
         result = ScanResult()
+        email = None
         if staged:
             if paths:
                 raise ScanError("--staged scans what is staged; do not give paths too")
             for source in staged_sources(root, file_filter):
                 _add(result, scan_source(source, active))
+            email = check_commit_email(root, config)
         else:
             targets = [cwd / p for p in paths] if paths else [cwd]
             for path in iter_files(targets, file_filter):
@@ -130,8 +135,14 @@ def run_scan(
         err.write(f"zero-token-guard: {config.warning()}\n")
     if result.errors:
         err.write(f"zero-token-guard: some checks did not run ({', '.join(result.errors)})\n")
+    if email is not None and email.message:
+        err.write(email.message)
+    # A warning never stops the commit; only mode = "block" in the config file does.
+    blocked = email is not None and email.status == BLOCK
     findings: list[Finding] = at_least(result.findings, min_severity or config.min_severity)
     if not findings:
+        if blocked:
+            return EXIT_FINDINGS
         out.write("zero-token-guard: no problems found\n")
         return EXIT_CLEAN
     out.write(format_findings(findings, root=root, limit=None, show_severity=True))

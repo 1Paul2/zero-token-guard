@@ -122,8 +122,19 @@ reported, and has no time limit. The config file (below) still applies.
 | Exit code | Meaning |
 |---|---|
 | `0` | No problems found. |
-| `1` | Problems found (the list is on standard output). Use it to fail a CI job. |
+| `1` | Problems found (the list is on standard output). Use it to fail a CI job. With `--staged`, also when the commit email check is set to `block`. |
 | `2` | The scan could not run: wrong arguments, a path that does not exist, or `--staged` outside a git repository. |
+
+### Commit email check
+
+Every commit records your email, and once it is pushed to GitHub anyone can read it. With
+`--staged`, the scan also checks the email git will use (`git config user.email`, or the
+`GIT_AUTHOR_EMAIL` / `GIT_COMMITTER_EMAIL` variables). If the repository has a GitHub remote
+and the address is not your private `@users.noreply.github.com` one, you get a 3-line
+warning with the fix. The address is shown masked.
+
+By default it only warns and never stops a commit. Use `[commit-email]` in the config file
+to make it block the commit, turn it off, or allow addresses meant to be public.
 
 ## Configuration
 
