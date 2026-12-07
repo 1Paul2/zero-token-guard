@@ -20,6 +20,7 @@ from __future__ import annotations
 import codecs
 import json
 import os
+import re
 import shutil
 import sys
 import sysconfig
@@ -80,10 +81,60 @@ PATH_NOTE = (
     "repeats it before every report, which costs a few tokens. Add {folder} to your PATH "
     "and run install again to use the short one."
 )
+#: Shown when the path had to be quoted (see shell_path).
+QUOTED_NOTE = (
+    "note: its path has spaces, so this command runs in Git Bash but not in PowerShell, "
+    "which Claude Code uses when Git Bash is not installed; adding the folder to your PATH "
+    "avoids it."
+)
 
 
+#: Characters that make a path need quotes in Git Bash or in PowerShell.
+NEEDS_QUOTES = re.compile(r"[\s\"'`$&|;<>(){}]")
+
+
+def _short_folder(path: Path) -> str | None:
+    """`path` with its folder in the short Windows form (`C:/Users/JUANPE~1/...`), which has
+    no spaces. The file name is kept long, so the command is still recognizable. None outside
+    Windows, or when the volume has no short names."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    get_short = ctypes.windll.kernel32.GetShortPathNameW
+    get_short.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+    get_short.restype = wintypes.DWORD
+    size = get_short(str(path.parent), None, 0)
+    if not size:
+        return None
+    buffer = ctypes.create_unicode_buffer(size)
+    if not get_short(str(path.parent), buffer, size):
+        return None
+    return f"{Path(buffer.value).as_posix()}/{path.name}"
+
+
+def shell_path(path: Path, short_folder=_short_folder) -> str:
+    """A path written so that both shells Claude Code may use can run it.
+
+    Claude Code runs hooks in Git Bash, or in PowerShell when Git Bash is not installed
+    (docs/hooks-notes.md, section 8). A plain path works in both. A quoted one does not:
+    PowerShell reads `"C:/x.exe" hook` as a string followed by a stray word, and its fix,
+    `& "C:/x.exe" hook`, is an error in bash. So a path is quoted only when nothing else
+    works: a path with spaces first gets its short Windows form, which has none.
+    """
+    text = path.as_posix()
+    if not NEEDS_QUOTES.search(text):
+        return text
+    short = short_folder(path)
+    if short and not NEEDS_QUOTES.search(short):
+        return short
+    return f'"{text}"'
+
+
+# Correccion - Poll: write the path without quotes when possible, so PowerShell can run it too
 def program(which=shutil.which, scripts_dir: str | None = None, python: str | None = None) -> str:
-    """How to start zero-token-guard from a hook, quoted for a shell.
+    """How to start zero-token-guard from a hook, written for a shell (see shell_path).
 
     The short `zero-token-guard` when it is on the PATH. Otherwise the full path of the
     installed script (e.g. inside a virtual environment that is not activated), and as a
@@ -94,8 +145,8 @@ def program(which=shutil.which, scripts_dir: str | None = None, python: str | No
     folder = Path(scripts_dir or sysconfig.get_path("scripts"))
     for name in (f"{EXECUTABLE}.exe", EXECUTABLE):
         if (folder / name).is_file():
-            return f'"{(folder / name).as_posix()}"'
-    return f'"{Path(python or sys.executable).as_posix()}" -m zero_token_guard'
+            return shell_path(folder / name)
+    return f"{shell_path(Path(python or sys.executable))} -m zero_token_guard"
 
 
 def hook_command(
@@ -290,6 +341,8 @@ def install(path: Path, command: str | None = None, other: Path | None = None) -
     if command != HOOK_COMMAND:
         folder = sysconfig.get_path("scripts")
         message += "\n" + PATH_NOTE.format(executable=EXECUTABLE, folder=folder)
+        if command.startswith('"'):
+            message += "\n" + QUOTED_NOTE
     message = "\n".join([message, *notes])
     return Result(path, True, backup, command, message)
 

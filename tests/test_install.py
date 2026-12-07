@@ -2,7 +2,8 @@
 
 import json
 import re
-from pathlib import Path
+import sys
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -18,6 +19,7 @@ from zero_token_guard.install import (
     installed_commands,
     is_our_command,
     project_settings,
+    shell_path,
 )
 
 OTHER_SETTINGS = {
@@ -227,7 +229,7 @@ def test_command_is_short_when_on_the_path():
 def test_command_uses_the_scripts_folder_when_not_on_the_path(tmp_path, name):
     (tmp_path / name).write_text("", encoding="utf-8")
     command = hook_command(which=lambda n: None, scripts_dir=str(tmp_path))
-    assert command == f'"{(tmp_path / name).as_posix()}" hook'
+    assert command == f"{shell_path(tmp_path / name)} hook"
     assert is_our_command(command)
 
 
@@ -235,13 +237,64 @@ def test_command_falls_back_to_the_python_module(tmp_path):
     command = hook_command(
         which=lambda n: None, scripts_dir=str(tmp_path), python="C:/Py/python.exe"
     )
-    assert command == '"C:/Py/python.exe" -m zero_token_guard hook'
+    assert command == "C:/Py/python.exe -m zero_token_guard hook"
     assert is_our_command(command)
 
 
+# --- a command both Git Bash and PowerShell can run (#30) -----------------------------------
+
+
+def no_short_names(path):
+    return None
+
+
+@pytest.mark.parametrize(
+    ("path", "written"),
+    [
+        (
+            "C:/Users/ana/venv/Scripts/zero-token-guard.exe",
+            "C:/Users/ana/venv/Scripts/zero-token-guard.exe",
+        ),
+        ("C:/Users/José/venv/zero-token-guard.exe", "C:/Users/José/venv/zero-token-guard.exe"),
+        ("/home/ana/.local/bin/zero-token-guard", "/home/ana/.local/bin/zero-token-guard"),
+        # No short name: quoted, the last resort (works in Git Bash only).
+        (
+            "C:/Users/Juan Perez/venv/zero-token-guard.exe",
+            '"C:/Users/Juan Perez/venv/zero-token-guard.exe"',
+        ),
+        ("C:/Tools (x86)/zero-token-guard.exe", '"C:/Tools (x86)/zero-token-guard.exe"'),
+    ],
+)
+def test_paths_are_quoted_only_when_needed(path, written):
+    assert shell_path(PurePosixPath(path), short_folder=no_short_names) == written
+
+
+def test_a_path_with_spaces_uses_its_short_windows_form():
+    def short(path):
+        return "C:/Users/JUANPE~1/venv/zero-token-guard.exe"
+
+    path = PurePosixPath("C:/Users/Juan Perez/venv/zero-token-guard.exe")
+    assert shell_path(path, short_folder=short) == "C:/Users/JUANPE~1/venv/zero-token-guard.exe"
+    assert is_our_command(f"{shell_path(path, short_folder=short)} hook")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="short names are a Windows feature")
+def test_real_short_names_on_windows(tmp_path):
+    exe = tmp_path / "Juan Perez" / "zero-token-guard.exe"
+    exe.parent.mkdir()
+    exe.write_text("", encoding="utf-8")
+    written = shell_path(exe)
+    # Volumes without short names (rare) fall back to quotes.
+    assert written == f'"{exe.as_posix()}"' or (" " not in written and written.endswith(exe.name))
+
+
 def test_a_long_command_comes_with_a_path_note(tmp_path):
-    long = '"C:/venv/Scripts/zero-token-guard.exe" hook'
-    assert "is not on your PATH" in install(project_settings(tmp_path), command=long).message
+    long = "C:/venv/Scripts/zero-token-guard.exe hook"
+    message = install(project_settings(tmp_path), command=long).message
+    assert "is not on your PATH" in message and "PowerShell" not in message
+    quoted = '"C:/My Tools/zero-token-guard.exe" hook'
+    message = install(project_settings(tmp_path / "q"), command=quoted).message
+    assert "not in PowerShell" in message
     other = tmp_path / "other"
     assert "PATH" not in install(project_settings(other), command=HOOK_COMMAND).message
 
