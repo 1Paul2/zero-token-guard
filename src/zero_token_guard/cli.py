@@ -2,8 +2,7 @@
 
 Subcommands so far: `hook` (run by Claude Code after each edit), `scan` (manual scans, CI
 and the pre-commit check), `install` and `uninstall` (add or remove the hook in Claude Code's
-settings, or with --git-hook the pre-commit check). The `doctor` subcommand is added by its
-own issue.
+settings, or with --git-hook the pre-commit check) and `doctor` (check the setup).
 """
 
 import argparse
@@ -62,6 +61,13 @@ def build_parser() -> argparse.ArgumentParser:
         "put back the hook it replaced. Nothing changes if it is not installed.",
     )
     add_scope_options(uninstall)
+    commands.add_parser(
+        "doctor",
+        help="Check that everything works, and show how to fix what does not.",
+        description="Check the version, the Claude Code hook (this project and global), the "
+        "pre-commit check, the config file, the detectors, access to the package registries "
+        "and the commit email. Exit code 1 if something needs attention.",
+    )
     return parser
 
 
@@ -84,6 +90,10 @@ def main(argv: list[str] | None = None) -> int:
         return run_scan(args)
     if args.command in ("install", "uninstall"):
         return run_settings_change(args)
+    if args.command == "doctor":
+        from zero_token_guard.doctor import run_doctor
+
+        return run_doctor(sys.stdout)
     parser.print_help()
     return 0
 
