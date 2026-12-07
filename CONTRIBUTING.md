@@ -77,6 +77,8 @@ A pull request is only merged when all three pass.
   warning; a crash of zero-token-guard must never break the user's session.
 - **Every new rule ships with tests**: at least one vulnerable example it must catch and one
   safe example it must not flag. False positives get the tool uninstalled.
+  Then run `python scripts/generate_docs.py` to update `docs/rules.md`; a test fails while
+  the page is out of date.
 - **Never print full secrets** (mask them) and never send user code over the network.
 - **Cross-platform.** Think about Windows paths (backslashes, spaces) and UTF-8.
 - **Code, comments and documentation in English.**
