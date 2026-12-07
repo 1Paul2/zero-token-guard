@@ -20,6 +20,12 @@ from zero_token_guard.suppress import finalize
 
 T = TypeVar("T")
 
+#: A detector is only started if at least this much of the budget is left. On some systems
+#: (Windows) the monotonic clock moves in steps of about 16 ms, so right after a detector
+#: times out the clock can still show a few milliseconds left; starting another detector
+#: in that sliver makes the result depend on timing.
+MIN_DETECTOR_TIME = 0.05
+
 
 class DetectorTimeout(Exception):
     """A detector did not finish within the remaining time budget."""
@@ -33,25 +39,54 @@ class ScanResult:
     errors: list[str] = field(default_factory=list)
 
 
+def decode_source(data: bytes) -> str:
+    """The text of a file. A UTF-8 byte order mark at the start (added by some Windows
+    editors) is removed: left in, the Python rules could not parse the file and skipped it."""
+    return data.decode("utf-8-sig", errors="replace")
+
+
+# Correccion - Poll: a file that starts with a byte order mark is scanned like any other
 def read_source(path: Path) -> SourceFile | None:
     """Read `path` once. Returns None if it cannot be read."""
     try:
         data = path.read_bytes()
     except OSError:
         return None
-    return SourceFile(path, data.decode("utf-8", errors="replace"))
+    return SourceFile(path, decode_source(data))
 
 
+# Correccion - Poll: a detector could still start with a few milliseconds left after another
+# one timed out (coarse clock on Windows), so the skipped checks changed from run to run.
 def scan_file(
     path: Path, detectors: Sequence[Detector], deadline: float | None = None
 ) -> ScanResult:
     """Run every detector that handles `path` on a single read of the file.
 
-    `deadline` is a `time.monotonic()` value. Detectors that would start after it are
-    skipped, and a detector still running at the deadline is abandoned. In both cases, and
-    when a detector raises, the problem is recorded in `errors` and the others still run.
+    `deadline` is a `time.monotonic()` value. Detectors that would start with less than
+    `MIN_DETECTOR_TIME` left are skipped, and a detector still running at the deadline is
+    abandoned. In both cases, and when a detector raises, the problem is recorded in
+    `errors` and the others still run.
     """
     result = ScanResult()
+    applicable = _applicable(path, detectors, result)
+    if not applicable:
+        return result
+    source = read_source(path)
+    if source is None:
+        return result
+    return _run(source, applicable, deadline, result)
+
+
+def scan_source(
+    source: SourceFile, detectors: Sequence[Detector], deadline: float | None = None
+) -> ScanResult:
+    """Like `scan_file`, for content that is already in memory (e.g. staged in git, #27)."""
+    result = ScanResult()
+    applicable = _applicable(source.path, detectors, result)
+    return _run(source, applicable, deadline, result) if applicable else result
+
+
+def _applicable(path: Path, detectors: Sequence[Detector], result: ScanResult) -> list[Detector]:
     applicable = []
     for detector in detectors:
         try:
@@ -59,15 +94,18 @@ def scan_file(
                 applicable.append(detector)
         except Exception as exc:  # a broken detector must not stop the others
             result.errors.append(_describe(detector, type(exc).__name__))
-    if not applicable:
-        return result
+    return applicable
 
-    source = read_source(path)
-    if source is None:
-        return result
+
+def _run(
+    source: SourceFile,
+    applicable: Sequence[Detector],
+    deadline: float | None,
+    result: ScanResult,
+) -> ScanResult:
     for detector in applicable:
         remaining = None if deadline is None else deadline - time.monotonic()
-        if remaining is not None and remaining <= 0:
+        if remaining is not None and remaining < MIN_DETECTOR_TIME:
             result.errors.append(_describe(detector, "time budget exceeded"))
             continue
         try:

@@ -23,30 +23,37 @@ DEFAULT_MAX_FINDINGS = 5
 
 
 def format_findings(
-    findings: Iterable[Finding], root: Path | None = None, limit: int = DEFAULT_MAX_FINDINGS
+    findings: Iterable[Finding],
+    root: Path | None = None,
+    limit: int | None = DEFAULT_MAX_FINDINGS,
+    show_severity: bool = False,
 ) -> str:
     """Return the message for `findings`, or an empty string when there are none.
 
     Findings are sorted by severity (most serious first), then by file and line. At most
-    `limit` are listed (configurable in #22); the rest are summarized as "+N more".
+    `limit` are listed (configurable in #22; None lists all); the rest are summarized as
+    "+N more". `show_severity` adds `[high]` before each rule, for people reading a manual
+    scan (#27); the hook leaves it out to save tokens.
     """
     ordered = sorted(
         findings, key=lambda f: (-f.severity, display_path(f.file, root), f.line, f.rule_id)
     )
     if not ordered:
         return ""
-    limit = max(1, limit)
     count = len(ordered)
+    limit = count if limit is None else max(1, limit)
     lines = [f"zero-token-guard found {count} problem{'' if count == 1 else 's'}:"]
-    lines += [format_finding(finding, root) for finding in ordered[:limit]]
+    lines += [format_finding(finding, root, show_severity) for finding in ordered[:limit]]
     if count > limit:
         lines.append(f"+{count - limit} more")
     return "\n".join(lines) + "\n"
 
 
-def format_finding(finding: Finding, root: Path | None = None) -> str:
+def format_finding(finding: Finding, root: Path | None = None, show_severity: bool = False) -> str:
     """One line: `file:line  RULE-ID title (CWE-XX)  fix hint`."""
     rule = _one_line(f"{finding.rule_id} {finding.title}")
+    if show_severity:
+        rule = f"[{finding.severity}] {rule}"
     if finding.cwe:
         rule += f" ({_one_line(finding.cwe)})"
     line = f"{display_path(finding.file, root)}:{finding.line}  {rule}"

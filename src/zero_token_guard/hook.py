@@ -19,13 +19,16 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from zero_token_guard.detectors import Detector, default_detectors
+from zero_token_guard.config import Config, load_config
+from zero_token_guard.detectors import Detector
 from zero_token_guard.filters import FileFilter
-from zero_token_guard.findings import DEFAULT_MIN_SEVERITY, Severity, at_least
+from zero_token_guard.findings import Severity, at_least
 from zero_token_guard.formatter import format_findings
-from zero_token_guard.limits import DEFAULT_TIME_BUDGET
 from zero_token_guard.runner import scan_files
-from zero_token_guard.session import DEFAULT_REPEAT_LIMIT, SessionMemory
+from zero_token_guard.session import SessionMemory
+
+#: Marks a `main` argument that was not given, so its value comes from the config file.
+FROM_CONFIG: Any = object()
 
 #: Tools that change files. MultiEdit is no longer documented but older versions still send it.
 FILE_EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
@@ -97,9 +100,10 @@ def main(
     stderr: BinaryIO | None = None,
     detectors: Sequence[Detector] | None = None,
     env: Mapping[str, str] | None = None,
-    time_budget: float = DEFAULT_TIME_BUDGET,
-    repeat_limit: int | None = DEFAULT_REPEAT_LIMIT,
-    min_severity: Severity = DEFAULT_MIN_SEVERITY,
+    time_budget: float = FROM_CONFIG,
+    repeat_limit: int | None = FROM_CONFIG,
+    min_severity: Severity = FROM_CONFIG,
+    config: Config | None = None,
 ) -> int:
     """Entry point of `zero-token-guard hook`. Returns the process exit code.
 
@@ -112,17 +116,27 @@ def main(
 
     Only findings of `min_severity` or higher are reported (high and critical by default).
     The same finding is reported at most `repeat_limit` times per session (None disables
-    this memory, see `session.py`).
+    this memory, see `session.py`). Arguments that are not given come from the config file
+    (`config.py`), read from the project root or the home folder.
     """
     out = stderr if stderr is not None else _stderr_bytes()
     try:
-        deadline = time.monotonic() + time_budget
+        start = time.monotonic()
         stream = stdin if stdin is not None else sys.stdin.buffer
         payload = parse_payload(stream.read())
         if payload is None:
             return EXIT_OK
-        active = default_detectors() if detectors is None else detectors
-        result = scan_files(files_to_scan(payload, env), active, deadline)
+        if config is None:
+            config = load_config(project_root(env), env)
+        if time_budget is FROM_CONFIG:
+            time_budget = config.time_budget
+        if repeat_limit is FROM_CONFIG:
+            repeat_limit = config.repeat_limit
+        if min_severity is FROM_CONFIG:
+            min_severity = config.min_severity
+        active = config.detectors() if detectors is None else detectors
+        files = files_to_scan(payload, env, config)
+        result = scan_files(files, active, start + time_budget)
         # The threshold comes first, so findings below it never use up the repeat limit.
         findings = at_least(result.findings, min_severity)
         memory = None
@@ -130,14 +144,17 @@ def main(
             memory = SessionMemory.for_session(payload.get("session_id"), env)
         if memory is not None:
             findings = memory.select(findings, repeat_limit)
-        message = format_findings(findings, root=project_root(env))
+        message = format_findings(findings, root=project_root(env), limit=config.max_findings)
         if message:
             if memory is not None:
                 memory.save()
             _write(out, message)
             return EXIT_FINDINGS
+        warnings = [config.warning()] if config.problems else []
         if result.errors:
-            _warn(out, f"some checks did not run ({', '.join(result.errors)})")
+            warnings.append(f"some checks did not run ({', '.join(result.errors)})")
+        if warnings:
+            _warn(out, "; ".join(warnings))
         return EXIT_OK
     except Exception as exc:  # never break the user's session
         _warn(out, f"internal error ({type(exc).__name__}), the edit was not scanned")
@@ -166,7 +183,15 @@ def _warn(out: BinaryIO, text: str) -> None:
         pass
 
 
-def files_to_scan(payload: Mapping[str, Any], env: Mapping[str, str] | None = None) -> list[Path]:
-    """The edited files that pass the file filter (#7)."""
-    file_filter = FileFilter(root=project_root(env))
+def files_to_scan(
+    payload: Mapping[str, Any],
+    env: Mapping[str, str] | None = None,
+    config: Config | None = None,
+) -> list[Path]:
+    """The edited files that pass the file filter (#7), with the config's ignore patterns
+    and size limit."""
+    config = config or Config()
+    file_filter = FileFilter(
+        root=project_root(env), ignore_patterns=config.ignore, max_bytes=config.max_file_size
+    )
     return [path for path in edited_paths(payload, env) if file_filter.should_scan(path)]

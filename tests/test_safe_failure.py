@@ -94,6 +94,14 @@ def test_detectors_after_the_budget_are_skipped(tmp_path):
     assert result.errors == ["hanging: timeout", "marker: time budget exceeded"]
 
 
+def test_a_detector_is_not_started_with_only_a_sliver_of_the_budget_left(tmp_path):
+    # A few milliseconds left is what a coarse clock can show right after a timeout.
+    path = tmp_path / "a.py"
+    path.write_text("x", encoding="utf-8")
+    result = scan_file(path, [Marker()], deadline=time.monotonic() + 0.01)
+    assert (result.findings, result.errors) == ([], ["marker: time budget exceeded"])
+
+
 def test_warning_is_a_single_short_line(tmp_path):
     many = []
     for n in range(50):

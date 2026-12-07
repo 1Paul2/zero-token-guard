@@ -131,7 +131,7 @@ Where hooks can be configured (entries from all levels are merged):
 
 | Location | Scope |
 |---|---|
-| `~/.claude/settings.json` | All your projects (global install, #24) |
+| `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`; on Windows `~` is `%USERPROFILE%`) | All your projects (global install, #24) |
 | `.claude/settings.json` | One project, can be committed (project install, #24) |
 | `.claude/settings.local.json` | One project, not shared |
 | Managed policy settings | Organization-wide |
@@ -217,6 +217,11 @@ Docs: <https://code.claude.com/docs/en/hooks#command-hook-fields> and
   write the bare `$CLAUDE_PROJECT_DIR` spelling in a PowerShell hook."
 - The experiment ran on Windows with Git Bash installed: a `python "C:/.../script.py"` command
   worked and paths arrived with backslashes.
+- Checked in #30 with real sessions (`docs/windows-checklist.md`): with `"shell": "powershell"`,
+  an unquoted command (`C:/venv/Scripts/zero-token-guard.exe hook`) works and exit 2 reaches
+  Claude, but a quoted one (`"C:/venv/Scripts/zero-token-guard.exe" hook`) is a PowerShell
+  syntax error and nothing reaches Claude. `install` therefore never quotes a path unless it
+  has to.
 
 ## 9. Security
 

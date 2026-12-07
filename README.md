@@ -62,9 +62,179 @@ zero-token-guard is built so that it can never leak what it protects:
   and the rule (`config.py:3  ZTG-SEC-001 AWS access key (CWE-798)  ...`), never the value.
   Where a value has to be shown, it is masked: `AKIA****PLE`.
 - **Warnings** name the check that failed and the type of error, never the error text.
-- **The only file it writes** is a small cache in your user cache folder, outside the
-  repository, with hashes of findings already reported in the current session (so they are
-  not repeated). It never stores code or secrets.
+- **The only files it writes** are two small caches in your user cache folder, outside the
+  repository: hashes of findings already reported in the current session (so they are not
+  repeated), and the registry answers for package names (exists or not, first release date).
+  They never store code or secrets.
+
+## Installing the hook
+
+Choose whether the guard protects one project or all of them:
+
+```bash
+zero-token-guard install            # this project: .claude/settings.json (same as --project)
+zero-token-guard install --global   # every project: ~/.claude/settings.json
+```
+
+On Windows, `~` is your user folder (`C:\Users\<you>`). If you set `CLAUDE_CONFIG_DIR`,
+`--global` uses `settings.json` in that folder, as Claude Code does. Install it in only one
+of the two places: if it is in both, it runs twice after each edit, and the command warns
+you.
+
+The command adds the hook and leaves everything else in the settings file alone:
+
+- If the file does not exist, it is created.
+- If it already has settings or other hooks, they are kept as they are, and a backup of the
+  old file is saved next to it (`settings.json.<date>-<time>.bak`).
+- If the hook is already there, nothing changes, so running the command twice is safe.
+- A file that is not valid JSON is never touched. Fix it first, then run the command again.
+
+The hook runs as `zero-token-guard hook`. If `zero-token-guard` is not on your PATH (for
+example, you installed it in a virtual environment that is not activated), the full path to
+the program is used instead, and you get a note: Claude Code repeats the command before every
+report, so the short form costs fewer tokens.
+
+To remove it:
+
+```bash
+zero-token-guard uninstall            # this project (same as --project)
+zero-token-guard uninstall --global   # the user settings
+```
+
+Only the zero-token-guard hook is removed; every other setting and hook stays. If the file
+held nothing but the hook, it is deleted, so the project looks as it did before `install`.
+If the hook is not installed, nothing changes.
+
+## Pre-commit check
+
+The Claude Code hook only sees the files Claude edits. To also check what you write or
+paste yourself, add the pre-commit check to a git repository:
+
+```bash
+zero-token-guard install --git-hook     # run it in the repository
+zero-token-guard uninstall --git-hook   # remove it
+```
+
+Before every `git commit`, it scans exactly what the commit records (`scan --staged`, see
+below) and checks the commit email. If it finds a problem, the commit stops with the list;
+fix it, or skip the check once with `git commit --no-verify`.
+
+- An existing pre-commit hook is kept: it is renamed `pre-commit.before-zero-token-guard`
+  and runs first. `uninstall --git-hook` puts it back.
+- If zero-token-guard is not installed on the machine, or the scan cannot run, the commit
+  goes through with a warning. The check never locks you out of your own repository.
+- It works with Git for Windows, macOS and Linux, and follows `core.hooksPath`.
+
+With the [pre-commit framework](https://pre-commit.com), add this to
+`.pre-commit-config.yaml` instead:
+
+```yaml
+- repo: https://github.com/1Paul2/zero-token-guard
+  rev: <a release tag>
+  hooks:
+    - id: zero-token-guard
+```
+
+## Checking the setup
+
+```bash
+zero-token-guard doctor
+```
+
+It prints one line per check, with a one-line fix under each warning:
+
+```text
+OK    version: zero-token-guard 0.1.0, Python 3.12.4
+OK    Claude Code hook: installed (this project: .claude/settings.json)
+--    pre-commit check: not installed (optional)
+      fix: zero-token-guard install --git-hook
+OK    config: no .zero-token-guard.toml found, defaults used
+OK    detectors: secrets, personal-data, packages, python, javascript
+OK    package registries: PyPI and npm answered
+OK    commit email: noreply or allowed address
+```
+
+It checks whether the Claude Code hook is installed in this project, globally, or in both,
+and whether the program it runs still exists. It also checks the pre-commit check, the config
+file, the active detectors, the package registries (by asking about one well-known package
+name, nothing else) and the commit email. The exit code is 1 when something needs attention.
+
+## Manual scans
+
+The same detectors can run outside Claude Code, on demand or in CI:
+
+```bash
+zero-token-guard scan                        # the current folder
+zero-token-guard scan src app.py             # files and folders
+zero-token-guard scan --staged               # what `git commit` would record
+zero-token-guard scan --min-severity medium  # also report medium findings
+```
+
+A manual scan lists every finding with its severity, never hides a finding it already
+reported, and has no time limit. The config file (below) still applies.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | No problems found. |
+| `1` | Problems found (the list is on standard output). Use it to fail a CI job. With `--staged`, also when the commit email check is set to `block`. |
+| `2` | The scan could not run: wrong arguments, a path that does not exist, or `--staged` outside a git repository. |
+
+### Commit email check
+
+Every commit records your email, and once it is pushed to GitHub anyone can read it. With
+`--staged`, the scan also checks the email git will use (`git config user.email`, or the
+`GIT_AUTHOR_EMAIL` / `GIT_COMMITTER_EMAIL` variables). If the repository has a GitHub remote
+and the address is not your private `@users.noreply.github.com` one, you get a 3-line
+warning with the fix. The address is shown masked.
+
+By default it only warns and never stops a commit. Use `[commit-email]` in the config file
+to make it block the commit, turn it off, or allow addresses meant to be public.
+
+## Configuration
+
+Everything works without a config file. To change a setting, create `.zero-token-guard.toml`
+in the project root (or in your home folder, to use it for every project). The project file
+is used first; every setting is optional.
+
+```toml
+min_severity = "high"    # lowest severity reported: low, medium, high or critical
+max_findings = 5         # findings listed in one message; the rest are counted as "+N more"
+max_file_size = 1000000  # bytes; larger files are skipped
+time_budget = 5          # seconds the hook may spend on one edit (up to 15)
+repeat_limit = 2         # times the same finding is reported per session; 0 = every time
+ignore = ["generated/", "*.min.js", "docs/legacy/"]  # files and folders never scanned
+
+[detectors]              # every built-in detector is on by default
+secrets = true
+personal-data = true
+packages = true          # the only one that uses the network (package names only)
+python = true
+javascript = true
+
+[personal-data]
+allow = ["me@mycompany.com", "mycompany.com"]  # addresses or domains meant to be public
+
+[commit-email]
+mode = "warn"            # warn, block or off
+allow = ["me@mycompany.com"]
+```
+
+| Setting | Default | What it does |
+|---|---|---|
+| `min_severity` | `"high"` | Findings below this severity are not reported. Medium rules (phone numbers, JSON Web Tokens) need `"medium"`. |
+| `max_findings` | `5` | How many findings one message lists (1 to 100). Fewer findings means fewer tokens. |
+| `max_file_size` | `1000000` | Files larger than this many bytes are skipped. |
+| `time_budget` | `5` | Seconds the hook may spend on one edit. Checks still running are skipped, never the edit. |
+| `repeat_limit` | `2` | After reporting the same finding this many times in a session, the hook stays silent about it. `0` reports it every time. Manual scans and the pre-commit check always report everything. |
+| `ignore` | `[]` | Patterns of files never scanned. Without `/` they match any file or folder name (`*.min.js`, `vendor`); with `/` they match the path from the project root (`generated/`, `src/legacy/*.py`). |
+| `[detectors]` | all `true` | Turn a built-in detector off with `false`. |
+| `[personal-data] allow` | `[]` | Email addresses or whole domains that are meant to be public and must not be reported. |
+| `[commit-email] mode` | `"warn"` | What to do when your git email would publish a personal address: `warn`, `block` the commit, or `off`. |
+| `[commit-email] allow` | `[]` | Commit email addresses that are meant to be public. |
+
+A broken config file never stops the tool: a file that is not valid TOML is ignored, a
+setting with a wrong value keeps its default, and the problem is shown as one short warning
+(never in the message Claude receives).
 
 ## Learn more
 

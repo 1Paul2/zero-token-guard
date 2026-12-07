@@ -1,0 +1,16 @@
+# For users of the pre-commit framework (https://pre-commit.com). In .pre-commit-config.yaml:
+#
+#   - repo: https://github.com/1Paul2/zero-token-guard
+#     rev: <a release tag>
+#     hooks:
+#       - id: zero-token-guard
+#
+# Without the framework, `zero-token-guard install --git-hook` does the same.
+- id: zero-token-guard
+  name: zero-token-guard
+  description: Scan what the commit records for secrets, personal data, hallucinated packages and insecure code, and check the commit email.
+  entry: zero-token-guard scan --staged
+  language: python
+  pass_filenames: false
+  require_serial: true
+  stages: [pre-commit]

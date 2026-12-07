@@ -1,0 +1,1 @@
+KEY = """@@PRIVATE_KEY@@"""
