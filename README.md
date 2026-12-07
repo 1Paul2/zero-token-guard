@@ -69,13 +69,19 @@ zero-token-guard is built so that it can never leak what it protects:
 
 ## Installing the hook
 
-Run this in the root of your project:
+Choose whether the guard protects one project or all of them:
 
 ```bash
-zero-token-guard install
+zero-token-guard install            # this project: .claude/settings.json (same as --project)
+zero-token-guard install --global   # every project: ~/.claude/settings.json
 ```
 
-It adds the hook to `.claude/settings.json` and leaves everything else in that file alone:
+On Windows, `~` is your user folder (`C:\Users\<you>`). If you set `CLAUDE_CONFIG_DIR`,
+`--global` uses `settings.json` in that folder, as Claude Code does. Install it in only one
+of the two places: if it is in both, it runs twice after each edit, and the command warns
+you.
+
+The command adds the hook and leaves everything else in the settings file alone:
 
 - If the file does not exist, it is created.
 - If it already has settings or other hooks, they are kept as they are, and a backup of the

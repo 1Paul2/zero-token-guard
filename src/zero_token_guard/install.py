@@ -1,4 +1,7 @@
-"""`zero-token-guard install`: add the hook to Claude Code's settings (issue #23).
+"""`zero-token-guard install`: add the hook to Claude Code's settings (issues #23, #24).
+
+Two locations (docs/hooks-notes.md): the project's `.claude/settings.json` (the default,
+`--project`) protects one project; the user's settings (`--global`) protect every project.
 
 The hook entry (format checked in docs/hooks-notes.md):
 
@@ -21,16 +24,20 @@ import sys
 import sysconfig
 import tempfile
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from zero_token_guard.config import home_dir
 from zero_token_guard.limits import HOOK_TIMEOUT
 
 HOOK_EVENT = "PostToolUse"
 MATCHER = "Write|Edit|MultiEdit|NotebookEdit"
 HOOK_COMMAND = "zero-token-guard hook"
 EXECUTABLE = "zero-token-guard"
+#: Moves Claude Code's user folder (settings, history, plugins) away from `~/.claude`.
+CONFIG_DIR_ENV = "CLAUDE_CONFIG_DIR"
 
 
 class SettingsError(Exception):
@@ -49,7 +56,21 @@ class Result:
 
 
 def project_settings(project: Path) -> Path:
+    """Settings for one project (`install --project`, the default)."""
     return project / ".claude" / "settings.json"
+
+
+def global_settings(env: Mapping[str, str] | None = None) -> Path:
+    """Claude Code's user settings, read in every project (`install --global`).
+
+    `~/.claude/settings.json`; on Windows `~` is `%USERPROFILE%`. If `CLAUDE_CONFIG_DIR` is
+    set, Claude Code keeps its settings in that folder instead.
+    """
+    env = os.environ if env is None else env
+    folder = env.get(CONFIG_DIR_ENV)
+    if folder:
+        return Path(folder).expanduser() / "settings.json"
+    return (home_dir(env) or Path.home()) / ".claude" / "settings.json"
 
 
 #: Shown when the hook has to be registered with a long command.
@@ -194,12 +215,35 @@ def installed_commands(data: dict[str, Any]) -> list[str]:
 # --- install ----------------------------------------------------------------------------------
 
 
-def install(path: Path, command: str | None = None) -> Result:
-    """Add our hook to the settings file at `path`. Running it twice changes nothing."""
+def is_installed(path: Path) -> bool:
+    """True if our hook is in the settings file at `path`. An unreadable file counts as no."""
+    try:
+        return bool(installed_commands(SettingsFile.read(path).data))
+    except SettingsError:
+        return False
+
+
+#: Shown when the hook is in both the project and the user settings.
+TWICE_NOTE = (
+    "note: the hook is also installed in {other}, so it runs twice after each edit; "
+    "keep only one of them"
+)
+
+
+def install(path: Path, command: str | None = None, other: Path | None = None) -> Result:
+    """Add our hook to the settings file at `path`. Running it twice changes nothing.
+
+    `other` is the settings file of the other location (global for a project install and the
+    other way round): if the hook is there too, the message says so.
+    """
     settings = SettingsFile.read(path)
     data = json.loads(json.dumps(settings.data))  # work on a copy
+    notes = []
+    if other is not None and other != path and is_installed(other):
+        notes.append(TWICE_NOTE.format(other=other))
     if installed_commands(data):
-        return Result(path, changed=False, message=f"already installed in {path}")
+        message = "\n".join([f"already installed in {path}", *notes])
+        return Result(path, changed=False, message=message)
     command = command or hook_command()
     groups = _hook_groups(data, path, create=True)
     assert groups is not None
@@ -215,4 +259,5 @@ def install(path: Path, command: str | None = None) -> Result:
     if command != HOOK_COMMAND:
         folder = sysconfig.get_path("scripts")
         message += "\n" + PATH_NOTE.format(executable=EXECUTABLE, folder=folder)
+    message = "\n".join([message, *notes])
     return Result(path, True, backup, command, message)
