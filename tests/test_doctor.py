@@ -150,6 +150,8 @@ def test_in_a_repository(project, env):
         subprocess.run(["git", *args], cwd=project, check=True, capture_output=True)
 
     git("init", "-q")
+    # Without a name, git cannot build the commit identity on Linux and the check is skipped.
+    git("config", "user.name", "Test")
     git("config", "user.email", PERSONAL_EMAIL)
     git("remote", "add", "origin", "git@github.com:someone/project.git")
     found = checks(project, env)
