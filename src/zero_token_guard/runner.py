@@ -39,13 +39,20 @@ class ScanResult:
     errors: list[str] = field(default_factory=list)
 
 
+def decode_source(data: bytes) -> str:
+    """The text of a file. A UTF-8 byte order mark at the start (added by some Windows
+    editors) is removed: left in, the Python rules could not parse the file and skipped it."""
+    return data.decode("utf-8-sig", errors="replace")
+
+
+# Correccion - Poll: a file that starts with a byte order mark is scanned like any other
 def read_source(path: Path) -> SourceFile | None:
     """Read `path` once. Returns None if it cannot be read."""
     try:
         data = path.read_bytes()
     except OSError:
         return None
-    return SourceFile(path, data.decode("utf-8", errors="replace"))
+    return SourceFile(path, decode_source(data))
 
 
 # Correccion - Poll: a detector could still start with a few milliseconds left after another
