@@ -20,6 +20,12 @@ from zero_token_guard.suppress import finalize
 
 T = TypeVar("T")
 
+#: A detector is only started if at least this much of the budget is left. On some systems
+#: (Windows) the monotonic clock moves in steps of about 16 ms, so right after a detector
+#: times out the clock can still show a few milliseconds left; starting another detector
+#: in that sliver makes the result depend on timing.
+MIN_DETECTOR_TIME = 0.05
+
 
 class DetectorTimeout(Exception):
     """A detector did not finish within the remaining time budget."""
@@ -42,14 +48,17 @@ def read_source(path: Path) -> SourceFile | None:
     return SourceFile(path, data.decode("utf-8", errors="replace"))
 
 
+# Correccion - Poll: a detector could still start with a few milliseconds left after another
+# one timed out (coarse clock on Windows), so the skipped checks changed from run to run.
 def scan_file(
     path: Path, detectors: Sequence[Detector], deadline: float | None = None
 ) -> ScanResult:
     """Run every detector that handles `path` on a single read of the file.
 
-    `deadline` is a `time.monotonic()` value. Detectors that would start after it are
-    skipped, and a detector still running at the deadline is abandoned. In both cases, and
-    when a detector raises, the problem is recorded in `errors` and the others still run.
+    `deadline` is a `time.monotonic()` value. Detectors that would start with less than
+    `MIN_DETECTOR_TIME` left are skipped, and a detector still running at the deadline is
+    abandoned. In both cases, and when a detector raises, the problem is recorded in
+    `errors` and the others still run.
     """
     result = ScanResult()
     applicable = []
@@ -67,7 +76,7 @@ def scan_file(
         return result
     for detector in applicable:
         remaining = None if deadline is None else deadline - time.monotonic()
-        if remaining is not None and remaining <= 0:
+        if remaining is not None and remaining < MIN_DETECTOR_TIME:
             result.errors.append(_describe(detector, "time budget exceeded"))
             continue
         try:
