@@ -25,7 +25,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-00{n}" for n in range(1, 7)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-00{n}" for n in range(1, 8)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -263,6 +263,35 @@ def test_secret_in_log_across_lines():
     code = "logger.info(\n  'login',\n  password,\n);\n"
     [finding] = JavaScriptRulesDetector().scan(SourceFile(Path("a.js"), code))
     assert (finding.rule_id, finding.line) == ("ZTG-JS-006", 1)
+
+
+# --- ZTG-JS-007 error details sent to the client (#46) --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "res.status(500).send(err.stack);",
+        "res.status(500).json({ error: err.message, stack: err.stack });",
+        "response.end(error.stack);",
+        "reply.send({ trace: e.stack });",
+    ],
+)
+def test_stack_to_client_reported(code):
+    assert ids(code + "\n") == ["ZTG-JS-007"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "res.status(500).json({ error: 'internal error' });",
+        "logger.error(err.stack); res.status(500).send('error');",  # logged on the server
+        "res.send(stack);",  # a variable named stack, not an error's
+        "res.json({ error: err.message });",
+    ],
+)
+def test_stack_to_client_not_reported(code):
+    assert ids(code + "\n") == []
 
 
 def test_hook_end_to_end(tmp_path):

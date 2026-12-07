@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-00{n}" for n in range(1, 8)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-00{n}" for n in range(1, 9)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -263,6 +263,39 @@ def test_secret_name_words():
         assert is_secret_name(name), name
     for name in ["passwordHash", "token_count", "tokens", "keyboard", "secretary", "monkey"]:
         assert not is_secret_name(name), name
+
+
+# --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "return jsonify(error=traceback.format_exc()), 500",
+        "return {'error': traceback.format_exc()}, 500",
+        "return Response(traceback.format_exc(), status=500)",
+        "raise HTTPException(status_code=500, detail=traceback.format_exc())",
+        "return JSONResponse({'trace': traceback.format_exception(exc)}, status_code=500)",
+        # only the debug branch is excused
+        "return Response('' if is_debug else traceback.format_exc(), 500)",
+    ],
+)
+def test_traceback_to_client_reported(line):
+    assert ids(in_function(line)) == ["ZTG-PY-008"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "logger.error(traceback.format_exc())",  # logged on the server: the right way
+        "return traceback.format_exc()",  # a helper, not a response
+        "return {'error': 'internal error', 'id': error_id}, 500",
+        "return {'error': traceback.format_exc()}, 200",  # not an error status
+        "return HttpResponseServerError(traceback.format_exc() if settings.DEBUG else 'Error')",
+    ],
+)
+def test_traceback_to_client_not_reported(line):
+    assert ids(in_function(line)) == []
 
 
 # --- output ---------------------------------------------------------------------------------

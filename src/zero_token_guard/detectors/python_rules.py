@@ -13,6 +13,8 @@ Rules:
 - ZTG-PY-005 `pickle` / `marshal` / `dill` loads, and `yaml.load` without a safe loader.
 - ZTG-PY-006 `DEBUG = True` hardcoded in a settings file that is not a dev/test one.
 - ZTG-PY-007 A password, token or key passed to a logging call (`logger.info(...)`).
+- ZTG-PY-008 A traceback sent to the client: `traceback.format_exc()` inside a web response
+  (`jsonify`, `Response`, `HTTPException`...) or returned with an error status (`..., 500`).
 """
 
 from __future__ import annotations
@@ -90,6 +92,14 @@ LOG_SECRET_RULE = _register(
     "log that the value was used, never the value itself; mask it if it must be identified",
     "Logging_Cheat_Sheet",
 )
+TRACEBACK_RULE = _register(
+    "ZTG-PY-008",
+    "Error details sent to the client",
+    "CWE-209",
+    "A10",
+    "log the traceback on the server and answer with a generic message and an error ID",
+    "Error_Handling_Cheat_Sheet",
+)
 
 SQL_METHODS = frozenset(
     {"execute", "executemany", "executescript", "mogrify", "raw", "read_sql", "read_sql_query"}
@@ -120,6 +130,15 @@ SECRET_PAIRS = frozenset({("api", "key"), ("secret", "key"), ("private", "key"),
 #: Calls whose result still shows the value they get (anything else, such as `len` or `mask`,
 #: is taken to hide it).
 SHOWING_CALLS = frozenset({"str", "repr", "format", "dumps", "dict"})
+#: Functions that build a web response (Flask, Django, FastAPI, Starlette).
+RESPONSE_CALLS = frozenset(
+    {
+        "jsonify", "make_response", "Response", "HttpResponse", "JsonResponse",
+        "HttpResponseServerError", "JSONResponse", "HTMLResponse", "PlainTextResponse",
+        "HTTPException", "abort",
+    }
+)  # fmt: skip
+TRACEBACK_FUNCTIONS = frozenset({"format_exc", "format_exception", "format_tb", "format_stack"})
 
 #: Settings files where DEBUG = True is fine.
 DEV_SETTINGS_WORDS = ("dev", "local", "test", "debug", "example", "sample")
@@ -184,6 +203,32 @@ def _is_logger(node: ast.AST) -> bool:
     """`logging`, `logger`, `log`, `self.logger`, `app.logger`, `LOG`, `_log`."""
     name = _name(node).casefold().strip("_")
     return name in {"log", "logger", "logging"} or name.endswith(("_log", "logger"))
+
+
+def _mentions_debug(node: ast.AST) -> bool:
+    return any("debug" in _name(child).casefold() for child in ast.walk(node))
+
+
+def _has_traceback(node: ast.AST) -> bool:
+    """A `traceback.format_exc()`-like call in `node`, except one shown only in debug mode:
+    `traceback.format_exc() if settings.DEBUG else "Internal Server Error"`."""
+    if isinstance(node, ast.IfExp) and _mentions_debug(node.test):
+        return _has_traceback(node.orelse)
+    if (
+        isinstance(node, ast.Call)
+        and _name(node.func) in TRACEBACK_FUNCTIONS
+        and _owner(node.func) == "traceback"
+    ):
+        return True
+    return any(_has_traceback(child) for child in ast.iter_child_nodes(node))
+
+
+def _error_status(node: ast.AST) -> bool:
+    """`(body, 500)`: a returned tuple with an HTTP error status."""
+    return isinstance(node, ast.Tuple) and any(
+        isinstance(item, ast.Constant) and type(item.value) is int and 400 <= item.value <= 599
+        for item in node.elts
+    )
 
 
 def _keyword(call: ast.Call, name: str) -> ast.expr | None:
@@ -339,6 +384,9 @@ class _Visitor(ast.NodeVisitor):
             ):
                 self._report(LOG_SECRET_RULE, node)
 
+        if name in RESPONSE_CALLS and _has_traceback(node):
+            self._report(TRACEBACK_RULE, node)
+
         if name in {"loads", "load", "Unpickler"} and owner in PICKLE_MODULES:
             self._report(DESERIALIZATION_RULE, node)
         elif name in {"unsafe_load", "unsafe_load_all"} and owner == "yaml":
@@ -348,6 +396,11 @@ class _Visitor(ast.NodeVisitor):
             loader = _keyword(node, "Loader") or (node.args[1] if len(node.args) > 1 else None)
             if loader is None or _name(loader) in UNSAFE_LOADERS:
                 self._report(DESERIALIZATION_RULE, node)
+
+    def visit_Return(self, node: ast.Return) -> None:
+        self.generic_visit(node)
+        if node.value is not None and _error_status(node.value) and _has_traceback(node.value):
+            self._report(TRACEBACK_RULE, node)
 
     def visit_Module(self, node: ast.Module) -> None:
         self.generic_visit(node)
@@ -359,7 +412,10 @@ class _Visitor(ast.NodeVisitor):
                     self._report(DEBUG_RULE, statement)
 
     def _report(self, rule: Rule, node: ast.AST) -> None:
-        self.findings.append(rule.finding(self.path, getattr(node, "lineno", 1)))
+        line = getattr(node, "lineno", 1)
+        # `return jsonify(traceback.format_exc()), 500` matches twice: report it once.
+        if not any(f.rule_id == rule.rule_id and f.line == line for f in self.findings):
+            self.findings.append(rule.finding(self.path, line))
 
 
 def _is_production_settings(path: Path) -> bool:

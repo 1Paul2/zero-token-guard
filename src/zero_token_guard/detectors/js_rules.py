@@ -18,6 +18,8 @@ Rules (`.js .jsx .ts .tsx .mjs .cjs`):
 - ZTG-JS-005 TLS checks off: `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED=0`.
 - ZTG-JS-006 A password, token or key passed to `console.log` or a logger
   (`logger.info(...)`).
+- ZTG-JS-007 An error's stack trace sent in an HTTP response (`res.send(err.stack)`,
+  `res.status(500).json({ stack: err.stack })`).
 
 Known limits of the approach:
 - Values are not followed through variables: `const q = \\`SELECT ${id}\\`; db.query(q)` is
@@ -95,6 +97,14 @@ LOG_SECRET_RULE = _register(
     "A09",
     "log that the value was used, never the value itself; mask it if it must be identified",
     "Logging_Cheat_Sheet",
+)
+STACK_RULE = _register(
+    "ZTG-JS-007",
+    "Error details sent to the client",
+    "CWE-209",
+    "A10",
+    "log err.stack on the server and answer with a generic message and an error ID",
+    "Error_Handling_Cheat_Sheet",
 )
 
 
@@ -359,6 +369,11 @@ LOG_CALL = re.compile(
     r"(?<![\w$])(?:console|[\w$]*[lL]ogger|log|LOG|_log)\s*\.\s*"
     r"(?:log|info|warn|warning|error|debug|trace|fatal|verbose)\s*\("
 )
+#: `res.send(`, `res.status(500).json(`, `response.end(`, `reply.send(`.
+RESPONSE_CALL = re.compile(
+    r"(?<![\w$.])(?:res|response|reply)\s*(?:\.\s*status\s*\([^()]*\)\s*)?"
+    r"\.\s*(?:send|json|jsonp|end|write)\s*\("
+)
 #: A member chain such as `req.body.password`, not followed by a call.
 CHAIN = re.compile(r"(?<![\w$.])[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*(?![\w$])")
 #: The last word of a name that holds a secret: `password`, `accessToken`, `API_KEY`.
@@ -434,6 +449,14 @@ def _shows_secret(views: Views, start: int, end: int) -> bool:
     return False
 
 
+def _sends_stack(views: Views, start: int, end: int) -> bool:
+    code = _top_level_code(views, start, end)
+    return any(
+        re.split(r"\s*\??\.\s*", m.group(0))[-1] == "stack" and "." in m.group(0)
+        for m in CHAIN.finditer(code)
+    )
+
+
 class JavaScriptRulesDetector(Detector):
     name = DETECTOR_NAME
     extensions = JS_EXTENSIONS
@@ -493,6 +516,10 @@ class JavaScriptRulesDetector(Detector):
             span = _call_arguments(views, match.end())
             if span and _shows_secret(views, *span):
                 report(LOG_SECRET_RULE, match.start())
+        for match in RESPONSE_CALL.finditer(code):
+            span = _call_arguments(views, match.end())
+            if span and _sends_stack(views, *span):
+                report(STACK_RULE, match.start())
 
         findings.sort(key=lambda f: (f.line, f.rule_id))
         return findings
