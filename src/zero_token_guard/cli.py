@@ -43,13 +43,15 @@ def build_parser() -> argparse.ArgumentParser:
         choices=SEVERITIES,
         help="lowest severity to report (default: the config file's, else high)",
     )
-    commands.add_parser(
+    install = commands.add_parser(
         "install",
-        help="Add the hook to this project's Claude Code settings (.claude/settings.json).",
-        description="Add the zero-token-guard hook to .claude/settings.json in the current "
-        "folder. Other settings and hooks are kept, the file is backed up first, and running "
-        "it again changes nothing.",
+        help="Add the hook to Claude Code's settings (this project, or --global).",
+        description="Add the zero-token-guard hook to Claude Code's settings: "
+        ".claude/settings.json in the current folder, or with --global the user settings "
+        "(~/.claude/settings.json) so it protects every project. Other settings and hooks "
+        "are kept, the file is backed up first, and running it again changes nothing.",
     )
+    add_scope_options(install)
     return parser
 
 
@@ -71,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "scan":
         return run_scan(args)
     if args.command == "install":
-        return run_install()
+        return run_install(args)
     parser.print_help()
     return 0
 
@@ -88,13 +90,42 @@ def run_scan(args: argparse.Namespace) -> int:
     return scan(args.paths, staged=args.staged, min_severity=severity)
 
 
-def run_install() -> int:
+def add_scope_options(command: argparse.ArgumentParser) -> None:
+    """`--project` (default) or `--global`: which Claude Code settings file to change."""
+    where = command.add_mutually_exclusive_group()
+    where.add_argument(
+        "--project",
+        dest="scope",
+        action="store_const",
+        const="project",
+        default="project",
+        help="this project only: .claude/settings.json in the current folder (default)",
+    )
+    where.add_argument(
+        "--global",
+        dest="scope",
+        action="store_const",
+        const="global",
+        help="every project: Claude Code's user settings (~/.claude/settings.json)",
+    )
+
+
+def settings_paths(scope: str):
+    """(the file to change, the other location) for `--project` or `--global`."""
     from pathlib import Path
 
-    from zero_token_guard.install import SettingsError, install, project_settings
+    from zero_token_guard.install import global_settings, project_settings
 
+    project, user = project_settings(Path.cwd()), global_settings()
+    return (user, project) if scope == "global" else (project, user)
+
+
+def run_install(args: argparse.Namespace) -> int:
+    from zero_token_guard.install import SettingsError, install
+
+    path, other = settings_paths(args.scope)
     try:
-        result = install(project_settings(Path.cwd()))
+        result = install(path, other=other)
     except SettingsError as error:
         print(f"zero-token-guard: {error}", file=sys.stderr)
         return 1

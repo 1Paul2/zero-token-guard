@@ -131,7 +131,7 @@ Where hooks can be configured (entries from all levels are merged):
 
 | Location | Scope |
 |---|---|
-| `~/.claude/settings.json` | All your projects (global install, #24) |
+| `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`; on Windows `~` is `%USERPROFILE%`) | All your projects (global install, #24) |
 | `.claude/settings.json` | One project, can be committed (project install, #24) |
 | `.claude/settings.local.json` | One project, not shared |
 | Managed policy settings | Organization-wide |
