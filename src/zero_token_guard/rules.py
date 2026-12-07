@@ -60,7 +60,8 @@ CHEAT_SHEET_URL = "https://cheatsheetseries.owasp.org/cheatsheets/{name}.html"
 
 RULE_ID = re.compile(r"^ZTG-[A-Z]+-\d{3}$")
 CWE_ID = re.compile(r"^CWE-(\d+)$")
-CHEAT_SHEET_NAME = re.compile(r"^[A-Za-z0-9_]+_Cheat_Sheet$")
+# Correccion - Poll: some OWASP pages have hyphens (Cross-Site_Request_Forgery_Prevention).
+CHEAT_SHEET_NAME = re.compile(r"^[A-Za-z0-9_\-]+_Cheat_Sheet$")
 
 
 @dataclass(frozen=True)
