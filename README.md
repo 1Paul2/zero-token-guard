@@ -94,6 +94,15 @@ example, you installed it in a virtual environment that is not activated), the f
 the program is used instead, and you get a note: Claude Code repeats the command before every
 report, so the short form costs fewer tokens.
 
+`install` also adds a short set of security rules (about 20 lines) to `CLAUDE.md`: the
+project's, or with `--global` the one in `~/.claude/`. Claude reads them at the start of
+every session, so many problems are never written and never need a report. They go between
+`<!-- zero-token-guard:start -->` and `<!-- zero-token-guard:end -->` markers; the rest of
+the file is not touched, and running `install` again only updates the text between the
+markers. Use `--no-claude-md` to skip this. The rules are based on the OpenSSF
+[Security-Focused Guide for AI Code Assistant Instructions](https://best.openssf.org/Security-Focused-Guide-for-AI-Code-Assistant-Instructions)
+(see [NOTICE](NOTICE)).
+
 To remove it:
 
 ```bash
@@ -101,9 +110,9 @@ zero-token-guard uninstall            # this project (same as --project)
 zero-token-guard uninstall --global   # the user settings
 ```
 
-Only the zero-token-guard hook is removed; every other setting and hook stays. If the file
-held nothing but the hook, it is deleted, so the project looks as it did before `install`.
-If the hook is not installed, nothing changes.
+Only the zero-token-guard hook and the block between the markers in `CLAUDE.md` are
+removed; every other setting, hook and line stays. A file that held nothing else is deleted,
+so the project looks as it did before `install`. If nothing is installed, nothing changes.
 
 ## Pre-commit check
 
