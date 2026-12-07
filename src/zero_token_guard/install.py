@@ -1,4 +1,4 @@
-"""`zero-token-guard install`: add the hook to Claude Code's settings (issues #23, #24).
+"""`zero-token-guard install` and `uninstall`: Claude Code's settings (issues #23, #24, #26).
 
 Two locations (docs/hooks-notes.md): the project's `.claude/settings.json` (the default,
 `--project`) protects one project; the user's settings (`--global`) protect every project.
@@ -286,3 +286,74 @@ def install(path: Path, command: str | None = None, other: Path | None = None) -
         message += "\n" + PATH_NOTE.format(executable=EXECUTABLE, folder=folder)
     message = "\n".join([message, *notes])
     return Result(path, True, backup, command, message)
+
+
+# --- uninstall (#26) --------------------------------------------------------------------------
+
+#: Shown by `uninstall` when the other location still has the hook.
+OTHER_NOTE = "note: the hook is still installed in {other}"
+
+
+def remove_our_hooks(data: dict[str, Any]) -> int:
+    """Remove our hook from parsed settings, in place. Returns how many entries went.
+
+    Only our hook is removed: a group that also holds other hooks keeps them, and a group,
+    the `PostToolUse` list or the `hooks` object is removed only when ours left it empty.
+    """
+    hooks = data.get("hooks")
+    groups = hooks.get(HOOK_EVENT) if isinstance(hooks, dict) else None
+    if not isinstance(groups, list):
+        return 0
+    removed = 0
+    kept_groups = []
+    for group in groups:
+        inner = group.get("hooks") if isinstance(group, dict) else None
+        if not isinstance(inner, list):
+            kept_groups.append(group)
+            continue
+        kept = [h for h in inner if not (isinstance(h, dict) and is_our_command(h.get("command")))]
+        removed += len(inner) - len(kept)
+        if kept or len(kept) == len(inner):
+            group["hooks"] = kept
+            kept_groups.append(group)
+    if removed:
+        assert isinstance(hooks, dict)
+        if kept_groups:
+            hooks[HOOK_EVENT] = kept_groups
+        else:
+            del hooks[HOOK_EVENT]
+        if not hooks:
+            del data["hooks"]
+    return removed
+
+
+def uninstall(path: Path, other: Path | None = None) -> Result:
+    """Remove our hook from the settings file at `path`, keeping everything else.
+
+    A file left empty (`{}`) held nothing but our hook, so it is deleted, together with its
+    `.claude` folder when that folder is then empty: the project looks as it did before
+    `install` created them. Running it when the hook is not there changes nothing.
+    """
+    settings = SettingsFile.read(path)
+    data = json.loads(json.dumps(settings.data))  # work on a copy
+    notes = []
+    if other is not None and other != path and is_installed(other):
+        notes.append(OTHER_NOTE.format(other=other))
+    if not settings.existed or not remove_our_hooks(data):
+        message = "\n".join([f"not installed in {path}; nothing changed", *notes])
+        return Result(path, changed=False, message=message)
+    backup = None
+    try:
+        if data:
+            backup = settings.write(data)
+            message = f"removed the hook from {path}"
+        else:
+            path.unlink()
+            if path.parent.name == ".claude" and not any(path.parent.iterdir()):
+                path.parent.rmdir()
+            message = f"removed the hook: deleted {path}, which held nothing else"
+    except OSError as error:
+        raise SettingsError(f"{path}: cannot be written ({type(error).__name__})") from None
+    if backup:
+        message += f"\nbackup of the previous file: {backup}"
+    return Result(path, True, backup, message="\n".join([message, *notes]))
