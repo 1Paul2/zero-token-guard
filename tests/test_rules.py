@@ -119,8 +119,9 @@ def test_markdown_table_has_one_row_per_rule():
     table = rules_markdown()
     rows = table.splitlines()[2:]
     assert len(rows) == len(all_rules())
-    assert rows[0].startswith("| ZTG-SEC-001 | AWS access key ID | critical | [CWE-798](")
-    assert "[A07:2025 Authentication Failures](" in rows[0]
+    [row] = [row for row in rows if row.startswith("| ZTG-SEC-001 |")]
+    assert row.startswith("| ZTG-SEC-001 | AWS access key ID | critical | [CWE-798](")
+    assert "[A07:2025 Authentication Failures](" in row
 
 
 @pytest.mark.parametrize(
