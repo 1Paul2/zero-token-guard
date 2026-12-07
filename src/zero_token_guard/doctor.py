@@ -1,0 +1,215 @@
+"""`zero-token-guard doctor` (issue #25): is everything working, and how to fix what is not.
+
+One line per check, `OK`, `WARN` or `--` (optional or does not apply), with a one-line fix
+under each warning. The whole report fits on one screen. Exit code 1 if anything is WARN.
+
+The only network traffic is the package check: it asks PyPI and npm about one well-known
+package name each, exactly like the packages detector does (privacy.py).
+"""
+
+from __future__ import annotations
+
+import os
+import platform
+import shutil
+from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TextIO
+
+from zero_token_guard import __version__
+from zero_token_guard.commit_email import OK as EMAIL_OK
+from zero_token_guard.commit_email import SKIP as EMAIL_SKIP
+from zero_token_guard.commit_email import check_commit_email
+from zero_token_guard.config import DETECTOR_NAMES, Config, load_config
+from zero_token_guard.detectors import packages
+from zero_token_guard.git_hook import HOOK_NAME, hooks_dir, is_ours
+from zero_token_guard.install import (
+    SettingsError,
+    SettingsFile,
+    global_settings,
+    installed_commands,
+    project_settings,
+)
+
+OK, WARN, INFO = "OK", "WARN", "--"
+
+#: Asked to check that the registries answer: small, old and never going away.
+PROBES = ((packages.PYPI, "six"), (packages.NPM, "is-number"))
+
+
+@dataclass(frozen=True)
+class Check:
+    status: str
+    name: str
+    detail: str
+    fix: str = ""
+
+
+# --- the checks -------------------------------------------------------------------------------
+
+
+def program_found(command: str, which: Callable[[str], str | None] = shutil.which) -> bool:
+    """Whether the program a hook command starts exists on this machine."""
+    if command.startswith('"'):
+        return Path(command[1 : command.find('"', 1)]).is_file()
+    words = command.split()
+    return bool(words) and which(words[0]) is not None
+
+
+def _shown(path: Path, cwd: Path) -> str:
+    """`path` relative to the current folder when it is inside it, to keep lines short."""
+    try:
+        return str(path.relative_to(cwd))
+    except ValueError:
+        return str(path)
+
+
+def check_claude_hook(cwd: Path, env: Mapping[str, str], which=shutil.which) -> Check:
+    name = "Claude Code hook"
+    found: dict[str, list[str]] = {}
+    places = {"this project": project_settings(cwd), "global": global_settings(env)}
+    for place, path in places.items():
+        try:
+            found[place] = installed_commands(SettingsFile.read(path).data)
+        except SettingsError as error:
+            return Check(WARN, name, str(error), f"edit {path}, then run zero-token-guard doctor")
+    where = [place for place, commands in found.items() if commands]
+    if not where:
+        return Check(
+            WARN,
+            name,
+            "not installed, so Claude's edits are not checked",
+            "zero-token-guard install (this project) or zero-token-guard install --global",
+        )
+    if len(where) == 2:
+        return Check(
+            WARN,
+            name,
+            "installed in this project and globally, so it runs twice after each edit",
+            "zero-token-guard uninstall (keeps the global one)",
+        )
+    [place] = where
+    command = found[place][0]
+    flag = " --global" if place == "global" else ""
+    if not program_found(command, which):
+        return Check(
+            WARN,
+            name,
+            f"installed ({place}), but the program it runs was not found: {command}",
+            f"zero-token-guard uninstall{flag}, then zero-token-guard install{flag}",
+        )
+    return Check(OK, name, f"installed ({place}: {_shown(places[place], cwd)})")
+
+
+def check_git_hook(cwd: Path) -> Check:
+    name = "pre-commit check"
+    try:
+        hook = hooks_dir(cwd) / HOOK_NAME
+    except SettingsError:
+        return Check(INFO, name, "not a git repository")
+    if is_ours(hook):
+        return Check(OK, name, "installed")
+    return Check(INFO, name, "not installed (optional)", "zero-token-guard install --git-hook")
+
+
+def check_config(config: Config, cwd: Path) -> list[Check]:
+    if config.path is None:
+        where = Check(OK, "config", "no .zero-token-guard.toml found, defaults used")
+    else:
+        shown = _shown(config.path, cwd)
+        if config.problems:
+            where = Check(WARN, "config", config.warning(), f"edit {shown}")
+        else:
+            where = Check(OK, "config", shown)
+    active = [d.name for d in config.detectors()]
+    off = [n for n in DETECTOR_NAMES if n not in active]
+    detail = ", ".join(active) + (f" (off: {', '.join(off)})" if off else "")
+    if not active:
+        detectors = Check(WARN, "detectors", "all turned off", "remove [detectors] from the config")
+    else:
+        detectors = Check(OK, "detectors", detail)
+    return [where, detectors]
+
+
+def check_registries(config: Config, registry: packages.Registry | None = None) -> Check:
+    name = "package registries"
+    if packages.DETECTOR_NAME in config.disabled:
+        return Check(INFO, name, "not used: the packages detector is off")
+    registry = registry or packages.default_registry()
+    with ThreadPoolExecutor(max_workers=len(PROBES)) as pool:
+        answers = list(pool.map(lambda probe: registry.lookup(*probe), PROBES))
+    failed = [eco for (eco, _), info in zip(PROBES, answers, strict=True) if info is None]
+    if not failed:
+        return Check(OK, name, "PyPI and npm answered")
+    names = " and ".join({"pypi": "PyPI", "npm": "npm"}[eco] for eco in failed)
+    return Check(
+        WARN,
+        name,
+        f"{names} did not answer, so package checks are skipped",
+        "check the internet connection or proxy; every other check still works offline",
+    )
+
+
+def check_email(cwd: Path, config: Config) -> Check:
+    name = "commit email"
+    try:
+        hooks_dir(cwd)
+    except SettingsError:
+        return Check(INFO, name, "not a git repository")
+    result = check_commit_email(cwd, config)
+    if result.status == EMAIL_OK:
+        return Check(OK, name, result.reason)
+    if result.status == EMAIL_SKIP:
+        return Check(INFO, name, result.reason)
+    return Check(
+        WARN,
+        name,
+        f"{result.reason}; it becomes public when you push to GitHub",
+        "copy your noreply address from https://github.com/settings/emails, then: "
+        'git config user.email "<that address>"',
+    )
+
+
+def run_checks(
+    cwd: Path,
+    env: Mapping[str, str] | None = None,
+    registry: packages.Registry | None = None,
+    which=shutil.which,
+) -> list[Check]:
+    env = os.environ if env is None else env
+    config = load_config(cwd, env)
+    python = f"Python {platform.python_version()}"
+    return [
+        Check(OK, "version", f"zero-token-guard {__version__}, {python}"),
+        check_claude_hook(cwd, env, which),
+        check_git_hook(cwd),
+        *check_config(config, cwd),
+        check_registries(config, registry),
+        check_email(cwd, config),
+    ]
+
+
+# --- the report -------------------------------------------------------------------------------
+
+
+def format_report(checks: list[Check]) -> str:
+    lines = []
+    for check in checks:
+        lines.append(f"{check.status:<4}  {check.name}: {check.detail}")
+        if check.fix and check.status != OK:
+            lines.append(f"      fix: {check.fix}")
+    return "\n".join(lines) + "\n"
+
+
+def run_doctor(
+    out: TextIO,
+    cwd: Path | None = None,
+    env: Mapping[str, str] | None = None,
+    registry: packages.Registry | None = None,
+    which=shutil.which,
+) -> int:
+    checks = run_checks(cwd or Path.cwd(), env, registry, which)
+    out.write(format_report(checks))
+    return 1 if any(check.status == WARN for check in checks) else 0

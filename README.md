@@ -135,6 +135,30 @@ With the [pre-commit framework](https://pre-commit.com), add this to
     - id: zero-token-guard
 ```
 
+## Checking the setup
+
+```bash
+zero-token-guard doctor
+```
+
+It prints one line per check, with a one-line fix under each warning:
+
+```text
+OK    version: zero-token-guard 0.1.0, Python 3.12.4
+OK    Claude Code hook: installed (this project: .claude/settings.json)
+--    pre-commit check: not installed (optional)
+      fix: zero-token-guard install --git-hook
+OK    config: no .zero-token-guard.toml found, defaults used
+OK    detectors: secrets, personal-data, packages, python, javascript
+OK    package registries: PyPI and npm answered
+OK    commit email: noreply or allowed address
+```
+
+It checks whether the Claude Code hook is installed in this project, globally, or in both,
+and whether the program it runs still exists. It also checks the pre-commit check, the config
+file, the active detectors, the package registries (by asking about one well-known package
+name, nothing else) and the commit email. The exit code is 1 when something needs attention.
+
 ## Manual scans
 
 The same detectors can run outside Claude Code, on demand or in CI:
