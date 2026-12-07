@@ -135,29 +135,36 @@ def load_config(project_root: Path, env: Mapping[str, str] | None = None) -> Con
     if path is None:
         return Config()
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+        text = path.read_text(encoding="utf-8-sig")
+        data = tomllib.loads(text)
     except (OSError, UnicodeDecodeError):
         return Config(path=path, problems=("cannot be read",))
     except tomllib.TOMLDecodeError as error:
-        line = _error_line(error)
+        line = _error_line(error, text)
         where = f" (line {line})" if line else ""
         return Config(path=path, problems=(f"not valid TOML{where}",))
     return parse_config(data, path)
 
 
-#: Python 3.11 to 3.13 only give the line inside the message: "... (at line 2, column 16)".
+#: Python 3.11 to 3.13 only give the line inside the message: "... (at line 2, column 16)",
+#: or "... (at end of document)" when the file ends too early.
 ERROR_LINE = re.compile(r"\bat line (\d+)\b")
+AT_END = "at end of document"
 
 
 # Correccion - Poll: find the line of a TOML error on Python 3.11 to 3.13 too
-def _error_line(error: tomllib.TOMLDecodeError) -> int | None:
+def _error_line(error: tomllib.TOMLDecodeError, text: str = "") -> int | None:
     """The line of a TOML error. Only the number is taken from the message, never its text,
-    which may quote part of the file."""
+    which may quote part of the file. An error at the end of the document is on its last
+    line, as Python 3.14 reports it."""
     line = getattr(error, "lineno", None)  # Python 3.14 and later
     if isinstance(line, int):
         return line
-    match = ERROR_LINE.search(str(error))
-    return int(match.group(1)) if match else None
+    message = str(error)
+    match = ERROR_LINE.search(message)
+    if match:
+        return int(match.group(1))
+    return text.count("\n") + 1 if AT_END in message and text else None
 
 
 def parse_config(data: Mapping[str, Any], path: Path | None = None) -> Config:
