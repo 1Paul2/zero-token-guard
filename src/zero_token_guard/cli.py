@@ -2,7 +2,8 @@
 
 Subcommands so far: `hook` (run by Claude Code after each edit), `scan` (manual scans, CI
 and the pre-commit check), `install` and `uninstall` (add or remove the hook in Claude Code's
-settings). The `doctor` subcommand is added by its own issue.
+settings, or with --git-hook the pre-commit check). The `doctor` subcommand is added by its
+own issue.
 """
 
 import argparse
@@ -45,18 +46,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     install = commands.add_parser(
         "install",
-        help="Add the hook to Claude Code's settings (this project, or --global).",
+        help="Add the hook to Claude Code's settings (this project, --global) or --git-hook.",
         description="Add the zero-token-guard hook to Claude Code's settings: "
         ".claude/settings.json in the current folder, or with --global the user settings "
         "(~/.claude/settings.json) so it protects every project. Other settings and hooks "
-        "are kept, the file is backed up first, and running it again changes nothing.",
+        "are kept, the file is backed up first, and running it again changes nothing. "
+        "With --git-hook, add the pre-commit check to this git repository instead.",
     )
     add_scope_options(install)
     uninstall = commands.add_parser(
         "uninstall",
-        help="Remove the hook from Claude Code's settings (this project, or --global).",
+        help="Remove the hook from Claude Code's settings (this project, --global) or --git-hook.",
         description="Remove only the zero-token-guard hook from Claude Code's settings; every "
-        "other setting and hook is kept. Nothing changes if the hook is not installed.",
+        "other setting and hook is kept; with --git-hook, remove the pre-commit check and "
+        "put back the hook it replaced. Nothing changes if it is not installed.",
     )
     add_scope_options(uninstall)
     return parser
@@ -98,7 +101,7 @@ def run_scan(args: argparse.Namespace) -> int:
 
 
 def add_scope_options(command: argparse.ArgumentParser) -> None:
-    """`--project` (default) or `--global`: which Claude Code settings file to change."""
+    """`--project` (default), `--global` or `--git-hook`: what to install or remove."""
     where = command.add_mutually_exclusive_group()
     where.add_argument(
         "--project",
@@ -114,6 +117,13 @@ def add_scope_options(command: argparse.ArgumentParser) -> None:
         action="store_const",
         const="global",
         help="every project: Claude Code's user settings (~/.claude/settings.json)",
+    )
+    where.add_argument(
+        "--git-hook",
+        dest="scope",
+        action="store_const",
+        const="git-hook",
+        help="the pre-commit check: a git hook that scans every commit of this repository",
     )
 
 
@@ -131,10 +141,18 @@ def run_settings_change(args: argparse.Namespace) -> int:
     """`install` or `uninstall`; exit 1 when the settings file cannot be changed safely."""
     from zero_token_guard.install import SettingsError, install, uninstall
 
-    change = install if args.command == "install" else uninstall
-    path, other = settings_paths(args.scope)
     try:
-        result = change(path, other=other)
+        if args.scope == "git-hook":
+            from pathlib import Path
+
+            from zero_token_guard.git_hook import install_git_hook, uninstall_git_hook
+
+            change_hook = install_git_hook if args.command == "install" else uninstall_git_hook
+            result = change_hook(Path.cwd())
+        else:
+            change = install if args.command == "install" else uninstall
+            path, other = settings_paths(args.scope)
+            result = change(path, other=other)
     except SettingsError as error:
         print(f"zero-token-guard: {error}", file=sys.stderr)
         return 1
