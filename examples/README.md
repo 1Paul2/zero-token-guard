@@ -11,7 +11,7 @@ zero-token-guard scan examples/
 | `sql_injection.py` | User input inside an SQL string | `ZTG-PY-001` SQL injection |
 | `hardcoded_key.py` | An API key and a password written in the code | `ZTG-SEC-020` (twice) |
 | `personal_data.py` | A personal email and an ID number in test data | `ZTG-PII-001`, `ZTG-PII-004` |
-| `requirements.txt` | A package that does not exist on PyPI | `ZTG-PKG-001` (needs internet) |
+| `requirements.txt` | A package that does not exist on PyPI, and an old version with known vulnerabilities | `ZTG-PKG-001`, `ZTG-PKG-004` (need internet) |
 
 Each flagged line ends with an `expected:` comment, and a test (`tests/test_examples.py`)
 checks that the scan reports exactly those findings and nothing else. Every file also says,

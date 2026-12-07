@@ -114,7 +114,9 @@ def test_program_found(tmp_path, command, found):
 def test_defaults(project, env):
     found = checks(project, env)
     assert found["config"].status == OK and "defaults" in found["config"].detail
-    assert found["detectors"].detail == "secrets, personal-data, packages, python, javascript"
+    assert found["detectors"].detail == (
+        "secrets, personal-data, packages, vulnerabilities, python, javascript"
+    )
     assert found["package registries"].status == OK
 
 
