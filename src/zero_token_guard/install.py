@@ -82,23 +82,29 @@ PATH_NOTE = (
 )
 
 
-def hook_command(
-    which=shutil.which, scripts_dir: str | None = None, python: str | None = None
-) -> str:
-    """The command to register.
+def program(which=shutil.which, scripts_dir: str | None = None, python: str | None = None) -> str:
+    """How to start zero-token-guard from a hook, quoted for a shell.
 
-    The short `zero-token-guard hook` when it is on the PATH: Claude Code repeats the command
-    twice before every report, so each character costs tokens. Otherwise the full path of
-    the installed script (e.g. inside a virtual environment that is not activated), and as
-    a last resort the current Python running the module.
+    The short `zero-token-guard` when it is on the PATH. Otherwise the full path of the
+    installed script (e.g. inside a virtual environment that is not activated), and as a
+    last resort the current Python running the module.
     """
     if which(EXECUTABLE):
-        return HOOK_COMMAND
+        return EXECUTABLE
     folder = Path(scripts_dir or sysconfig.get_path("scripts"))
     for name in (f"{EXECUTABLE}.exe", EXECUTABLE):
         if (folder / name).is_file():
-            return f'"{(folder / name).as_posix()}" hook'
-    return f'"{Path(python or sys.executable).as_posix()}" -m zero_token_guard hook'
+            return f'"{(folder / name).as_posix()}"'
+    return f'"{Path(python or sys.executable).as_posix()}" -m zero_token_guard'
+
+
+def hook_command(
+    which=shutil.which, scripts_dir: str | None = None, python: str | None = None
+) -> str:
+    """The command to register: the short `zero-token-guard hook` whenever possible, since
+    Claude Code repeats the command twice before every report and each character costs
+    tokens."""
+    return f"{program(which, scripts_dir, python)} hook"
 
 
 def is_our_command(command: object) -> bool:

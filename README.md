@@ -105,6 +105,36 @@ Only the zero-token-guard hook is removed; every other setting and hook stays. I
 held nothing but the hook, it is deleted, so the project looks as it did before `install`.
 If the hook is not installed, nothing changes.
 
+## Pre-commit check
+
+The Claude Code hook only sees the files Claude edits. To also check what you write or
+paste yourself, add the pre-commit check to a git repository:
+
+```bash
+zero-token-guard install --git-hook     # run it in the repository
+zero-token-guard uninstall --git-hook   # remove it
+```
+
+Before every `git commit`, it scans exactly what the commit records (`scan --staged`, see
+below) and checks the commit email. If it finds a problem, the commit stops with the list;
+fix it, or skip the check once with `git commit --no-verify`.
+
+- An existing pre-commit hook is kept: it is renamed `pre-commit.before-zero-token-guard`
+  and runs first. `uninstall --git-hook` puts it back.
+- If zero-token-guard is not installed on the machine, or the scan cannot run, the commit
+  goes through with a warning. The check never locks you out of your own repository.
+- It works with Git for Windows, macOS and Linux, and follows `core.hooksPath`.
+
+With the [pre-commit framework](https://pre-commit.com), add this to
+`.pre-commit-config.yaml` instead:
+
+```yaml
+- repo: https://github.com/1Paul2/zero-token-guard
+  rev: <a release tag>
+  hooks:
+    - id: zero-token-guard
+```
+
 ## Manual scans
 
 The same detectors can run outside Claude Code, on demand or in CI:
