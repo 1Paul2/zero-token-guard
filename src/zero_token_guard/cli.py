@@ -81,11 +81,13 @@ def run_hook() -> int:
     return hook.main()
 
 
+# Correccion - Poll: every command but the hook writes UTF-8, so names with accents are not garbled
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "hook":
-        return run_hook()
+        return run_hook()  # writes UTF-8 bytes itself
+    utf8_output()
     if args.command == "scan":
         return run_scan(args)
     if args.command in ("install", "uninstall"):
@@ -98,14 +100,24 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def utf8_output() -> None:
+    """Write stdout and stderr as UTF-8, and never crash on a character that cannot be shown.
+
+    On Windows, Python 3.11 to 3.14 write to a pipe in the old ANSI code page (cp1252), so
+    `módulo/café.py` turned into `m?dulo/caf?.py` in Git Bash, the VS Code terminal and the
+    output of the git hook, which all expect UTF-8. A Windows console is not affected: Python
+    already writes to it in Unicode.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
+# Correccion - Poll: the output encoding is now set for every command in main()
 def run_scan(args: argparse.Namespace) -> int:
     from zero_token_guard.findings import Severity
     from zero_token_guard.scan import run_scan as scan
 
-    for stream in (sys.stdout, sys.stderr):
-        # File names the console cannot show must not crash the scan.
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")
     severity = Severity.parse(args.min_severity) if args.min_severity else None
     return scan(args.paths, staged=args.staged, min_severity=severity)
 

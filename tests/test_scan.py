@@ -200,3 +200,23 @@ def test_cli_rejects_a_bad_severity(capsys):
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["scan", "--min-severity", "urgent"])
     assert exit_info.value.code == EXIT_ERROR
+
+
+def test_names_with_accents_reach_a_pipe_as_utf8(tmp_path):
+    """Git Bash, the VS Code terminal and the git hook read the output through a pipe and
+    expect UTF-8. Python 3.11 to 3.14 on Windows would write the ANSI code page instead."""
+    import os
+    import sys
+
+    make(tmp_path, {"módulo/café.py": EVAL})
+    env = {**os.environ, "PYTHONUTF8": "0"}  # the default before Python 3.15
+    env.pop("PYTHONIOENCODING", None)
+    completed = subprocess.run(
+        [sys.executable, "-m", "zero_token_guard", "scan"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        timeout=120,
+    )
+    assert completed.returncode == EXIT_FINDINGS
+    assert "módulo/café.py:1".encode() in completed.stdout
