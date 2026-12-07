@@ -204,3 +204,22 @@ def test_severity_parse(text):
 def test_unknown_severity_is_rejected():
     with pytest.raises(ValueError, match="expected one of: low, medium, high, critical"):
         Severity.parse("urgent")
+
+
+@pytest.mark.parametrize(
+    ("name", "lines", "rule"),
+    [
+        ("app.py", [b"x = 1", b"eval(user_input)"], "ZTG-PY-002"),
+        ("app.js", [b"const x = 1;", b"eval(userInput);"], "ZTG-JS-001"),
+    ],
+)
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"], ids=["lf", "crlf"])
+def test_a_byte_order_mark_does_not_hide_a_finding(tmp_path, name, lines, rule, newline):
+    """Some Windows editors start every file with a UTF-8 byte order mark."""
+    import codecs
+
+    path = tmp_path / name
+    path.write_bytes(codecs.BOM_UTF8 + newline.join(lines) + newline)
+    result = scan_file(path, default_detectors())
+    assert [(f.line, f.rule_id) for f in result.findings] == [(2, rule)]
+    assert result.errors == []

@@ -220,3 +220,13 @@ def test_names_with_accents_reach_a_pipe_as_utf8(tmp_path):
     )
     assert completed.returncode == EXIT_FINDINGS
     assert "módulo/café.py:1".encode() in completed.stdout
+
+
+@needs_git
+def test_staged_file_with_a_byte_order_mark(repo):
+    import codecs
+
+    (repo / "app.py").write_bytes(codecs.BOM_UTF8 + EVAL.encode())
+    git(repo, "add", "app.py")
+    code, out, _ = scan(repo, staged=True)
+    assert code == EXIT_FINDINGS and "app.py:1" in out

@@ -32,7 +32,7 @@ from zero_token_guard.detectors import Detector, SourceFile
 from zero_token_guard.filters import SKIP_DIRS, FileFilter
 from zero_token_guard.findings import Finding, Severity, at_least
 from zero_token_guard.formatter import format_findings
-from zero_token_guard.runner import ScanResult, scan_file, scan_source
+from zero_token_guard.runner import ScanResult, decode_source, scan_file, scan_source
 
 EXIT_CLEAN = 0
 EXIT_FINDINGS = 1
@@ -79,6 +79,7 @@ def repo_root(cwd: Path) -> Path:
     return Path(git(["rev-parse", "--show-toplevel"], cwd).decode("utf-8").strip())
 
 
+# Correccion - Poll: a staged file that starts with a byte order mark is scanned too
 def staged_sources(root: Path, file_filter: FileFilter) -> list[SourceFile]:
     """The staged version of every added, copied, modified or renamed file."""
     names = git(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"], root)
@@ -90,7 +91,7 @@ def staged_sources(root: Path, file_filter: FileFilter) -> list[SourceFile]:
         path = root / name
         data = git(["show", f":{name}"], root)
         if file_filter.skip_reason_for_content(path, data) is None:
-            sources.append(SourceFile(path, data.decode("utf-8", errors="replace")))
+            sources.append(SourceFile(path, decode_source(data)))
     return sources
 
 
