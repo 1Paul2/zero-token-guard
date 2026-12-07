@@ -1,4 +1,4 @@
-"""Shared test setup: no test ever touches the network or the user's real cache folder."""
+"""Shared test setup: no test touches the network, the user's cache folder or home folder."""
 
 import time
 
@@ -37,6 +37,10 @@ EXAMPLE_ANSWERS = {
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, tmp_path_factory):
     monkeypatch.setenv(CACHE_DIR_ENV, str(tmp_path_factory.mktemp("cache")))
+    # The user's own ~/.zero-token-guard.toml must never change a test's result.
+    home = str(tmp_path_factory.mktemp("home"))
+    monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("USERPROFILE", home)
     registry = FakeRegistry(EXAMPLE_ANSWERS)
     monkeypatch.setattr(packages, "_default_registry", registry)
     # A real request would fail loudly instead of reaching the network.
