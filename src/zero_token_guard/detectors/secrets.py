@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.findings import Finding, Severity
 from zero_token_guard.privacy import mask
+from zero_token_guard.rules import OWASP_BY_CWE, Rule, register
 
 HINT_TOKEN = "read it from an environment variable or a secrets manager, and revoke this one"
 HINT_PRIVATE_KEY = "load the key from a file outside the repository, and replace this key"
@@ -44,6 +45,8 @@ HINT_ENV_TEMPLATE = (
     "this template gets committed: replace the value with a placeholder and revoke the real one"
 )
 
+DETECTOR_NAME = "secrets"
+
 CWE_HARDCODED_CREDENTIALS = "CWE-798"
 CWE_HARDCODED_PASSWORD = "CWE-259"
 CWE_HARDCODED_KEY = "CWE-321"
@@ -51,12 +54,10 @@ CWE_HARDCODED_KEY = "CWE-321"
 
 @dataclass(frozen=True)
 class SecretRule:
-    rule_id: str
-    title: str
+    """A registered rule (#20) plus how to find it in text."""
+
+    meta: Rule
     pattern: re.Pattern[str]
-    severity: Severity
-    fix_hint: str = HINT_TOKEN
-    cwe: str = CWE_HARDCODED_CREDENTIALS
     #: Regex group holding the secret value (0 = whole match).
     group: int = 1
     #: Generic rules require the value to look random and not like a placeholder.
@@ -64,9 +65,50 @@ class SecretRule:
     #: Rules that only make sense in environment files (`NAME=value` without quotes).
     env_only: bool = False
 
+    @property
+    def rule_id(self) -> str:
+        return self.meta.rule_id
 
-def _rule(rule_id, title, pattern, severity=Severity.CRITICAL, flags=0, **kwargs) -> SecretRule:
-    return SecretRule(rule_id, title, re.compile(pattern, flags), severity, **kwargs)
+    @property
+    def severity(self) -> Severity:
+        return self.meta.severity
+
+    @property
+    def cwe(self) -> str:
+        return self.meta.cwe
+
+    @property
+    def fix_hint(self) -> str:
+        return self.meta.fix_hint
+
+
+def _rule(
+    rule_id: str,
+    title: str,
+    pattern: str,
+    severity: Severity = Severity.CRITICAL,
+    flags: int = 0,
+    fix_hint: str = HINT_TOKEN,
+    cwe: str = CWE_HARDCODED_CREDENTIALS,
+    **kwargs,
+) -> SecretRule:
+    meta = register(
+        Rule(
+            rule_id=rule_id,
+            title=title,
+            severity=severity,
+            cwe=cwe,
+            owasp=OWASP_BY_CWE[cwe],
+            fix_hint=fix_hint,
+            cheat_sheet=(
+                "Key_Management_Cheat_Sheet"
+                if cwe == CWE_HARDCODED_KEY
+                else "Secrets_Management_Cheat_Sheet"
+            ),
+            detector=DETECTOR_NAME,
+        )
+    )
+    return SecretRule(meta, re.compile(pattern, flags), **kwargs)
 
 
 # Provider rules first: when a value matches a provider rule and a generic rule, only the
@@ -206,7 +248,7 @@ NEWLINE = re.compile("\n")
 
 
 class SecretsDetector(Detector):
-    name = "secrets"
+    name = DETECTOR_NAME
 
     # Correccion - Poll: environment files (.env, .env.local...) used to be skipped; they are
     # now scanned, with an extra rule for unquoted NAME=value lines and a fitting fix hint.
@@ -234,15 +276,11 @@ class SecretsDetector(Detector):
                     continue
                 covered.append((start, end))
                 findings.append(
-                    Finding(
-                        file=source.path,
-                        line=bisect.bisect_right(line_starts, start),
-                        rule_id=rule.rule_id,
-                        title=rule.title,
-                        severity=rule.severity,
-                        message=f"{rule.title}: {mask(value)}",
+                    rule.meta.finding(
+                        source.path,
+                        bisect.bisect_right(line_starts, start),
+                        message=f"{rule.meta.title}: {mask(value)}",
                         fix_hint=_fix_hint(rule, env_kind),
-                        cwe=rule.cwe,
                     )
                 )
         findings.sort(key=lambda f: f.line)
