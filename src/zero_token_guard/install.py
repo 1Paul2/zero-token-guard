@@ -1,0 +1,218 @@
+"""`zero-token-guard install`: add the hook to Claude Code's settings (issue #23).
+
+The hook entry (format checked in docs/hooks-notes.md):
+
+    {"hooks": {"PostToolUse": [{
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [{"type": "command", "command": "zero-token-guard hook", "timeout": 30}]
+    }]}}
+
+The settings file is merged, never replaced: other settings and other hooks stay as they
+are, our entry is never added twice, and the file is backed up before it changes. A file
+that is not valid JSON is left untouched.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import sysconfig
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from zero_token_guard.limits import HOOK_TIMEOUT
+
+HOOK_EVENT = "PostToolUse"
+MATCHER = "Write|Edit|MultiEdit|NotebookEdit"
+HOOK_COMMAND = "zero-token-guard hook"
+EXECUTABLE = "zero-token-guard"
+
+
+class SettingsError(Exception):
+    """The settings file cannot be changed safely; the message is shown to the user."""
+
+
+@dataclass(frozen=True)
+class Result:
+    """What `install` did. `changed` is False when the hook was already installed."""
+
+    path: Path
+    changed: bool
+    backup: Path | None = None
+    command: str = HOOK_COMMAND
+    message: str = ""
+
+
+def project_settings(project: Path) -> Path:
+    return project / ".claude" / "settings.json"
+
+
+#: Shown when the hook has to be registered with a long command.
+PATH_NOTE = (
+    "note: {executable} is not on your PATH, so the hook uses a longer command; Claude Code "
+    "repeats it before every report, which costs a few tokens. Add {folder} to your PATH "
+    "and run install again to use the short one."
+)
+
+
+def hook_command(
+    which=shutil.which, scripts_dir: str | None = None, python: str | None = None
+) -> str:
+    """The command to register.
+
+    The short `zero-token-guard hook` when it is on the PATH: Claude Code repeats the command
+    twice before every report, so each character costs tokens. Otherwise the full path of
+    the installed script (e.g. inside a virtual environment that is not activated), and as
+    a last resort the current Python running the module.
+    """
+    if which(EXECUTABLE):
+        return HOOK_COMMAND
+    folder = Path(scripts_dir or sysconfig.get_path("scripts"))
+    for name in (f"{EXECUTABLE}.exe", EXECUTABLE):
+        if (folder / name).is_file():
+            return f'"{(folder / name).as_posix()}" hook'
+    return f'"{Path(python or sys.executable).as_posix()}" -m zero_token_guard hook'
+
+
+def is_our_command(command: object) -> bool:
+    """True for `zero-token-guard hook`, also with a path or `.exe` before it."""
+    if not isinstance(command, str):
+        return False
+    words = command.replace('"', " ").replace("'", " ").split()
+    if len(words) < 2 or words[-1] != "hook":
+        return False
+    program = words[-2].replace("\\", "/").rsplit("/", 1)[-1].casefold()
+    return program in {EXECUTABLE, f"{EXECUTABLE}.exe", "zero_token_guard"}
+
+
+def hook_entry(command: str) -> dict[str, Any]:
+    return {
+        "matcher": MATCHER,
+        "hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT}],
+    }
+
+
+# --- reading and writing the settings file ----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SettingsFile:
+    path: Path
+    data: dict[str, Any]
+    existed: bool
+    #: Indentation of the original file, kept when writing it back.
+    indent: int | str = 2
+    final_newline: bool = True
+
+    @classmethod
+    def read(cls, path: Path) -> SettingsFile:
+        if not path.exists():
+            return cls(path, {}, existed=False)
+        try:
+            raw = path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError) as error:
+            raise SettingsError(f"{path}: cannot be read ({type(error).__name__})") from None
+        if not raw.strip():
+            return cls(path, {}, existed=True)
+        try:
+            data = json.loads(raw)
+        except ValueError as error:
+            raise SettingsError(
+                f"{path}: not valid JSON (line {getattr(error, 'lineno', '?')}); "
+                "fix it first, it was not changed"
+            ) from None
+        if not isinstance(data, dict):
+            raise SettingsError(f"{path}: expected a JSON object; it was not changed")
+        return cls(path, data, True, _indent_of(raw), raw.endswith("\n"))
+
+    def write(self, data: dict[str, Any]) -> Path | None:
+        """Write `data` atomically, after backing up the current file. Returns the backup."""
+        backup = None
+        if self.existed:
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            backup = self.path.with_name(f"{self.path.name}.{stamp}.bak")
+            shutil.copy2(self.path, backup)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        text = json.dumps(data, indent=self.indent, ensure_ascii=False)
+        text += "\n" if self.final_newline else ""
+        fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".settings-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+                stream.write(text)
+            os.replace(tmp, self.path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+        return backup
+
+
+def _indent_of(raw: str) -> int | str:
+    for line in raw.splitlines()[1:]:
+        stripped = line.lstrip(" \t")
+        if stripped and len(stripped) < len(line):
+            prefix = line[: len(line) - len(stripped)]
+            return "\t" if prefix.startswith("\t") else len(prefix)
+    return 2
+
+
+def _hook_groups(data: dict[str, Any], path: Path, create: bool) -> list[Any] | None:
+    hooks = data.get("hooks")
+    if hooks is None:
+        if not create:
+            return None
+        hooks = data["hooks"] = {}
+    if not isinstance(hooks, dict):
+        raise SettingsError(f'{path}: "hooks" is not an object; it was not changed')
+    groups = hooks.get(HOOK_EVENT)
+    if groups is None:
+        if not create:
+            return None
+        groups = hooks[HOOK_EVENT] = []
+    if not isinstance(groups, list):
+        raise SettingsError(f'{path}: "hooks.{HOOK_EVENT}" is not a list; it was not changed')
+    return groups
+
+
+def installed_commands(data: dict[str, Any]) -> list[str]:
+    """Our hook commands found in parsed settings."""
+    hooks = data.get("hooks")
+    groups = hooks.get(HOOK_EVENT) if isinstance(hooks, dict) else None
+    found = []
+    for group in groups if isinstance(groups, list) else []:
+        inner = group.get("hooks") if isinstance(group, dict) else None
+        for hook in inner if isinstance(inner, list) else []:
+            if isinstance(hook, dict) and is_our_command(hook.get("command")):
+                found.append(hook["command"])
+    return found
+
+
+# --- install ----------------------------------------------------------------------------------
+
+
+def install(path: Path, command: str | None = None) -> Result:
+    """Add our hook to the settings file at `path`. Running it twice changes nothing."""
+    settings = SettingsFile.read(path)
+    data = json.loads(json.dumps(settings.data))  # work on a copy
+    if installed_commands(data):
+        return Result(path, changed=False, message=f"already installed in {path}")
+    command = command or hook_command()
+    groups = _hook_groups(data, path, create=True)
+    assert groups is not None
+    groups.append(hook_entry(command))
+    try:
+        backup = settings.write(data)
+    except OSError as error:
+        raise SettingsError(f"{path}: cannot be written ({type(error).__name__})") from None
+    where = "created" if not settings.existed else "updated"
+    message = f"{where} {path}: added a {HOOK_EVENT} hook ({MATCHER}) that runs `{command}`"
+    if backup:
+        message += f"\nbackup of the previous file: {backup}"
+    if command != HOOK_COMMAND:
+        folder = sysconfig.get_path("scripts")
+        message += "\n" + PATH_NOTE.format(executable=EXECUTABLE, folder=folder)
+    return Result(path, True, backup, command, message)

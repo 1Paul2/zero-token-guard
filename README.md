@@ -67,6 +67,27 @@ zero-token-guard is built so that it can never leak what it protects:
   repeated), and the registry answers for package names (exists or not, first release date).
   They never store code or secrets.
 
+## Installing the hook
+
+Run this in the root of your project:
+
+```bash
+zero-token-guard install
+```
+
+It adds the hook to `.claude/settings.json` and leaves everything else in that file alone:
+
+- If the file does not exist, it is created.
+- If it already has settings or other hooks, they are kept as they are, and a backup of the
+  old file is saved next to it (`settings.json.<date>-<time>.bak`).
+- If the hook is already there, nothing changes, so running the command twice is safe.
+- A file that is not valid JSON is never touched. Fix it first, then run the command again.
+
+The hook runs as `zero-token-guard hook`. If `zero-token-guard` is not on your PATH (for
+example, you installed it in a virtual environment that is not activated), the full path to
+the program is used instead, and you get a note: Claude Code repeats the command before every
+report, so the short form costs fewer tokens.
+
 ## Manual scans
 
 The same detectors can run outside Claude Code, on demand or in CI:
