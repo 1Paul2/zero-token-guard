@@ -239,3 +239,17 @@ def test_hook_warns_about_a_broken_config_only_when_clean(tmp_path):
     )
     code, message = run_hook(tmp_path, EVAL)
     assert code == 2 and CONFIG_NAME not in message  # never adds tokens to a report
+
+
+class OldTomlError(ValueError):
+    """How Python 3.11 to 3.13 report a TOML error: the line is only in the message."""
+
+
+def test_error_line_on_every_python_version():
+    from zero_token_guard.config import _error_line
+
+    assert _error_line(OldTomlError("Invalid value (at line 2, column 16)")) == 2
+    new = OldTomlError("Invalid value")
+    new.lineno = 7  # Python 3.14 and later
+    assert _error_line(new) == 7
+    assert _error_line(OldTomlError("Invalid value (at end of document)")) is None
