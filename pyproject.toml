@@ -38,6 +38,10 @@ Issues = "https://github.com/1Paul2/zero-token-guard/issues"
 [tool.setuptools.dynamic]
 version = { attr = "zero_token_guard.__version__" }
 
+[tool.setuptools.package-data]
+# The CLAUDE.md snippet (#31) is read at run time, so it must ship inside the package.
+zero_token_guard = ["claude_snippet.md"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
