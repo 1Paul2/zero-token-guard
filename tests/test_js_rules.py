@@ -1,0 +1,242 @@
+"""JavaScript/TypeScript rules (issue #19). Examples per rule live in tests/rules/ (#21)."""
+
+import io
+import json
+from pathlib import Path
+
+import pytest
+
+from zero_token_guard.detectors import JavaScriptRulesDetector, SourceFile, default_detectors
+from zero_token_guard.detectors.js_rules import Views, tokenize
+from zero_token_guard.hook import main
+from zero_token_guard.rules import all_rules
+
+
+def ids(code, name="app.js"):
+    return [f.rule_id for f in JavaScriptRulesDetector().scan(SourceFile(Path(name), code))]
+
+
+def test_enabled_by_default_for_js_and_ts():
+    assert any(isinstance(d, JavaScriptRulesDetector) for d in default_detectors())
+    for name in ["a.js", "a.jsx", "a.ts", "a.tsx", "a.mjs", "a.cjs", "A.JS"]:
+        assert JavaScriptRulesDetector().handles(Path(name))
+    assert not JavaScriptRulesDetector().handles(Path("a.py"))
+
+
+def test_every_rule_has_full_metadata():
+    rules = [rule for rule in all_rules() if rule.detector == "javascript"]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-00{n}" for n in range(1, 6)]
+    assert all(rule.problems() == [] for rule in rules)
+
+
+# --- lexer ----------------------------------------------------------------------------------
+
+
+def kinds(code):
+    return [(t.kind, code[t.start : t.end]) for t in tokenize(code)]
+
+
+def test_lexer_finds_comments_strings_templates_and_regexes():
+    code = "a = 'x'; // c\nb = `t ${y + `n`} u`; /* d */ r = /\\/\\//g; q = a / b / c;"
+    assert kinds(code) == [
+        ("string", "'x'"),
+        ("comment", "// c"),
+        ("template", "`t ${y + `n`} u`"),
+        ("comment", "/* d */"),
+        ("regex", "/\\/\\//g"),
+    ]
+
+
+def test_urls_in_strings_are_not_comments():
+    assert kinds('u = "http://x.org"; eval(u)') == [("string", '"http://x.org"')]
+
+
+def test_regex_after_return_and_division_after_a_name():
+    assert kinds("return /a'b/.test(s)") == [("regex", "/a'b/")]
+    assert kinds("x = total / count / 2") == []
+
+
+def test_views_keep_offsets():
+    code = "eval(x) // eval(y)\ns = 'eval(z)'"
+    views = Views.of(code)
+    assert len(views.code) == len(views.text) == len(code)
+    assert views.code.count("eval") == 1
+    assert views.text.count("eval") == 2
+
+
+# --- ZTG-JS-001 -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    ["eval(input)", "eval(`${a} + ${b}`)", "const f = new Function('a', body)", "eval ( x )"],
+)
+def test_eval_on_input(code):
+    assert ids(code) == ["ZTG-JS-001"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "eval('1 + 1')",
+        "eval(`2 * 3`)",
+        "// eval(input)",
+        "/* eval(input) */",
+        "msg = 'eval(input)'",
+        "model.eval(input)",
+        "myeval(input)",
+        "new FunctionCall(x)",
+    ],
+)
+def test_eval_lookalikes(code):
+    assert ids(code) == []
+
+
+# --- ZTG-JS-002 -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "el.innerHTML = html;",
+        "el.innerHTML += `<li>${item}</li>`;",
+        "el.outerHTML = '<b>' + name + '</b>';",
+        "el.insertAdjacentHTML('beforeend', row);",
+        "document.write(message);",
+        "<div dangerouslySetInnerHTML={{ __html: body }} />",
+    ],
+)
+def test_html_from_variables(code):
+    assert ids(code, "app.jsx") == ["ZTG-JS-002"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "el.innerHTML = '';",
+        "el.innerHTML = '<p>Loading</p>';",
+        "el.innerHTML = `<p>static</p>`;",
+        "el.innerHTML = DOMPurify.sanitize(html);",
+        "el.innerHTML = purify.sanitize(html);",
+        "if (el.innerHTML === html) {}",
+        "el.textContent = html;",
+        "el.insertAdjacentHTML('beforeend', '<hr>');",
+        "<div dangerouslySetInnerHTML={{ __html: '<br>' }} />",
+    ],
+)
+def test_safe_html(code):
+    assert ids(code, "app.jsx") == []
+
+
+# --- ZTG-JS-003 -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const cp = require('child_process');\ncp.exec(`ls ${dir}`);",
+        "const { exec } = require('child_process');\nexec('rm -rf ' + dir);",
+        "import { execSync as run } from 'node:child_process';\nrun(`du ${dir}`);",
+        "import * as cp from 'child_process';\ncp.execSync(`cat ${f}`);",
+        "require('child_process').exec(`ls ${dir}`);",
+    ],
+)
+def test_exec_with_built_command(code):
+    assert ids(code) == ["ZTG-JS-003"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const cp = require('child_process');\ncp.exec('git status');",
+        "const cp = require('child_process');\ncp.execFile('ls', [dir]);",
+        "const m = /a(b)/.exec(`x${y}`);",
+        "exec(`ls ${dir}`);",  # no child_process import: could be anything
+        "db.exec(`ls ${dir}`);",
+    ],
+)
+def test_exec_lookalikes(code):
+    assert ids(code) == []
+
+
+# --- ZTG-JS-004 -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "db.query(`SELECT * FROM users WHERE id = ${id}`)",
+        "const q = `select name from users where id = ${id}`;",
+        "db.run(`INSERT INTO logs (msg) VALUES ('${msg}')`)",
+        "db.query(`UPDATE users SET name = '${name}' WHERE id = 1`)",
+        "db.query(`DELETE FROM t WHERE id = ${id}`)",
+        "prisma.$queryRawUnsafe(`SELECT * FROM t WHERE a = ${a}`)",
+    ],
+)
+def test_sql_in_template(code):
+    assert ids(code, "db.ts") == ["ZTG-JS-004"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "db.query('SELECT * FROM users WHERE id = $1', [id])",
+        "db.query(sql`SELECT * FROM users WHERE id = ${id}`)",
+        "prisma.$queryRaw`SELECT * FROM t WHERE a = ${a}`",
+        "db.query(`SELECT * FROM users`)",
+        "label = `Select an option from ${list}`",
+        "msg = `Update available, set ${version}`",
+    ],
+)
+def test_safe_sql(code):
+    assert ids(code, "db.ts") == []
+
+
+# --- ZTG-JS-005 -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "new https.Agent({ rejectUnauthorized: false })",
+        "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';",
+        "process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = 0;",
+    ],
+)
+def test_tls_off(code):
+    assert ids(code) == ["ZTG-JS-005"]
+
+
+@pytest.mark.parametrize(
+    "code", ["new https.Agent({ rejectUnauthorized: true })", "// rejectUnauthorized: false"]
+)
+def test_tls_on(code):
+    assert ids(code) == []
+
+
+# --- output ---------------------------------------------------------------------------------
+
+
+def test_one_finding_per_rule_and_line():
+    assert ids("el.innerHTML = a; el.innerHTML = b;") == ["ZTG-JS-002"]
+
+
+def test_hook_end_to_end(tmp_path):
+    path = tmp_path / "api.ts"
+    path.write_text("db.query(`SELECT * FROM t WHERE id = ${req.params.id}`);\n", encoding="utf-8")
+    payload = {"tool_name": "Write", "tool_input": {"file_path": str(path)}}
+    stderr = io.BytesIO()
+    code = main(
+        stdin=io.BytesIO(json.dumps(payload).encode()),
+        stderr=stderr,
+        env={"CLAUDE_PROJECT_DIR": str(tmp_path)},
+    )
+    assert code == 2
+    assert (
+        stderr.getvalue()
+        .decode()
+        .splitlines()[1]
+        .startswith(
+            "api.ts:1  ZTG-JS-004 SQL injection (template string) (CWE-89)  use placeholders"
+        )
+    )

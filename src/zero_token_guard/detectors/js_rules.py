@@ -1,0 +1,448 @@
+"""JavaScript/TypeScript vulnerability rules (issue #19).
+
+There is no JS parser in the standard library, so this detector uses a small lexer plus
+careful regular expressions. The lexer finds comments, strings, template literals and regex
+literals, which gives two views of the file with the same offsets:
+- `code`: comments and the inside of strings blanked, to find real calls and assignments
+  (`// eval(x)` and `"eval("` are never matched);
+- `text`: only comments blanked, to read the argument of a call.
+
+Rules (`.js .jsx .ts .tsx .mjs .cjs`):
+- ZTG-JS-001 `eval(...)` / `new Function(...)` on anything but a string literal.
+- ZTG-JS-002 HTML built from variables: `innerHTML`/`outerHTML` assignments,
+  `insertAdjacentHTML`, `document.write`, React `dangerouslySetInnerHTML`. Values passed
+  through a sanitizer (`DOMPurify.sanitize(...)`) are not reported.
+- ZTG-JS-003 `child_process` `exec`/`execSync` with a template string or `+` concatenation.
+- ZTG-JS-004 SQL written in a template literal with `${...}` (tagged templates such as
+  sql`...` are parameterized by the driver and not reported).
+- ZTG-JS-005 TLS checks off: `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED=0`.
+
+Known limits of the approach:
+- Values are not followed through variables: `const q = \\`SELECT ${id}\\`; db.query(q)` is
+  caught (the template itself is SQL), but `exec(cmd)` with `cmd` built elsewhere is not.
+- Telling a regex literal from a division uses the previous character, as most simple
+  lexers do; unusual code (a regex right after `)`) can confuse it for the rest of a line.
+- Nested template literals inside `${...}` are followed one level deep.
+- JSX text is treated as code, so a word such as `eval(` inside JSX text could match.
+"""
+
+from __future__ import annotations
+
+import bisect
+import re
+from dataclasses import dataclass
+
+from zero_token_guard.detectors.base import Detector, SourceFile
+from zero_token_guard.findings import Finding, Severity
+from zero_token_guard.rules import Rule, register
+
+DETECTOR_NAME = "javascript"
+JS_EXTENSIONS = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"})
+
+
+def _register(rule_id, title, cwe, owasp, fix_hint, cheat_sheet) -> Rule:
+    return register(
+        Rule(rule_id, title, Severity.HIGH, cwe, owasp, fix_hint, cheat_sheet, DETECTOR_NAME)
+    )
+
+
+EVAL_RULE = _register(
+    "ZTG-JS-001",
+    "Code injection with eval/Function",
+    "CWE-95",
+    "A05",
+    "parse data with JSON.parse or map the input to allowed functions; never run strings",
+    "Injection_Prevention_Cheat_Sheet",
+)
+XSS_RULE = _register(
+    "ZTG-JS-002",
+    "Cross-site scripting (HTML from variables)",
+    "CWE-79",
+    "A05",
+    "set textContent instead, or sanitize with DOMPurify.sanitize() before inserting HTML",
+    "DOM_based_XSS_Prevention_Cheat_Sheet",
+)
+EXEC_RULE = _register(
+    "ZTG-JS-003",
+    "OS command injection",
+    "CWE-78",
+    "A05",
+    "use execFile or spawn with an array of arguments instead of exec with a built string",
+    "OS_Command_Injection_Defense_Cheat_Sheet",
+)
+SQL_RULE = _register(
+    "ZTG-JS-004",
+    "SQL injection (template string)",
+    "CWE-89",
+    "A05",
+    "use placeholders, e.g. db.query('... WHERE id = $1', [id]), or the driver's sql`` tag",
+    "SQL_Injection_Prevention_Cheat_Sheet",
+)
+TLS_RULE = _register(
+    "ZTG-JS-005",
+    "TLS certificate verification disabled",
+    "CWE-295",
+    "A07",
+    "keep rejectUnauthorized: true; pass a private CA with the ca option instead",
+    "Transport_Layer_Security_Cheat_Sheet",
+)
+
+
+# --- lexer ------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Token:
+    kind: str  # "comment", "string", "template" or "regex"
+    start: int
+    end: int  # exclusive
+
+
+#: After these characters a `/` starts a regex literal, not a division.
+REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
+REGEX_AFTER_WORDS = ("return", "typeof", "case", "do", "else", "in", "of", "void", "yield")
+TOKEN_START = re.compile(r"[/'\"`]")
+
+
+def tokenize(text: str) -> list[Token]:
+    tokens: list[Token] = []
+    i, n = 0, len(text)
+    last = ""  # last significant character outside comments
+    word_end = 0
+    while i < n:
+        char = text[i]
+        pair = text[i : i + 2]
+        if pair == "//":
+            end = text.find("\n", i)
+            end = n if end < 0 else end
+            tokens.append(Token("comment", i, end))
+            i = end
+        elif pair == "/*":
+            end = text.find("*/", i + 2)
+            end = n if end < 0 else end + 2
+            tokens.append(Token("comment", i, end))
+            i = end
+        elif char in "'\"":
+            end = _string_end(text, i, char)
+            tokens.append(Token("string", i, end))
+            i, last = end, char
+        elif char == "`":
+            end = _template_end(text, i)
+            tokens.append(Token("template", i, end))
+            i, last = end, char
+        elif char == "/" and _regex_allowed(text, last, word_end, i):
+            end = _regex_end(text, i)
+            tokens.append(Token("regex", i, end))
+            i, last = end, "/"
+        elif char == "/":  # a division
+            i, last = i + 1, "/"
+        else:
+            # Jump to the next character that can start a token, remembering the last
+            # significant character before it (needed to tell a regex from a division).
+            match = TOKEN_START.search(text, i)
+            stop = match.start() if match else n
+            segment = text[i:stop].rstrip()
+            if segment:
+                last = segment[-1]
+                if last.isalnum() or last in "_$":
+                    word_end = i + len(segment)
+            i = stop
+    return tokens
+
+
+def _regex_allowed(text: str, last: str, word_end: int, i: int) -> bool:
+    if last == "" or last in REGEX_AFTER:
+        return True
+    if last.isalnum() or last in "_$":
+        start = word_end
+        while start > 0 and (text[start - 1].isalnum() or text[start - 1] in "_$"):
+            start -= 1
+        return text[start:word_end] in REGEX_AFTER_WORDS
+    return False
+
+
+def _string_end(text: str, i: int, quote: str) -> int:
+    j = i + 1
+    while j < len(text):
+        if text[j] == "\\":
+            j += 2
+            continue
+        if text[j] == quote or text[j] == "\n":
+            return j + 1
+        j += 1
+    return len(text)
+
+
+def _template_end(text: str, i: int) -> int:
+    j, depth = i + 1, 0
+    while j < len(text):
+        char = text[j]
+        if char == "\\":
+            j += 2
+            continue
+        if depth == 0:
+            if char == "`":
+                return j + 1
+            if text[j : j + 2] == "${":
+                depth, j = 1, j + 2
+                continue
+        else:
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+            elif char in "'\"":
+                j = _string_end(text, j, char)
+                continue
+            elif char == "`":
+                j = _template_end(text, j)
+                continue
+        j += 1
+    return len(text)
+
+
+def _regex_end(text: str, i: int) -> int:
+    j, in_class = i + 1, False
+    while j < len(text) and text[j] != "\n":
+        char = text[j]
+        if char == "\\":
+            j += 2
+            continue
+        if char == "[":
+            in_class = True
+        elif char == "]":
+            in_class = False
+        elif char == "/" and not in_class:
+            j += 1
+            while j < len(text) and (text[j].isalpha()):
+                j += 1  # flags
+            return j
+        j += 1
+    return j
+
+
+def _blank(text: str, spans: list[tuple[int, int]]) -> str:
+    """Replace each span with spaces, keeping newlines so offsets and lines stay put."""
+    chars = list(text)
+    for start, end in spans:
+        for k in range(start, min(end, len(chars))):
+            if chars[k] != "\n":
+                chars[k] = " "
+    return "".join(chars)
+
+
+@dataclass
+class Views:
+    text: str  # comments blanked
+    code: str  # comments and string contents blanked
+    tokens: list[Token]
+    _starts: dict[int, Token] | None = None
+
+    @classmethod
+    def of(cls, source: str) -> Views:
+        tokens = tokenize(source)
+        comments = [(t.start, t.end) for t in tokens if t.kind == "comment"]
+        text = _blank(source, comments)
+        inner = [(t.start + 1, t.end - 1) for t in tokens if t.kind != "comment"]
+        return cls(text, _blank(text, inner), tokens)
+
+    def literal_at(self, position: int) -> Token | None:
+        """The string/template token starting at `position`, if any."""
+        token = self.starts.get(position)
+        return token if token is not None and token.kind in {"string", "template"} else None
+
+    @property
+    def starts(self) -> dict[int, Token]:
+        if self._starts is None:
+            self._starts = {token.start: token for token in self.tokens}
+        return self._starts
+
+
+# --- argument helpers -------------------------------------------------------------------------
+
+
+def _skip_space(text: str, i: int) -> int:
+    while i < len(text) and text[i].isspace():
+        i += 1
+    return i
+
+
+def _plain_literal(views: Views, i: int) -> int | None:
+    """If a constant literal (string, or template without `${`) starts at `i`, the position
+    after it; otherwise None."""
+    i = _skip_space(views.text, i)
+    token = views.literal_at(i)
+    if token is None:
+        return None
+    if token.kind == "template" and "${" in views.text[token.start : token.end]:
+        return None
+    return token.end
+
+
+def _is_constant_value(views: Views, i: int, stops: str) -> bool:
+    """True if the value starting at `i` is one plain literal followed by one of `stops`."""
+    end = _plain_literal(views, i)
+    if end is None:
+        return False
+    end = _skip_space(views.text, end)
+    return end >= len(views.text) or views.text[end] in stops
+
+
+def _built_string(views: Views, i: int) -> bool:
+    """True if the value at `i` is a template with `${` or a literal joined with `+`."""
+    i = _skip_space(views.text, i)
+    token = views.literal_at(i)
+    if token is None:
+        return False
+    if token.kind == "template" and "${" in views.text[token.start : token.end]:
+        return True
+    after = _skip_space(views.text, token.end)
+    return views.text[after : after + 1] == "+"
+
+
+def _argument_after_comma(views: Views, i: int) -> int | None:
+    """Position of the second argument of the call whose `(` is at `i - 1`."""
+    depth = 0
+    for j in range(i, len(views.code)):
+        char = views.code[j]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            if depth == 0:
+                return None
+            depth -= 1
+        elif char == "," and depth == 0:
+            return j + 1
+    return None
+
+
+# --- rules ------------------------------------------------------------------------------------
+
+EVAL_CALL = re.compile(r"(?<![\w$.])(?:eval|new\s+Function)\s*\(")
+HTML_ASSIGN = re.compile(r"\.(?:innerHTML|outerHTML)\s*\+?=(?!=)")
+HTML_CALL = re.compile(r"(?:\bdocument\s*\.\s*write(?:ln)?|\.insertAdjacentHTML)\s*\(")
+DANGEROUS_HTML = re.compile(r"dangerouslySetInnerHTML\s*=\s*\{\s*\{\s*__html\s*:")
+SANITIZED = re.compile(r"^\s*(?:[\w$.]*\.)?sanitize\w*\s*\(|^\s*DOMPurify\b", re.IGNORECASE)
+CHILD_PROCESS_IMPORT = re.compile(
+    r"""(?:(?:const|let|var)\s+(?P<alias>[\w$]+)\s*=\s*require\(\s*['"](?:node:)?child_process['"]\s*\)"""
+    r"""|import\s+(?:\*\s+as\s+)?(?P<alias2>[\w$]+)\s+from\s+['"](?:node:)?child_process['"]"""
+    r"""|(?P<destructured>\{[^}]*\})\s*=\s*require\(\s*['"](?:node:)?child_process['"]\s*\)"""
+    r"""|import\s*(?P<named>\{[^}]*\})\s*from\s+['"](?:node:)?child_process['"])"""
+)
+DIRECT_REQUIRE_EXEC = re.compile(
+    r"""require\(\s*['"](?:node:)?child_process['"]\s*\)\s*\.\s*exec(?:Sync)?\s*\("""
+)
+SQL_START = re.compile(
+    r"^\s*(?:SELECT\b[\s\S]*\bFROM\b|INSERT\s+INTO\b|UPDATE\b[\s\S]*\bSET\b|DELETE\s+FROM\b"
+    r"|REPLACE\s+INTO\b|MERGE\s+INTO\b|DROP\s+(?:TABLE|DATABASE)\b|ALTER\s+TABLE\b"
+    r"|CREATE\s+TABLE\b|WITH\s+\w+\s+AS\s*\()",
+    re.IGNORECASE,
+)
+TLS_OFF = re.compile(
+    r"\brejectUnauthorized\s*:\s*false\b"
+    r"|NODE_TLS_REJECT_UNAUTHORIZED['\"]?\s*\]?\s*=\s*['\"]?0\b"
+    r"|NODE_TLS_REJECT_UNAUTHORIZED=0"
+)
+
+
+class JavaScriptRulesDetector(Detector):
+    name = DETECTOR_NAME
+    extensions = JS_EXTENSIONS
+
+    def scan(self, source: SourceFile) -> list[Finding]:
+        views = Views.of(source.text)
+        line_starts = [0] + [m.end() for m in re.finditer("\n", source.text)]
+        findings: list[Finding] = []
+
+        def report(rule: Rule, offset: int) -> None:
+            line = bisect.bisect_right(line_starts, offset)
+            if not any(f.rule_id == rule.rule_id and f.line == line for f in findings):
+                findings.append(rule.finding(source.path, line))
+
+        code, text = views.code, views.text
+
+        for match in EVAL_CALL.finditer(code):
+            if not _is_constant_value(views, match.end(), ")"):
+                report(EVAL_RULE, match.start())
+
+        for match in HTML_ASSIGN.finditer(code):
+            value = match.end()
+            if not _is_constant_value(views, value, ";\n}),") and not _sanitized(text, value):
+                report(XSS_RULE, match.start())
+        for match in HTML_CALL.finditer(code):
+            value = match.end()
+            if "insertAdjacentHTML" in match.group(0):
+                value = _argument_after_comma(views, match.end())
+                if value is None:
+                    continue
+            if not _is_constant_value(views, value, "),") and not _sanitized(text, value):
+                report(XSS_RULE, match.start())
+        for match in DANGEROUS_HTML.finditer(code):
+            if not _is_constant_value(views, match.end(), "}") and not _sanitized(
+                text, match.end()
+            ):
+                report(XSS_RULE, match.start())
+
+        for call in _child_process_calls(text, code):
+            if _built_string(views, call.end()):
+                report(EXEC_RULE, call.start())
+
+        for token in views.tokens:
+            if token.kind != "template":
+                continue
+            body = text[token.start + 1 : token.end - 1]
+            tagged = token.start > 0 and (
+                text[token.start - 1].isalnum() or text[token.start - 1] in "_$)]."
+            )
+            if "${" in body and not tagged and _looks_like_sql(body):
+                report(SQL_RULE, token.start)
+
+        for match in TLS_OFF.finditer(text):
+            report(TLS_RULE, match.start())
+
+        findings.sort(key=lambda f: (f.line, f.rule_id))
+        return findings
+
+
+#: Extra evidence required when the SQL keyword is not written in capitals, so prose such as
+#: `Select an option from ${list}` is not taken for a query.
+SQL_EVIDENCE = re.compile(r"\bwhere\b|=|\*|\bvalues\s*\(", re.IGNORECASE)
+
+
+def _looks_like_sql(body: str) -> bool:
+    match = SQL_START.match(body)
+    if match is None:
+        return False
+    verb = match.group(0).split()[0]
+    return verb.isupper() or bool(SQL_EVIDENCE.search(body))
+
+
+def _sanitized(text: str, i: int) -> bool:
+    return bool(SANITIZED.match(text[i : i + 200]))
+
+
+def _child_process_calls(text: str, code: str) -> list[re.Match[str]]:
+    """Calls of `exec` / `execSync` that come from `child_process` (imports are read in
+    `text`, where module names are still visible; calls are found in `code`)."""
+    owners: set[str] = {"child_process"}
+    bare: set[str] = set()
+    for match in CHILD_PROCESS_IMPORT.finditer(text):
+        alias = match.group("alias") or match.group("alias2")
+        if alias:
+            owners.add(alias)
+        names = match.group("destructured") or match.group("named") or ""
+        for part in names.strip("{}").split(","):
+            pieces = part.replace(":", " as ").split(" as ")
+            original, local = pieces[0].strip(), pieces[-1].strip()
+            if original in {"exec", "execSync"} and local:
+                bare.add(local)
+    patterns = []
+    if owners:
+        alternatives = "|".join(re.escape(o) for o in sorted(owners))
+        patterns.append(rf"(?<![\w$.])(?:{alternatives})\s*\.\s*exec(?:Sync)?\s*\(")
+    if bare:
+        alternatives = "|".join(re.escape(b) for b in sorted(bare))
+        patterns.append(rf"(?<![\w$.])(?:{alternatives})\s*\(")
+    calls = list(re.finditer("|".join(patterns), code))
+    # `require("child_process").exec(...)`: the module name is only visible in `text`.
+    return calls + list(DIRECT_REQUIRE_EXEC.finditer(text))
