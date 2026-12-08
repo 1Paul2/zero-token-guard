@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-00{n}" for n in range(1, 7)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-00{n}" for n in range(1, 9)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -211,6 +211,91 @@ def test_debug_only_in_production_settings(name, reported):
 def test_debug_from_the_environment_is_fine():
     assert ids('DEBUG = os.environ.get("DEBUG") == "1"\n', "settings.py") == []
     assert ids("def f():\n    DEBUG = True\n", "settings.py") == []
+
+
+# --- ZTG-PY-007 secret written to a log (#46) -----------------------------------------------
+
+
+def in_function(line):
+    return f"import logging, traceback\n\ndef view(user):\n    {line}\n"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "logger.info('login %s %s', user, password)",
+        "logging.debug(f'token={token}')",
+        "self.logger.warning('key: ' + settings.SECRET_KEY)",
+        "log.info('form %s', request.form['password'])",
+        "logger.info('creds %s', str(credentials))",
+        "app.logger.error('api key %s', api_key)",
+        "_log.debug('auth', extra={'value': user.access_token})",
+        "audit_logger.info('new %s', privateKey)",
+    ],
+)
+def test_secret_in_log_reported(line):
+    assert ids(in_function(line)) == ["ZTG-PY-007"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "logger.info('token length %d', len(token))",  # the value is hidden by a call
+        "logger.info('masked %s', mask(token))",
+        "logger.info('has password: %s', password is not None)",  # only a yes or no
+        "logger.info('hash %s', password_hash)",  # the last word decides
+        "logger.info('tokens %d', token_count)",
+        "logger.info('tokenizer %s', tokenizer)",
+        "logger.info('password changed for %s', user.name)",  # only the message mentions it
+        "print(password)",  # printing is a program's output, not a log
+        "results.info(password)",  # not a logger
+        "login.info(password)",
+    ],
+)
+def test_secret_in_log_not_reported(line):
+    assert ids(in_function(line)) == []
+
+
+def test_secret_name_words():
+    from zero_token_guard.detectors.python_rules import is_secret_name
+
+    for name in ["password", "DB_PASSWORD", "accessToken", "API_KEY", "apiKey", "secret"]:
+        assert is_secret_name(name), name
+    for name in ["passwordHash", "token_count", "tokens", "keyboard", "secretary", "monkey"]:
+        assert not is_secret_name(name), name
+
+
+# --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "return jsonify(error=traceback.format_exc()), 500",
+        "return {'error': traceback.format_exc()}, 500",
+        "return Response(traceback.format_exc(), status=500)",
+        "raise HTTPException(status_code=500, detail=traceback.format_exc())",
+        "return JSONResponse({'trace': traceback.format_exception(exc)}, status_code=500)",
+        # only the debug branch is excused
+        "return Response('' if is_debug else traceback.format_exc(), 500)",
+    ],
+)
+def test_traceback_to_client_reported(line):
+    assert ids(in_function(line)) == ["ZTG-PY-008"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "logger.error(traceback.format_exc())",  # logged on the server: the right way
+        "return traceback.format_exc()",  # a helper, not a response
+        "return {'error': 'internal error', 'id': error_id}, 500",
+        "return {'error': traceback.format_exc()}, 200",  # not an error status
+        "return HttpResponseServerError(traceback.format_exc() if settings.DEBUG else 'Error')",
+    ],
+)
+def test_traceback_to_client_not_reported(line):
+    assert ids(in_function(line)) == []
 
 
 # --- output ---------------------------------------------------------------------------------
