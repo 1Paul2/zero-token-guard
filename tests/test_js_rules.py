@@ -275,6 +275,10 @@ def test_secret_in_log_across_lines():
         "res.status(500).json({ error: err.message, stack: err.stack });",
         "response.end(error.stack);",
         "reply.send({ trace: e.stack });",
+        # Found while recording the demo (#106): a longer chain over several lines.
+        "res.status(status)\n  .type('text/plain')\n  .send(\n    `Error: ${err.message}\\n` +\n"
+        "    `${err.stack || ''}`\n  );",
+        "res.set('X-Id', id).status(500).json({ stack: err.stack });",
     ],
 )
 def test_stack_to_client_reported(code):
@@ -288,6 +292,7 @@ def test_stack_to_client_reported(code):
         "logger.error(err.stack); res.status(500).send('error');",  # logged on the server
         "res.send(stack);",  # a variable named stack, not an error's
         "res.json({ error: err.message });",
+        "res.status(500)\n  .type('text/plain')\n  .send('Something went wrong');",
     ],
 )
 def test_stack_to_client_not_reported(code):
@@ -327,6 +332,55 @@ def test_path_traversal_reported(code):
 )
 def test_path_traversal_not_reported(code):
     assert ids(code + "\n") == []
+
+
+ALLOWED_ID = "const ID = /^[A-Za-z0-9_-]+$/;\n"
+SEND_ID = "res.sendFile(path.join(REPORTS, `${id}.txt`));"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        # Found while recording the demo (#106): the id was already checked.
+        ALLOWED_ID
+        + "const id = req.params.id;\nif (!ID.test(id)) return res.sendStatus(400);\n"
+        + SEND_ID,
+        "const id = req.params.id;\nif (!/^[a-z0-9]+$/i.test(id)) {\n  return res.end();\n}\n"
+        + SEND_ID,
+        "if (!/^\\d+$/.test(req.params.id)) return res.end();\n"
+        "res.sendFile(path.join(DIR, req.params.id + '.txt'));",
+        "const ID = /^[\\w-]{1,40}$/;\nconst { id } = req.params;\nif (!ID.test(id)) return;\n"
+        + SEND_ID,
+    ],
+)
+def test_path_checked_with_an_allow_list_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+@pytest.mark.parametrize(
+    "regex",
+    [
+        "/^[\\w.-]+$/",  # allows `..`
+        "/^.+$/",  # anything
+        "/[a-z0-9]+/",  # not anchored: `../x` contains letters
+        "/^[a-z0-9]+/",  # anchored at the start only
+        "/^[^/]+$/",  # a negated class still allows `..`
+        "/^[a-z\\/]+$/",  # allows `/`
+        "/^[a-z\\\\]+$/",  # allows `\`
+        "/^\\S+$/",  # any non-space character
+    ],
+)
+def test_path_checked_with_a_weak_regex_still_reported(regex):
+    code = f"const id = req.params.id;\nif (!{regex}.test(id)) return;\n" + SEND_ID
+    assert ids(code + "\n") == ["ZTG-JS-008"]
+
+
+def test_checking_another_value_does_not_count():
+    code = (
+        ALLOWED_ID + "const id = req.params.id;\nconst kind = req.query.kind;\n"
+        "if (!ID.test(kind)) return;\n" + SEND_ID
+    )
+    assert ids(code + "\n") == ["ZTG-JS-008"]
 
 
 # --- ZTG-JS-009 server-side request forgery (#47) -------------------------------------------
