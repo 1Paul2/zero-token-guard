@@ -47,7 +47,7 @@ inglés):
 | Configuración | Costo por tarea, comparado con no usar nada | Ejecuciones con una vulnerabilidad sin corregir |
 |---|---|---|
 | Sin protección | - | 3 de 18 |
-| Solo el hook de zero-token-guard | +10% | 3 de 18 (falta una revisión, [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
+| Solo el hook de zero-token-guard | +10% | 3 de 18 (Flask `debug=True`, se reporta desde [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
 | Hook de zero-token-guard + reglas en `CLAUDE.md` (por defecto) | +41% | **0 de 18** |
 | Revisión de seguridad con IA (prompt) | +59% | 1 de 18 |
 

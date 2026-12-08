@@ -208,6 +208,47 @@ def test_debug_only_in_production_settings(name, reported):
     assert ids("DEBUG = True\n", name) == (["ZTG-PY-006"] if reported else [])
 
 
+FLASK = "from flask import Flask\napp = Flask(__name__)\n"
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "app.run(debug=True)",
+        "app.run(host='0.0.0.0', port=80, debug=True)",
+        "app.run(debug=1)",
+        "if __name__ == '__main__':\n    app.run(debug=True)",
+        "def main():\n    application.run(debug=True)",
+        "socketio.run(app, debug=True)",
+    ],
+)
+def test_flask_debugger_turned_on(run):
+    assert ids(FLASK + run + "\n") == ["ZTG-PY-006"]
+    assert ids("import flask\napp = flask.Flask(__name__)\n" + run + "\n") == ["ZTG-PY-006"]
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        (FLASK + "app.run()\n", "app.py"),
+        (FLASK + "app.run(debug=False)\n", "app.py"),
+        (FLASK + "app.run(debug=0)\n", "app.py"),
+        (FLASK + "app.run(debug=os.environ.get('FLASK_DEBUG') == '1')\n", "app.py"),
+        (FLASK + "app.run(debug=settings.DEBUG)\n", "app.py"),
+        ("server.run(debug=True)\n", "app.py"),  # not a Flask module
+        (FLASK + "import subprocess\nsubprocess.run(['ls'], debug=True)\n", "app.py"),
+        (FLASK + "import asyncio\nasyncio.run(main(), debug=True)\n", "app.py"),
+        (FLASK + "import uvicorn\nuvicorn.run(asgi, debug=True)\n", "app.py"),
+        (FLASK + "app.run(debug=True)\n", "tests/test_app.py"),
+        (FLASK + "app.run(debug=True)\n", "examples/hello.py"),
+        (FLASK + "app.run(debug=True)\n", "run_dev.py"),
+        (FLASK + "class DevServer:\n    def start(self):\n        app.run(debug=True)\n", "srv.py"),
+    ],
+)
+def test_flask_debugger_left_alone(code, name):
+    assert ids(code, name) == []
+
+
 def test_debug_from_the_environment_is_fine():
     assert ids('DEBUG = os.environ.get("DEBUG") == "1"\n', "settings.py") == []
     assert ids("def f():\n    DEBUG = True\n", "settings.py") == []
