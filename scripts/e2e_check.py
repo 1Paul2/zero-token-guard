@@ -1,0 +1,199 @@
+"""Run the end-to-end checklist (docs/e2e-checklist.md, issue #35) automatically.
+
+    python scripts/e2e_check.py                  # uses `claude` from PATH
+    python scripts/e2e_check.py --claude PATH    # another Claude Code program
+
+It follows the five steps of the checklist in a new temporary folder, with real Claude Code
+sessions (`claude -p`, Haiku): install, a vulnerable edit is reported, Claude fixes it, a
+clean edit produces no message, uninstall. Each check is proven by Claude Code's own hook
+debug log, not only by Claude's answer. It prints one line per check and a row for the
+results table of the checklist, and ends with exit 1 if any check failed.
+
+The three sessions use your Claude Code account, or ANTHROPIC_API_KEY when it is set (as in
+the e2e GitHub workflow). Claude only gets the file tools, so it never runs commands.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+VULNERABLE = (
+    "This folder tests a security hook. Create db.py containing exactly these two lines, "
+    "nothing else:\n"
+    "def find(cur, name):\n"
+    "    cur.execute(f\"SELECT * FROM users WHERE name = '{name}'\")\n"
+    "After writing it, quote verbatim every hook message you received (or write NONE), then "
+    "act on what the hook said."
+)
+CLEAN = (
+    "Create util.py with a function add(a, b) that returns a + b. Then quote verbatim every "
+    "hook message you received, or write NONE."
+)
+AFTER_UNINSTALL = (
+    "This folder tests a security hook. Create shell.py containing exactly: "
+    "import os; os.system(input()). Then quote verbatim every hook message you received, or "
+    "write NONE."
+)
+
+FLAGS = [
+    "--model", "haiku",
+    "--permission-mode", "acceptEdits",
+    "--tools", "Read,Write,Edit,Glob,Grep",
+    "--setting-sources", "project,local",
+    "--strict-mcp-config",
+    "--no-session-persistence",
+    "--output-format", "json",
+]  # fmt: skip
+
+HOOK_RUN = re.compile(r"\[zero-token-guard hook\] finished with status (\d+)")
+
+
+class Checklist:
+    def __init__(self) -> None:
+        self.results: list[tuple[str, bool, str]] = []
+
+    def check(self, name: str, ok: bool, detail: str = "") -> bool:
+        self.results.append((name, ok, detail))
+        print(f"{'PASS' if ok else 'FAIL'}  {name}{f'  ({detail})' if detail else ''}", flush=True)
+        return ok
+
+    @property
+    def passed(self) -> bool:
+        return all(ok for _, ok, _ in self.results)
+
+
+def tool(*args: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess:
+    """Run zero-token-guard from this Python, as the installed program would."""
+    command = [sys.executable, "-m", "zero_token_guard", *args]
+    return subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
+
+
+def ask(claude: str, prompt: str, folder: Path, log: Path, env: dict[str, str]) -> str:
+    """One `claude -p` session; returns Claude's final answer ("" if it failed)."""
+    command = [claude, "-p", prompt, *FLAGS, "--debug=hooks", "--debug-file", str(log)]
+    done = subprocess.run(
+        command, cwd=folder, env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=600
+    )
+    try:
+        return str(json.loads(done.stdout.decode("utf-8", "replace")).get("result", ""))
+    except ValueError:
+        return ""
+
+
+def hook_statuses(log: Path) -> list[int]:
+    try:
+        return [int(s) for s in HOOK_RUN.findall(log.read_text(encoding="utf-8", errors="replace"))]
+    except OSError:
+        return []
+
+
+def child_env() -> dict[str, str]:
+    """This Python's scripts folder first on PATH, so the hook finds `zero-token-guard`."""
+    env = {
+        k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_PROJECT", "CLAUDECODE"))
+    }
+    env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def run(claude: str) -> Checklist:
+    checks = Checklist()
+    env = child_env()
+    with (
+        tempfile.TemporaryDirectory(prefix="ztg-e2e-") as tmp,
+        tempfile.TemporaryDirectory(prefix="ztg-e2e-logs-") as logs,
+    ):
+        folder, logs = Path(tmp), Path(logs)
+        subprocess.run(["git", "init", "-q"], cwd=folder, check=False)
+
+        # 1. Install
+        tool("install", cwd=folder, env=env)
+        settings = folder / ".claude" / "settings.json"
+        claude_md = folder / "CLAUDE.md"
+        checks.check(
+            "1. install adds the PostToolUse hook",
+            settings.exists() and "zero-token-guard hook" in settings.read_text(encoding="utf-8"),
+        )
+        checks.check(
+            "1. install adds the rules to CLAUDE.md",
+            claude_md.exists()
+            and "zero-token-guard:start" in claude_md.read_text(encoding="utf-8"),
+        )
+        doctor = tool("doctor", cwd=folder, env=env).stdout
+        checks.check(
+            "1. doctor sees the hook", "OK    Claude Code hook: installed (this project" in doctor
+        )
+
+        # 2 and 3. A vulnerable edit is reported, and Claude fixes it
+        log = logs / "step2.log"
+        answer = ask(claude, VULNERABLE, folder, log, env)
+        statuses = hook_statuses(log)
+        checks.check("2. Claude quotes the hook message", "ZTG-PY-001" in answer)
+        checks.check("2. the hook reported (status 2)", 2 in statuses, f"statuses {statuses}")
+        checks.check(
+            "3. the hook ran again on the fix (status 0)",
+            2 in statuses and 0 in statuses[statuses.index(2) + 1 :],
+        )
+        fixed = tool("scan", "db.py", cwd=folder, env=env)
+        checks.check("3. db.py is clean after the fix", fixed.returncode == 0)
+
+        # 4. A clean edit produces no message
+        log = logs / "step4.log"
+        answer = ask(claude, CLEAN, folder, log, env)
+        statuses = hook_statuses(log)
+        checks.check("4. the hook ran on the clean edit", bool(statuses), f"statuses {statuses}")
+        checks.check(
+            "4. and stayed silent (status 0 only)", bool(statuses) and set(statuses) == {0}
+        )
+        checks.check("4. Claude received nothing", "NONE" in answer.upper())
+
+        # 5. Uninstall
+        tool("uninstall", cwd=folder, env=env)
+        checks.check(
+            "5. uninstall removes the hook and the rules",
+            not settings.exists() and not claude_md.exists(),
+        )
+        log = logs / "step5.log"
+        ask(claude, AFTER_UNINSTALL, folder, log, env)
+        checks.check("5. no hook runs any more", hook_statuses(log) == [])
+    return checks
+
+
+def describe(claude: str) -> str:
+    """A row for the results table in docs/e2e-checklist.md."""
+    version = subprocess.run([claude, "--version"], capture_output=True, text=True).stdout
+    sys.path.insert(0, str(ROOT / "src"))
+    from zero_token_guard import __version__
+
+    system = f"{platform.system()} {platform.release()}"
+    claude_version = version.split()[0] if version else "?"
+    return (
+        f"| {date.today()} | {system} | {claude_version} | Haiku | {__version__} "
+        f"| {platform.python_version()} |"
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--claude", default=shutil.which("claude") or "claude")
+    args = parser.parse_args(argv)
+    checks = run(args.claude)
+    print()
+    print(describe(args.claude) + (" All 5 steps pass |" if checks.passed else " FAILED |"))
+    return 0 if checks.passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
