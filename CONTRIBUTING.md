@@ -55,10 +55,12 @@ These are the same checks the CI runs on Windows, macOS and Linux:
 ```bash
 ruff check .            # lint
 ruff format --check .   # formatting (run `ruff format .` to fix it)
-pytest                  # tests
+pytest --cov            # tests, with the coverage of every module
 ```
 
-A pull request is only merged when all three pass.
+A pull request is only merged when all three pass. The tests fail when coverage drops below
+85% (set in `pyproject.toml`; today it is about 95%, branches included). New code comes
+with its tests, so the number should only go up.
 
 ## Make a change
 

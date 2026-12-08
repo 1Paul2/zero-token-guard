@@ -44,5 +44,5 @@ jobs:
       - name: Check formatting
         run: ruff format --check .
 
-      - name: Test
-        run: pytest
+      - name: Test with coverage
+        run: pytest --cov
