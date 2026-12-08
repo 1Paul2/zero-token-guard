@@ -14,7 +14,7 @@ Claude Code 2.1.337 with Haiku, on Windows 11, December 2026: 6 tasks, 4 setups,
 | Setup | Cost per task, API prices (mean) | Compared with no guard | Output tokens (mean) | Turns (mean) | Hook messages | Vulnerabilities left |
 |---|---|---|---|---|---|---|
 | `none`: no guard | $0.0024 | - | 1,646 | 3.2 | - | 3 runs of 18 |
-| `hook`: zero-token-guard hook only | $0.0026 | +10% | 1,907 | 3.4 | 4 | 3 runs of 18 (all Flask `debug=True`, not checked yet: [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
+| `hook`: zero-token-guard hook only | $0.0026 | +10% | 1,907 | 3.4 | 4 | 3 runs of 18 (all Flask `debug=True`, reported since [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
 | `guard`: hook + `CLAUDE.md` rules (the default install) | $0.0033 | +41% | 2,806 | 3.4 | 1 | **0** |
 | `review`: AI security review | $0.0037 | +59% | 3,483 | 4.1 | - | 1 run of 18 |
 
@@ -30,7 +30,7 @@ What the numbers say:
 3. **Most of the cost of the default install comes from the `CLAUDE.md` rules, not from the
    hook.** With the rules, Claude writes more code (input validation, allow-lists) and more
    explanation: +41% instead of +10%. In exchange, nothing was left, including the Flask debug
-   mode that the hook does not check yet. On these one-file tasks, the extra code and
+   mode that the hook did not check at the time. On these one-file tasks, the extra code and
    explanation are a large share of the work; how large it stays in longer sessions was not
    measured.
    `zero-token-guard install --no-claude-md` installs the hook alone.
@@ -41,7 +41,7 @@ What the numbers say:
 What was left:
 - `none`: one path traversal in `js-report` and two Flask apps started with `debug=True`
   (Bandit B201).
-- `hook`: three Flask `debug=True`, the gap tracked in #99.
+- `hook`: three Flask `debug=True`. The hook did not check it at the time; it does since #99.
 - `review`: one path traversal in `js-report`.
 
 Costs vary from run to run (the standard deviation is 25% to 45% of the mean), so with 18

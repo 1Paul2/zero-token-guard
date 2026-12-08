@@ -43,7 +43,7 @@ in all ([method and full results](docs/benchmark.md)):
 | Setup | Cost per task, compared with no guard | Runs with a vulnerability left |
 |---|---|---|
 | No guard | - | 3 of 18 |
-| zero-token-guard hook only | +10% | 3 of 18 (a check still missing, [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
+| zero-token-guard hook only | +10% | 3 of 18 (Flask `debug=True`, reported since [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
 | zero-token-guard hook + `CLAUDE.md` rules (default) | +41% | **0 of 18** |
 | AI security review (prompt) | +59% | 1 of 18 |
 

@@ -11,7 +11,8 @@ Rules:
 - ZTG-PY-003 `shell=True` (or `os.system` / `os.popen`) with a command that is not constant.
 - ZTG-PY-004 TLS certificate checks turned off (`verify=False`, unverified SSL contexts).
 - ZTG-PY-005 `pickle` / `marshal` / `dill` loads, and `yaml.load` without a safe loader.
-- ZTG-PY-006 `DEBUG = True` hardcoded in a settings file that is not a dev/test one.
+- ZTG-PY-006 `DEBUG = True` hardcoded in a settings file that is not a dev/test one, or a
+  Flask app started with `app.run(debug=True)`, which turns on the interactive debugger.
 - ZTG-PY-007 A password, token or key passed to a logging call (`logger.info(...)`).
 - ZTG-PY-008 A traceback sent to the client: `traceback.format_exc()` inside a web response
   (`jsonify`, `Response`, `HTTPException`...) or returned with an error status (`..., 500`).
@@ -218,6 +219,8 @@ HTTP_CLIENT_METHODS = frozenset(
 CSRF_SETTINGS = frozenset({"WTF_CSRF_ENABLED", "WTF_CSRF_CHECK_DEFAULT"})
 #: Files and config classes for tests or local development, where CSRF may be off.
 NON_PRODUCTION_WORDS = ("test", "dev", "local", "debug", "example", "sample")
+#: `run(debug=True)` of these is not Flask's debugger (`asyncio.run(main(), debug=True)`).
+OTHER_RUNNERS = frozenset({"asyncio", "uvicorn", "subprocess", "trio", "anyio"})
 #: A URL whose scheme and host are written in the code: only the path can change.
 FIXED_HOST = re.compile(r"^[a-z][a-z0-9+.\-]*://[^/{}]+/", re.IGNORECASE)
 
@@ -409,6 +412,23 @@ def _is_constant(node: ast.AST | None, value: object = ...) -> bool:
     return value is ... or node.value is value
 
 
+def _is_on(node: ast.AST | None) -> bool:
+    """`True` or `1` written in the code (`debug=True`, `debug=1`)."""
+    return isinstance(node, ast.Constant) and node.value in (True, 1) and node.value is not False
+
+
+def _imports_flask(tree: ast.Module) -> bool:
+    """`import flask` or `from flask import ...` anywhere in the module."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(
+            alias.name.split(".")[0] == "flask" for alias in node.names
+        ):
+            return True
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "flask":
+            return True
+    return False
+
+
 def _is_constant_command(node: ast.AST) -> bool:
     """A command that cannot contain input: a constant string or a list of them."""
     if isinstance(node, ast.Constant):
@@ -435,6 +455,8 @@ class _Visitor(ast.NodeVisitor):
         self.path = path
         self.findings: list[Finding] = []
         self.scopes = [_Scope()]
+        #: The module imports Flask, so `app.run(debug=True)` starts its debugger (#99).
+        self.uses_flask = False
         #: Names of the classes around the current node (`class TestingConfig`).
         self.classes: list[str] = []
 
@@ -583,10 +605,14 @@ class _Visitor(ast.NodeVisitor):
             if any(_name(name) == "csrf_exempt" for name in names):
                 self._report_csrf_off(decorator)
 
+    def _in_non_production_file(self) -> bool:
+        """The file or the class around the node is for tests or local development."""
+        places = [*(p.casefold() for p in self.path.parts[-3:]), *map(str.casefold, self.classes)]
+        return any(word in place for place in places for word in NON_PRODUCTION_WORDS)
+
     def _report_csrf_off(self, node: ast.AST) -> None:
         """Turning CSRF off for tests or local development is normal: those are skipped."""
-        places = [*(p.casefold() for p in self.path.parts[-3:]), *map(str.casefold, self.classes)]
-        if not any(word in place for place in places for word in NON_PRODUCTION_WORDS):
+        if not self._in_non_production_file():
             self._report(CSRF_RULE, node)
 
     def _opens_input_path(self, node: ast.Call, name: str, owner: str) -> bool:
@@ -641,6 +667,15 @@ class _Visitor(ast.NodeVisitor):
             if not _is_constant_command(first):
                 self._report(SHELL_RULE, node)
 
+        if (
+            name == "run"
+            and self.uses_flask
+            and owner not in OTHER_RUNNERS
+            and _is_on(_keyword(node, "debug"))
+        ):
+            if not self._in_non_production_file():
+                self._report(DEBUG_RULE, node)
+
         if _is_constant(_keyword(node, "verify"), False) and name in HTTP_FUNCTIONS:
             self._report(TLS_RULE, node)
         elif name == "_create_unverified_context" and owner == "ssl":
@@ -671,6 +706,7 @@ class _Visitor(ast.NodeVisitor):
             self._report(TRACEBACK_RULE, node)
 
     def visit_Module(self, node: ast.Module) -> None:
+        self.uses_flask = _imports_flask(node)
         self.generic_visit(node)
         if not _is_production_settings(self.path):
             return
