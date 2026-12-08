@@ -11,6 +11,7 @@ Project documentation lives here, for example:
 - `demo.svg` — the README demo, drawn by `scripts/make_demo.py` from a real session (issue #40).
 - `e2e-checklist.md` — the whole flow in a real Claude Code session, and its results (issue #35).
 - `faq.md` — common questions and troubleshooting (issue #41).
+- `launch/` — drafts of the launch posts for Reddit, Discord, dev.to and LinkedIn (issue #45).
 - `other-agents.md` — hooks of Codex, Gemini CLI and Cursor, and how to set them up (issue #49).
 
 The overall design is in [PROJECT_BRIEF.md](../PROJECT_BRIEF.md).
