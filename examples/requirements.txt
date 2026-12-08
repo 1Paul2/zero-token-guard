@@ -1,0 +1,4 @@
+# A package an AI assistant might invent: it does not exist on PyPI, so anyone could
+# register it with malicious code. Never install it.
+requests>=2.31
+flask-secure-sessions-helper==1.2.0  # expected: ZTG-PKG-001

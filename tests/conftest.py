@@ -25,8 +25,9 @@ class FakeRegistry:
         return self.answers.get((ecosystem, name), self.default)
 
 
-#: Names used by the example files in tests/rules (ZTG-PKG-*).
+#: Names used by the example files in tests/rules (ZTG-PKG-*) and examples/ (#33).
 EXAMPLE_ANSWERS = {
+    ("pypi", "flask-secure-sessions-helper"): PackageInfo(exists=False),
     ("pypi", "fastapi-jwt-auth-helper-pro"): PackageInfo(exists=False),
     ("npm", "express-secure-session-guard"): PackageInfo(exists=False),
     ("pypi", "flask-login-manager-plus"): PackageInfo(True, time.time() - 5 * DAY, releases=1),
