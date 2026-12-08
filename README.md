@@ -247,6 +247,7 @@ setting with a wrong value keeps its default, and the problem is shown as one sh
 
 ## Learn more
 
+- [docs/rules.md](docs/rules.md): every rule, with an example and how to fix it.
 - [PROJECT_BRIEF.md](PROJECT_BRIEF.md): the full design, principles and roadmap.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to set up the project and pick a task.
 - [Issues](https://github.com/1Paul2/zero-token-guard/issues): every task is an unassigned
