@@ -21,9 +21,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from conftest import EXAMPLE_ANSWERS, FakeRegistry  # noqa: E402
+from conftest import EXAMPLE_ANSWERS, EXAMPLE_VULNS, FakeOsv, FakeRegistry  # noqa: E402
 from fakes import expand  # noqa: E402
-from zero_token_guard.detectors import SourceFile, default_detectors, packages  # noqa: E402
+from zero_token_guard.detectors import SourceFile, default_detectors, osv, packages  # noqa: E402
 from zero_token_guard.rules import Rule, all_rules  # noqa: E402
 from zero_token_guard.standards import (  # noqa: E402
     CWE_TOP_25_EDITION,
@@ -41,6 +41,7 @@ DETECTORS = {
     "secrets": "Secrets",
     "personal-data": "Personal data",
     "packages": "Dependencies",
+    "vulnerabilities": "Known vulnerabilities in dependencies",
     "python": "Python code",
     "javascript": "JavaScript and TypeScript code",
 }
@@ -55,8 +56,9 @@ def scanned_name(path: Path) -> str:
 
 def flagged_line(rule: Rule) -> tuple[Path, str] | None:
     """The first line of the rule's vulnerable example that the rule reports."""
-    # The example registry answers instead of PyPI and npm: generating docs needs no network.
+    # The example answers stand in for PyPI, npm and OSV: generating docs needs no network.
     packages._default_registry = FakeRegistry(EXAMPLE_ANSWERS)
+    osv._default_database = FakeOsv(EXAMPLE_VULNS)
     for path in sorted((EXAMPLES / rule.rule_id).glob("vulnerable*")):
         raw = path.read_text(encoding="utf-8")
         source = SourceFile(Path(scanned_name(path)), expand(raw))

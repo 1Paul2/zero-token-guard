@@ -51,6 +51,7 @@ OWASP_BY_CWE: dict[str, str] = {
     "CWE-798": "A07",  # hard-coded credentials
     "CWE-829": "A08",  # functionality from an untrusted control sphere
     "CWE-1357": "A03",  # reliance on an insufficiently trustworthy component
+    "CWE-1395": "A03",  # dependency on a vulnerable third-party component
 }
 
 CWE_URL = "https://cwe.mitre.org/data/definitions/{number}.html"

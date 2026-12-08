@@ -3,8 +3,9 @@
 One line per check, `OK`, `WARN` or `--` (optional or does not apply), with a one-line fix
 under each warning. The whole report fits on one screen. Exit code 1 if anything is WARN.
 
-The only network traffic is the package check: it asks PyPI and npm about one well-known
-package name each, exactly like the packages detector does (privacy.py).
+The only network traffic is the package checks: they ask PyPI and npm about one well-known
+package name each, and OSV about one version of it, exactly like the packages and
+vulnerabilities detectors do (privacy.py).
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from zero_token_guard.commit_email import OK as EMAIL_OK
 from zero_token_guard.commit_email import SKIP as EMAIL_SKIP
 from zero_token_guard.commit_email import check_commit_email
 from zero_token_guard.config import DETECTOR_NAMES, Config, load_config
-from zero_token_guard.detectors import packages
+from zero_token_guard.detectors import osv, packages
 from zero_token_guard.git_hook import HOOK_NAME, hooks_dir, is_ours
 from zero_token_guard.install import (
     SettingsError,
@@ -37,6 +38,8 @@ OK, WARN, INFO = "OK", "WARN", "--"
 
 #: Asked to check that the registries answer: small, old and never going away.
 PROBES = ((packages.PYPI, "six"), (packages.NPM, "is-number"))
+#: Asked to check that OSV answers (#48).
+OSV_PROBE = (packages.PYPI, "six", "1.16.0")
 
 
 @dataclass(frozen=True)
@@ -152,6 +155,27 @@ def check_registries(config: Config, registry: packages.Registry | None = None) 
     )
 
 
+def check_vulnerability_database(
+    config: Config, database: osv.VulnerabilityDatabase | None = None
+) -> Check:
+    name = "vulnerability database"
+    if osv.DETECTOR_NAME in config.disabled:
+        return Check(INFO, name, "not used: the vulnerabilities detector is off")
+    database = database or osv.default_database()
+    try:
+        answer = database.query([OSV_PROBE])
+    except Exception:
+        answer = None
+    if answer is not None:
+        return Check(OK, name, "OSV answered")
+    return Check(
+        WARN,
+        name,
+        "OSV did not answer, so known-vulnerability checks are skipped",
+        "check the internet connection or proxy; every other check still works offline",
+    )
+
+
 def check_email(cwd: Path, config: Config) -> Check:
     name = "commit email"
     try:
@@ -177,6 +201,7 @@ def run_checks(
     env: Mapping[str, str] | None = None,
     registry: packages.Registry | None = None,
     which=shutil.which,
+    database: osv.VulnerabilityDatabase | None = None,
 ) -> list[Check]:
     env = os.environ if env is None else env
     config = load_config(cwd, env)
@@ -187,6 +212,7 @@ def run_checks(
         check_git_hook(cwd),
         *check_config(config, cwd),
         check_registries(config, registry),
+        check_vulnerability_database(config, database),
         check_email(cwd, config),
     ]
 
@@ -209,7 +235,8 @@ def run_doctor(
     env: Mapping[str, str] | None = None,
     registry: packages.Registry | None = None,
     which=shutil.which,
+    database: osv.VulnerabilityDatabase | None = None,
 ) -> int:
-    checks = run_checks(cwd or Path.cwd(), env, registry, which)
+    checks = run_checks(cwd or Path.cwd(), env, registry, which, database)
     out.write(format_report(checks))
     return 1 if any(check.status == WARN for check in checks) else 0

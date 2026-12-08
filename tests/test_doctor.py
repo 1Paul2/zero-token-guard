@@ -114,8 +114,11 @@ def test_program_found(tmp_path, command, found):
 def test_defaults(project, env):
     found = checks(project, env)
     assert found["config"].status == OK and "defaults" in found["config"].detail
-    assert found["detectors"].detail == "secrets, personal-data, packages, python, javascript"
+    assert found["detectors"].detail == (
+        "secrets, personal-data, packages, vulnerabilities, python, javascript"
+    )
     assert found["package registries"].status == OK
+    assert found["vulnerability database"].status == OK
 
 
 def test_a_broken_config(project, env):
@@ -133,6 +136,23 @@ def test_turned_off_detectors(project, env):
 def test_a_registry_that_does_not_answer(project, env):
     registry = checks(project, env, registry=Offline())["package registries"]
     assert registry.status == WARN and registry.detail.startswith("PyPI did not answer")
+
+
+class OsvOffline:
+    def query(self, keys):
+        return None
+
+
+def test_osv_that_does_not_answer(project, env):
+    found = checks(project, env, database=OsvOffline())["vulnerability database"]
+    assert found.status == WARN and found.detail.startswith("OSV did not answer")
+    assert doctor(project, env, database=OsvOffline())[0] == 1
+
+
+def test_osv_is_not_asked_when_its_detector_is_off(project, env):
+    config = "[detectors]\nvulnerabilities = false\n"
+    (project / CONFIG_NAME).write_text(config, encoding="utf-8")
+    assert checks(project, env, database=OsvOffline())["vulnerability database"].status == INFO
 
 
 # --- git: pre-commit check and commit email -------------------------------------------------

@@ -38,15 +38,17 @@ It is not a server or a background program: the hook runs for a moment after eac
 - **Three built-in detectors**, with no external tools required:
   - secrets and personal data (API keys, tokens, passwords, personal emails...), always masked
     in the output;
-  - hallucinated packages in `requirements.txt`, `pyproject.toml` and `package.json`;
+  - hallucinated packages in `requirements.txt`, `pyproject.toml` and `package.json`, and
+    pinned versions with known vulnerabilities (from the public [OSV](https://osv.dev)
+    database);
   - vulnerability rules for Python and JavaScript/TypeScript, mapped to CWE and OWASP Top 10.
 - **Zero tokens when clean**, and a single short message when there is a real problem.
 - **Pre-commit check** for code you write or paste yourself, plus a warning when your commits
   would publish a personal email address.
 - **One-command installer** (`zero-token-guard install`) that adds the hook without breaking
   your existing Claude Code settings, and a `doctor` command to check the setup.
-- **Private by design**: your code never leaves your machine; only package names are sent to
-  PyPI/npm to check that they exist.
+- **Private by design**: your code never leaves your machine; only package names (and pinned
+  versions) are sent to PyPI, npm and OSV.
 - Python standard library only, on Windows, macOS and Linux.
 
 ## Privacy
@@ -56,16 +58,17 @@ zero-token-guard is built so that it can never leak what it protects:
 - **Your code never leaves your machine.** Every check runs locally.
 - **The only network traffic** is the name (and, for known-vulnerability checks, the version)
   of the packages listed in your dependency files, sent to the public PyPI and npm registries
-  to check that they exist. No file content, no paths, no telemetry. A test makes sure no
+  to check that they exist, and to the public [OSV](https://osv.dev) database to look up
+  known vulnerabilities. No file content, no paths, no telemetry. A test makes sure no
   other part of the code can use the network.
 - **Secrets are never printed in full.** The message sent to Claude contains only the location
   and the rule (`config.py:3  ZTG-SEC-001 AWS access key (CWE-798)  ...`), never the value.
   Where a value has to be shown, it is masked: `AKIA****PLE`.
 - **Warnings** name the check that failed and the type of error, never the error text.
-- **The only files it writes** are two small caches in your user cache folder, outside the
+- **The only files it writes** are small caches in your user cache folder, outside the
   repository: hashes of findings already reported in the current session (so they are not
-  repeated), and the registry answers for package names (exists or not, first release date).
-  They never store code or secrets.
+  repeated), the registry answers for package names (exists or not, first release date) and
+  the OSV answers for pinned versions (advisory IDs). They never store code or secrets.
 
 ## Installing the hook
 
@@ -158,15 +161,16 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: secrets, personal-data, packages, python, javascript
+OK    detectors: secrets, personal-data, packages, vulnerabilities, python, javascript
 OK    package registries: PyPI and npm answered
+OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
 ```
 
 It checks whether the Claude Code hook is installed in this project, globally, or in both,
 and whether the program it runs still exists. It also checks the pre-commit check, the config
-file, the active detectors, the package registries (by asking about one well-known package
-name, nothing else) and the commit email. The exit code is 1 when something needs attention.
+file, the active detectors, the package registries and OSV (by asking about one well-known
+package name and version, nothing else) and the commit email. The exit code is 1 when something needs attention.
 
 ## Manual scans
 
@@ -216,7 +220,8 @@ ignore = ["generated/", "*.min.js", "docs/legacy/"]  # files and folders never s
 [detectors]              # every built-in detector is on by default
 secrets = true
 personal-data = true
-packages = true          # the only one that uses the network (package names only)
+packages = true          # uses the network: package names only
+vulnerabilities = true   # uses the network: names and pinned versions only
 python = true
 javascript = true
 
@@ -257,7 +262,7 @@ What the built-in rules cover today. Every rule is explained in [docs/rules.md](
 |---|---|---|
 | A01 Broken Access Control | Covered | [7 rules](docs/rules.md): ZTG-PII ×7 |
 | A02 Security Misconfiguration | Covered | [ZTG-PY-006](docs/rules.md#ztg-py-006-debug-mode-hardcoded-on) |
-| A03 Software Supply Chain Failures | Covered | [ZTG-PKG-001](docs/rules.md#ztg-pkg-001-package-does-not-exist), [ZTG-PKG-002](docs/rules.md#ztg-pkg-002-package-is-very-new), [ZTG-PKG-003](docs/rules.md#ztg-pkg-003-name-close-to-a-popular-package) |
+| A03 Software Supply Chain Failures | Covered | [ZTG-PKG-001](docs/rules.md#ztg-pkg-001-package-does-not-exist), [ZTG-PKG-002](docs/rules.md#ztg-pkg-002-package-is-very-new), [ZTG-PKG-003](docs/rules.md#ztg-pkg-003-name-close-to-a-popular-package), [ZTG-PKG-004](docs/rules.md#ztg-pkg-004-dependency-version-has-known-vulnerabilities) |
 | A04 Cryptographic Failures | Covered | [ZTG-SEC-010](docs/rules.md#ztg-sec-010-private-key) |
 | A05 Injection | Covered | [7 rules](docs/rules.md): ZTG-JS ×4, ZTG-PY ×3 |
 | A06 Insecure Design | Out of scope | A flaw in the plan of the app (threat model, business limits), not in a line |
