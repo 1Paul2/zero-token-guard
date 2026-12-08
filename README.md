@@ -179,6 +179,8 @@ It checks whether the Claude Code hook is installed in this project, globally, o
 and whether the program it runs still exists. It also checks the pre-commit check, the config
 file, the active detectors, the package registries and OSV (by asking about one well-known
 package name and version, nothing else) and the commit email. The exit code is 1 when something needs attention.
+What each warning means, and what to try when the hook does not run, is in
+[docs/faq.md](docs/faq.md#troubleshooting).
 
 ## Manual scans
 
@@ -313,6 +315,8 @@ What the built-in rules cover today. Every rule is explained in [docs/rules.md](
 
 ## Learn more
 
+- [docs/faq.md](docs/faq.md): common questions (privacy, false positives, skipping a finding,
+  Windows) and what to do when the hook does not run.
 - [docs/rules.md](docs/rules.md): every rule, with an example and how to fix it.
 - [docs/performance.md](docs/performance.md): how long the hook takes after an edit (about
   0.2 seconds for a normal file).
