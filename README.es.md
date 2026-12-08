@@ -93,8 +93,9 @@ zero-token-guard está hecho para que nunca pueda filtrar lo que protege:
 - **Los únicos archivos que escribe** son pequeñas cachés en tu carpeta de caché de usuario,
   fuera del repositorio: hashes de los hallazgos ya reportados en la sesión actual (para no
   repetirlos), las respuestas de los registros sobre nombres de paquetes (si existe, fecha de
-  la primera versión) y las respuestas de OSV para versiones fijadas (IDs de avisos). Nunca
-  guardan código ni secretos.
+  la primera versión), las respuestas de OSV para versiones fijadas (IDs de avisos) y, durante
+  5 minutos después de una consulta fallida, la hora hasta la que se omiten las revisiones de
+  red. Nunca guardan código ni secretos.
 
 ## Instalar el hook
 
