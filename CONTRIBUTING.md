@@ -87,7 +87,10 @@ Add your result to the table at the end of that page, especially on macOS or Lin
   the page is out of date.
 - **Never print full secrets** (mask them) and never send user code over the network.
 - **Cross-platform.** Think about Windows paths (backslashes, spaces) and UTF-8.
-- **Code, comments and documentation in English.**
+- **Code, comments and documentation in English.** The one exception is `README.es.md`, the
+  Spanish README: when you change `README.md`, change it too (or ask for help with the
+  translation in the pull request). A test checks that both have the same sections, commands
+  and benchmark numbers.
 
 ## Never copy code or text without the right to use it
 

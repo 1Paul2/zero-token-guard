@@ -1,5 +1,7 @@
 # zero-token-guard
 
+**English** | [Español](README.es.md)
+
 **Security for AI coding agents that costs zero tokens when your code is clean.**
 
 > **Status: work in progress, not ready for use.** Nothing below is available yet; this page
