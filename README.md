@@ -4,6 +4,8 @@
 
 **Security for AI coding agents that costs zero tokens when your code is clean.**
 
+![Demo: Claude writes an SQL query with an f-string, zero-token-guard reports SQL injection, Claude switches to a parameterized query, and the next edits produce no output](docs/demo.svg)
+
 > **Status: work in progress, not ready for use.** Nothing below is available yet; this page
 > describes what is being built. Follow the [milestones](https://github.com/1Paul2/zero-token-guard/milestones)
 > to see progress.
