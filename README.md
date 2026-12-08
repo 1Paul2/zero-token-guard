@@ -271,7 +271,7 @@ What the built-in rules cover today. Every rule is explained in [docs/rules.md](
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client) |
 
-**[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 10 of 25 covered, 12 cannot be found by reading Python or JavaScript code.
+**[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 10 of 25 covered; the other 15 cannot be found reliably by reading Python or JavaScript code (the reason is in the table).
 
 | # | Weakness | Status | Rules or reason |
 |---|---|---|---|
@@ -286,20 +286,20 @@ What the built-in rules cover today. Every rule is explained in [docs/rules.md](
 | 9 | CWE-78 OS command injection | Covered | [ZTG-JS-003](docs/rules.md#ztg-js-003-os-command-injection), [ZTG-PY-003](docs/rules.md#ztg-py-003-os-command-injection) |
 | 10 | CWE-94 Code injection | Covered | [ZTG-JS-001](docs/rules.md#ztg-js-001-code-injection-with-evalfunction), [ZTG-PY-002](docs/rules.md#ztg-py-002-code-injection-with-evalexec) |
 | 11 | CWE-120 Classic buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
-| 12 | CWE-434 Unrestricted upload of dangerous files | Not yet | Planned in [#47](https://github.com/1Paul2/zero-token-guard/issues/47) |
+| 12 | CWE-434 Unrestricted upload of dangerous files | Out of scope | Depends on how the server stores and serves the file; a client file name in a path is reported as CWE-22 |
 | 13 | CWE-476 NULL pointer dereference | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 14 | CWE-121 Stack-based buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 15 | CWE-502 Deserialization of untrusted data | Covered | [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization) |
 | 16 | CWE-122 Heap-based buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 17 | CWE-863 Incorrect authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
-| 18 | CWE-20 Improper input validation | Not yet | Planned in [#47](https://github.com/1Paul2/zero-token-guard/issues/47) |
+| 18 | CWE-20 Improper input validation | Out of scope | A whole family of checks, not one line; its concrete cases (injection, path traversal, SSRF) have rules |
 | 19 | CWE-284 Improper access control | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 20 | CWE-200 Exposure of sensitive information | Covered | [7 rules](docs/rules.md): ZTG-PII ×7 |
 | 21 | CWE-306 Missing authentication for a critical function | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 22 | CWE-918 Server-side request forgery | Covered | [ZTG-JS-009](docs/rules.md#ztg-js-009-server-side-request-forgery), [ZTG-PY-010](docs/rules.md#ztg-py-010-server-side-request-forgery) |
 | 23 | CWE-77 Command injection | Covered | [ZTG-JS-003](docs/rules.md#ztg-js-003-os-command-injection), [ZTG-PY-003](docs/rules.md#ztg-py-003-os-command-injection) |
 | 24 | CWE-639 Authorization bypass through a user-controlled key | Out of scope | Depends on who may do what in the app; the code alone does not show it |
-| 25 | CWE-770 Resources allocated without limits | Not yet | Planned in [#47](https://github.com/1Paul2/zero-token-guard/issues/47) |
+| 25 | CWE-770 Resources allocated without limits | Out of scope | Limits are set in the server, proxy or framework settings, not in the code that uses the resource |
 
 <!-- coverage:end -->
 

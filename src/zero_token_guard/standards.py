@@ -5,8 +5,8 @@ The coverage table in the README is generated from this module and the rule regi
 
 An entry is covered when a rule reports that CWE, or a more specific one that MITRE lists as
 its child (for example eval injection, CWE-95, is a kind of code injection, CWE-94). Entries
-that cannot be found by reading Python or JavaScript code say why; the rest are open work
-(#46, #47).
+that cannot be found by reading Python or JavaScript code say why. Every other entry has at
+least one rule (#46, #47); a test keeps it that way.
 """
 
 from __future__ import annotations
@@ -72,6 +72,12 @@ OUT_OF_SCOPE: dict[str, str] = {
     "CWE-284": AUTHORIZATION,
     "CWE-306": AUTHORIZATION,
     "CWE-639": AUTHORIZATION,
+    "CWE-434": "Depends on how the server stores and serves the file; a client file name in a "
+    "path is reported as CWE-22",
+    "CWE-20": "A whole family of checks, not one line; its concrete cases (injection, path "
+    "traversal, SSRF) have rules",
+    "CWE-770": "Limits are set in the server, proxy or framework settings, not in the code that "
+    "uses the resource",
     "A06": "A flaw in the plan of the app (threat model, business limits), not in a line",
 }
 
