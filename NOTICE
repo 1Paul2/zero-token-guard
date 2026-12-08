@@ -16,8 +16,12 @@ If a pattern or text is ever adapted from one of them, its license notice is add
 
 - OpenSSF "Security-Focused Guide for AI Code Assistant Instructions"
   (https://best.openssf.org/Security-Focused-Guide-for-AI-Code-Assistant-Instructions).
-  Inspiration for the minimal CLAUDE.md snippet. Its license will be checked and recorded
-  here before any wording based on it is added (issue #31).
+  by the OpenSSF Best Practices and AI/ML Working Groups, licensed under the Creative
+  Commons Attribution 4.0 International license (CC BY 4.0,
+  https://creativecommons.org/licenses/by/4.0/). The security snippet for CLAUDE.md
+  (src/zero_token_guard/claude_snippet.md) is based on the guide's recommendations: the
+  wording is our own, shortened and adapted to the rules zero-token-guard checks. No text
+  was copied from the guide.
 
 Rules are written from public standards: OWASP Top 10, OWASP Cheat Sheet Series and
 MITRE CWE.
