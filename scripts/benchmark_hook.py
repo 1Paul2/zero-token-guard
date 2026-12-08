@@ -218,10 +218,19 @@ def main(argv: list[str]) -> int:
             label = f"{name}, {count} packages"
             measure(f"{label}, answers cached", "-", path, clean_env)
             measure(
-                f"{label}, offline (nothing cached)",
+                f"{label}, offline, first edit (nothing cached)",
                 "-",
                 path,
                 lambda: env_for(Path(tempfile.mkdtemp(dir=tmp)), offline=True, project=project),
+            )
+            # After one failure, the hook skips the network for a few minutes (#94).
+            offline_cache = Path(tempfile.mkdtemp(dir=tmp))
+            run_hook(path, env_for(offline_cache, offline=True, project=project))
+            measure(
+                f"{label}, offline, next edits",
+                "-",
+                path,
+                lambda cache=offline_cache: env_for(cache, offline=True, project=project),
             )
             if args.network:
                 # Real answers can report old versions with known vulnerabilities (exit 2):

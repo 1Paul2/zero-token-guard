@@ -87,7 +87,9 @@ zero-token-guard is built so that it can never leak what it protects:
 - **The only files it writes** are small caches in your user cache folder, outside the
   repository: hashes of findings already reported in the current session (so they are not
   repeated), the registry answers for package names (exists or not, first release date) and
-  the OSV answers for pinned versions (advisory IDs). They never store code or secrets.
+  the OSV answers for pinned versions (advisory IDs), and for 5 minutes after a failed
+  lookup, the time until which the network checks are skipped. They never store code or
+  secrets.
 
 ## Installing the hook
 
