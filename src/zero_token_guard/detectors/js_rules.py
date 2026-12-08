@@ -23,6 +23,8 @@ Rules (`.js .jsx .ts .tsx .mjs .cjs`):
 - ZTG-JS-008 A file sent, read, written or deleted at a path taken from the request
   (`res.sendFile(req.query.file)`, `fs.readFile(path.join(dir, req.params.name))`), also
   through a variable declared from it. `{ root: folder }` and `path.basename` count as checks.
+- ZTG-JS-009 A URL taken from the request fetched by the server (`fetch`, `axios`, `got`,
+  `http.get`), unless the scheme and host are written in the code.
 
 Known limits of the approach:
 - Values are not followed through variables: `const q = \\`SELECT ${id}\\`; db.query(q)` is
@@ -109,6 +111,15 @@ PATH_RULE = _register(
     "serve files from a fixed folder with res.sendFile(name, { root: folder }), or keep only "
     "path.basename(name)",
     "Input_Validation_Cheat_Sheet",
+)
+SSRF_RULE = _register(
+    "ZTG-JS-009",
+    "Server-side request forgery",
+    "CWE-918",
+    "A01",
+    "never fetch a URL taken from the request; keep a fixed base URL or check the host "
+    "against a list of allowed hosts",
+    "Server_Side_Request_Forgery_Prevention_Cheat_Sheet",
 )
 STACK_RULE = _register(
     "ZTG-JS-007",
@@ -493,6 +504,27 @@ FILE_CALL = re.compile(
 )
 #: `{ root: folder }`: Express then refuses paths that leave the folder.
 ROOT_OPTION = re.compile(r"\broot\s*:")
+#: HTTP clients that fetch the URL in their first argument.
+FETCH_CALL = re.compile(
+    r"(?<![\w$.])(?:fetch|axios(?:\s*\.\s*(?:get|post|put|patch|delete|head|request))?"
+    r"|got(?:\s*\.\s*(?:get|post|put|patch|delete|head))?|https?\s*\.\s*(?:get|request))\s*\("
+)
+#: A URL whose scheme and host are written in the code: only the path can change.
+FIXED_HOST = re.compile(r"""^\s*['"`][a-z][a-z0-9+.\-]*://[^/'"`$]+/""", re.IGNORECASE)
+
+
+def _first_argument(views: Views, start: int, end: int) -> int:
+    """Where the first argument of a call ends (its top-level comma, or `end`)."""
+    depth = 0
+    for j in range(start, end):
+        char = views.code[j]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "," and depth == 0:
+            return j
+    return end
 
 
 def _blank_brackets(code: str) -> str:
@@ -518,6 +550,8 @@ def _input_names(views: Views) -> set[str]:
         value = _blank_brackets(match.group("value"))
         if not REQUEST_INPUT.search(value) or PATH_CHECK.search(value):
             continue
+        if FIXED_HOST.match(views.text[match.start("value") : match.end("value")]):
+            continue  # `https://api.example.com/users/${req.params.id}`: only the path changes
         if match.group("name"):
             names.add(match.group("name"))
         for part in (match.group("names") or "").split(","):
@@ -611,6 +645,17 @@ class JavaScriptRulesDetector(Detector):
             inputs = _input_names(views) if inputs is None else inputs
             if _carries_input(arguments, inputs):
                 report(PATH_RULE, match.start())
+
+        for match in FETCH_CALL.finditer(code):
+            span = _call_arguments(views, match.end())
+            if span is None:
+                continue
+            start, end = span[0], _first_argument(views, *span)
+            if FIXED_HOST.match(text[start:end]):
+                continue
+            inputs = _input_names(views) if inputs is None else inputs
+            if _carries_input(_with_templates(views, start, end), inputs):
+                report(SSRF_RULE, match.start())
 
         findings.sort(key=lambda f: (f.line, f.rule_id))
         return findings

@@ -51,6 +51,7 @@ OWASP_BY_CWE: dict[str, str] = {
     "CWE-502": "A08",  # deserialization of untrusted data
     "CWE-798": "A07",  # hard-coded credentials
     "CWE-829": "A08",  # functionality from an untrusted control sphere
+    "CWE-918": "A01",  # server-side request forgery
     "CWE-1357": "A03",  # reliance on an insufficiently trustworthy component
     "CWE-1395": "A03",  # dependency on a vulnerable third-party component
 }

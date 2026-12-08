@@ -25,7 +25,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 9)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 10)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -326,6 +326,39 @@ def test_path_traversal_reported(code):
     ],
 )
 def test_path_traversal_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-009 server-side request forgery (#47) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const r = await fetch(req.query.url);",
+        "axios.get(req.body.webhook).then(done);",
+        "const { target } = req.query;\nhttps.get(target, onResponse);",
+        "got(`${req.query.base}/api/users`);",
+        "axios({ url: req.body.url, method: 'get' });",
+    ],
+)
+def test_ssrf_reported(code):
+    assert ids(code + "\n") == ["ZTG-JS-009"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        # the scheme and host are fixed: only the path or the query changes
+        "fetch(`https://api.example.com/users/${req.params.id}`);",
+        "const url = `https://api.example.com/users/${req.params.id}`;\nfetch(url);",
+        "fetch('https://api.example.com/u/' + req.params.id);",
+        "axios.get('https://api.example.com/search', { params: { q: req.query.q } });",
+        "fetch(ALLOWED[req.query.site]);",  # picks from a fixed set
+        "fetch(url);",
+    ],
+)
+def test_ssrf_not_reported(code):
     assert ids(code + "\n") == []
 
 

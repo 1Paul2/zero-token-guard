@@ -18,6 +18,8 @@ Rules:
 - ZTG-PY-009 A file opened, sent, saved or deleted at a path taken from the request
   (`open(request.args["f"])`, `send_file(name)` for a route parameter, an upload saved under
   the client's file name).
+- ZTG-PY-010 A URL taken from the request fetched by the server (`requests.get(url)`,
+  `httpx`, `urlopen`), unless the scheme and host are written in the code.
 
 Input from the request is followed through variables of the same function, f-strings,
 `os.path.join` and `/`; any other call (`secure_filename`, `basename`) counts as a check.
@@ -115,6 +117,15 @@ PATH_RULE = _register(
     "folder, e.g. send_from_directory(folder, name)",
     "Input_Validation_Cheat_Sheet",
 )
+SSRF_RULE = _register(
+    "ZTG-PY-010",
+    "Server-side request forgery",
+    "CWE-918",
+    "A01",
+    "never fetch a URL taken from the request; keep a fixed base URL or check the host "
+    "against a list of allowed hosts",
+    "Server_Side_Request_Forgery_Prevention_Cheat_Sheet",
+)
 
 SQL_METHODS = frozenset(
     {"execute", "executemany", "executescript", "mogrify", "raw", "read_sql", "read_sql_query"}
@@ -188,6 +199,13 @@ FILE_FUNCTIONS = {
 PATH_METHODS = frozenset(
     {"read_text", "read_bytes", "write_text", "write_bytes", "unlink", "rmdir", "open"}
 )
+#: HTTP clients that fetch the URL they get: `requests.get(url)`, `httpx.post(url)`.
+HTTP_CLIENTS = frozenset({"requests", "httpx"})
+HTTP_CLIENT_METHODS = frozenset(
+    {"get", "post", "put", "patch", "delete", "head", "options", "request", "stream"}
+)
+#: A URL whose scheme and host are written in the code: only the path can change.
+FIXED_HOST = re.compile(r"^[a-z][a-z0-9+.\-]*://[^/{}]+/", re.IGNORECASE)
 
 #: Settings files where DEBUG = True is fine.
 DEV_SETTINGS_WORDS = ("dev", "local", "test", "debug", "example", "sample")
@@ -319,6 +337,39 @@ def _route_parameters(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
     arguments = node.args
     names = {a.arg for a in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]}
     return found & names
+
+
+def _url_argument(node: ast.Call, name: str, owner: str) -> ast.expr | None:
+    """The URL fetched by `requests.get(url)`, `httpx.request("GET", url)` or
+    `urllib.request.urlopen(url)`; None for any other call."""
+    if name == "urlopen":
+        index = 0
+    elif owner in HTTP_CLIENTS and name in HTTP_CLIENT_METHODS:
+        index = 1 if name == "request" else 0
+    else:
+        return None
+    if len(node.args) > index:
+        return node.args[index]
+    return _keyword(node, "url")
+
+
+def _fixed_host(node: ast.AST) -> bool:
+    """`f"https://api.example.com/users/{user_id}"`: the input only changes the path."""
+    if isinstance(node, ast.JoinedStr):
+        first = node.values[0] if node.values else None
+    elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add | ast.Mod):
+        first = node.left
+        while isinstance(first, ast.BinOp) and isinstance(first.op, ast.Add):
+            first = first.left
+    elif isinstance(node, ast.Call) and _name(node.func) == "format":
+        first = node.func.value if isinstance(node.func, ast.Attribute) else None
+    else:
+        return False
+    return (
+        isinstance(first, ast.Constant)
+        and isinstance(first.value, str)
+        and bool(FIXED_HOST.match(first.value))
+    )
 
 
 def _keyword(call: ast.Call, name: str) -> ast.expr | None:
@@ -479,6 +530,13 @@ class _Visitor(ast.NodeVisitor):
             )
         return False
 
+    def _fixed_url(self, node: ast.AST, depth: int = 0) -> bool:
+        """`_fixed_host`, also through variables: `url = f"https://api.example.com/{id}"`."""
+        if isinstance(node, ast.Name) and depth <= MAX_DEPTH:
+            values = self.scopes[-1].assigned.get(node.id)
+            return bool(values) and all(self._fixed_url(value, depth + 1) for value in values)
+        return _fixed_host(node)
+
     def _opens_input_path(self, node: ast.Call, name: str, owner: str) -> bool:
         first = node.args[0] if node.args else _keyword(node, "path")
         if name in FILE_FUNCTIONS.get(owner, ()) and (owner or isinstance(node.func, ast.Name)):
@@ -500,6 +558,10 @@ class _Visitor(ast.NodeVisitor):
 
         if self._opens_input_path(node, name, owner):
             self._report(PATH_RULE, node)
+
+        url = _url_argument(node, name, owner)
+        if url is not None and not self._fixed_url(url) and self._from_request(url):
+            self._report(SSRF_RULE, node)
 
         if name in SQL_METHODS and isinstance(node.func, ast.Attribute) and first is not None:
             query = first
