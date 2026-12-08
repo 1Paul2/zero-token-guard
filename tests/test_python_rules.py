@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-00{n}" for n in range(1, 9)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 10)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -296,6 +296,50 @@ def test_traceback_to_client_reported(line):
 )
 def test_traceback_to_client_not_reported(line):
     assert ids(in_function(line)) == []
+
+
+# --- ZTG-PY-009 path traversal (#47) --------------------------------------------------------
+
+
+def view(body, decorator=""):
+    lines = "\n".join(f"    {line}" for line in body.split("\n"))
+    return f"import os\nfrom flask import request\n\n{decorator}\ndef view(name):\n{lines}\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "decorator"),
+    [
+        ('return open(request.args["f"]).read()', ""),
+        ('path = request.args.get("f")\nreturn send_file(path)', ""),
+        ('return send_file(os.path.join(UPLOADS, request.args["f"]))', ""),
+        ("path = f\"{UPLOADS}/{request.form['file']}\"\nos.remove(path)", ""),
+        ('return (UPLOADS / request.args["f"]).read_text()', ""),
+        ('doc = request.files["doc"]\ndoc.save(os.path.join(UPLOADS, doc.filename))', ""),
+        ("return send_file(name)", '@app.route("/files/<path:name>")'),
+        ('return FileResponse(f"files/{name}")', '@app.get("/files/{name}")'),
+        ('return FileResponse(open(request.GET["f"], "rb"))', ""),
+    ],
+)
+def test_path_traversal_reported(body, decorator):
+    assert ids(view(body, decorator)) == ["ZTG-PY-009"]
+
+
+@pytest.mark.parametrize(
+    ("body", "decorator"),
+    [
+        ('path = secure_filename(request.args["f"])\nreturn send_file(f"{UPLOADS}/{path}")', ""),
+        ('return send_from_directory(UPLOADS, request.args["f"])', ""),  # checks the path itself
+        ('doc = request.files["doc"]\ndoc.save(UPLOADS / secure_filename(doc.filename))', ""),
+        ('return open(os.path.basename(request.args["f"]))', ""),
+        ('return open(REPORTS[request.args["k"]])', ""),  # picks from a fixed set
+        ("return send_file(name)", ""),  # not a route parameter
+        ("return send_file(FILES[name])", '@app.route("/files/<int:name>")'),
+        ('return open("data.txt").read() + request.args["x"]', ""),
+        ('user.save(request.form["name"])', ""),  # a model, not an uploaded file
+    ],
+)  # fmt: skip
+def test_path_traversal_not_reported(body, decorator):
+    assert ids(view(body, decorator)) == []
 
 
 # --- output ---------------------------------------------------------------------------------

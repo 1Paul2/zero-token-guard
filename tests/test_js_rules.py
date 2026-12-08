@@ -25,7 +25,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-00{n}" for n in range(1, 8)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 9)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -291,6 +291,41 @@ def test_stack_to_client_reported(code):
     ],
 )
 def test_stack_to_client_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-008 path traversal (#47) --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "res.sendFile(req.query.file);",
+        "res.download(path.join(__dirname, 'uploads', req.params.name));",
+        "fs.readFile(`./data/${req.query.name}`, cb);",
+        "const file = req.query.file;\nres.sendFile(file);",
+        "const { name } = req.body;\nfs.unlinkSync(path.join(UPLOADS, name));",
+        "await fs.promises.writeFile(dir + '/' + req.body.filename, data);",
+    ],
+)
+def test_path_traversal_reported(code):
+    assert ids(code + "\n") == ["ZTG-JS-008"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "res.sendFile(req.params.name, { root: PUBLIC_DIR });",  # Express keeps it in the folder
+        "res.sendFile(path.join(UPLOADS, path.basename(req.query.file)));",
+        "const file = path.basename(req.query.file);\nres.sendFile(path.join(UPLOADS, file));",
+        "res.sendFile(FILES[req.params.id]);",  # picks from a fixed set
+        "const { id } = req.params;\nres.sendFile(FILES[id]);",
+        "fs.readFile(path.join(__dirname, 'index.html'), cb);",
+        "res.sendFile(file);",
+        "// res.sendFile(req.query.file);",
+    ],
+)
+def test_path_traversal_not_reported(code):
     assert ids(code + "\n") == []
 
 

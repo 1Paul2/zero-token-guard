@@ -37,6 +37,7 @@ OWASP_TOP_10: dict[str, str] = {
 #: Category that lists each CWE in its "List of Mapped CWEs" (OWASP Top 10:2025). A rule
 #: whose CWE is here must use this category; a test checks it.
 OWASP_BY_CWE: dict[str, str] = {
+    "CWE-22": "A01",  # path traversal
     "CWE-78": "A05",  # OS command injection
     "CWE-79": "A05",  # cross-site scripting
     "CWE-89": "A05",  # SQL injection

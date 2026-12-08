@@ -20,6 +20,9 @@ Rules (`.js .jsx .ts .tsx .mjs .cjs`):
   (`logger.info(...)`).
 - ZTG-JS-007 An error's stack trace sent in an HTTP response (`res.send(err.stack)`,
   `res.status(500).json({ stack: err.stack })`).
+- ZTG-JS-008 A file sent, read, written or deleted at a path taken from the request
+  (`res.sendFile(req.query.file)`, `fs.readFile(path.join(dir, req.params.name))`), also
+  through a variable declared from it. `{ root: folder }` and `path.basename` count as checks.
 
 Known limits of the approach:
 - Values are not followed through variables: `const q = \\`SELECT ${id}\\`; db.query(q)` is
@@ -97,6 +100,15 @@ LOG_SECRET_RULE = _register(
     "A09",
     "log that the value was used, never the value itself; mask it if it must be identified",
     "Logging_Cheat_Sheet",
+)
+PATH_RULE = _register(
+    "ZTG-JS-008",
+    "Path traversal",
+    "CWE-22",
+    "A01",
+    "serve files from a fixed folder with res.sendFile(name, { root: folder }), or keep only "
+    "path.basename(name)",
+    "Input_Validation_Cheat_Sheet",
 )
 STACK_RULE = _register(
     "ZTG-JS-007",
@@ -407,12 +419,11 @@ def _call_arguments(views: Views, i: int) -> tuple[int, int] | None:
     return None
 
 
-def _top_level_code(views: Views, start: int, end: int) -> str:
-    """The arguments as code, with the inside of nested calls blanked: `mask(token)` and
-    `token.slice(0, 4)` hide the value. `${...}` parts of templates are kept."""
+def _with_templates(views: Views, start: int, end: int) -> str:
+    """The code between `start` and `end`, with the `${...}` parts of templates put back."""
     chars = list(views.code[start:end])
-    for token in views.tokens:  # put back the expressions inside template literals
-        if token.kind == "template" and start <= token.start < end:
+    for token in views.tokens:
+        if token.kind == "template" and start <= token.start and token.end <= end:
             body = views.text[token.start : token.end]
             k = 0
             while (k := body.find("${", k)) != -1:
@@ -421,7 +432,13 @@ def _top_level_code(views: Views, start: int, end: int) -> str:
                 for m in range(k + 2, close):
                     chars[token.start - start + m] = body[m]
                 k = close
-    code = "".join(chars)
+    return "".join(chars)
+
+
+def _top_level_code(views: Views, start: int, end: int) -> str:
+    """The arguments as code, with the inside of nested calls blanked: `mask(token)` and
+    `token.slice(0, 4)` hide the value. `${...}` parts of templates are kept."""
+    code = _with_templates(views, start, end)
     out, depth, previous = [], 0, ""
     for char in code:
         if char == "(" and depth == 0 and (previous.isalnum() or previous in "_$"):
@@ -455,6 +472,68 @@ def _sends_stack(views: Views, start: int, end: int) -> bool:
         re.split(r"\s*\??\.\s*", m.group(0))[-1] == "stack" and "." in m.group(0)
         for m in CHAIN.finditer(code)
     )
+
+
+#: Parts of an Express-style request that the client controls.
+REQUEST_INPUT = re.compile(
+    r"(?<![\w$.])(?:req|request)\s*\.\s*(?:query|params|body|files?|cookies)\b"
+)
+#: `const name = <value>` and `const { a, b: c } = <value>`, up to the end of the statement.
+DECLARATION = re.compile(
+    r"\b(?:const|let|var)\s+(?:(?P<name>[\w$]+)|\{(?P<names>[^}]*)\})\s*=\s*(?P<value>[^;\n]+)"
+)
+#: Calls that check or reduce a path, so the result is no longer the client's raw input.
+PATH_CHECK = re.compile(r"\bbasename\s*\(|\bsanitize\w*\s*\(", re.IGNORECASE)
+#: Express and `fs` functions that send, read, write or delete the file at the path they get.
+FILE_CALL = re.compile(
+    r"(?<![\w$.])(?:(?:res|response)\s*\.\s*(?:sendFile|download)"
+    r"|(?:fs|fsp|fsPromises)(?:\s*\.\s*promises)?\s*\.\s*(?:readFile|readFileSync|createReadStream"
+    r"|writeFile|writeFileSync|createWriteStream|appendFile|appendFileSync|unlink|unlinkSync"
+    r"|rm|rmSync|readdir|readdirSync))\s*\("
+)
+#: `{ root: folder }`: Express then refuses paths that leave the folder.
+ROOT_OPTION = re.compile(r"\broot\s*:")
+
+
+def _blank_brackets(code: str) -> str:
+    """`FILES[req.params.id]`: a value used as a key picks from a fixed set, so it is blanked."""
+    out, depth = [], 0
+    for char in code:
+        if char == "[":
+            depth += 1
+        elif char == "]" and depth:
+            depth -= 1
+            out.append(" ")
+            continue
+        out.append(" " if depth and char != "\n" else char)
+    return "".join(out)
+
+
+def _input_names(views: Views) -> set[str]:
+    """Variables declared from request input anywhere in the file: `const file =
+    req.query.file`, `const { name } = req.body`. A checked value (`path.basename(...)`) is
+    not input any more."""
+    names: set[str] = set()
+    for match in DECLARATION.finditer(_with_templates(views, 0, len(views.code))):
+        value = _blank_brackets(match.group("value"))
+        if not REQUEST_INPUT.search(value) or PATH_CHECK.search(value):
+            continue
+        if match.group("name"):
+            names.add(match.group("name"))
+        for part in (match.group("names") or "").split(","):
+            local = part.split(":")[-1].split("=")[0].strip()
+            if re.fullmatch(r"[\w$]+", local):
+                names.add(local)
+    return names
+
+
+def _carries_input(code: str, names: set[str]) -> bool:
+    """True if `code` holds request input, directly or through a variable from
+    `_input_names`, outside of `[...]` keys."""
+    code = _blank_brackets(code)
+    if REQUEST_INPUT.search(code):
+        return True
+    return any(re.search(rf"(?<![\w$.]){re.escape(n)}(?![\w$])", code) for n in names)
 
 
 class JavaScriptRulesDetector(Detector):
@@ -520,6 +599,18 @@ class JavaScriptRulesDetector(Detector):
             span = _call_arguments(views, match.end())
             if span and _sends_stack(views, *span):
                 report(STACK_RULE, match.start())
+
+        inputs: set[str] | None = None
+        for match in FILE_CALL.finditer(code):
+            span = _call_arguments(views, match.end())
+            if span is None:
+                continue
+            arguments = _with_templates(views, *span)
+            if ROOT_OPTION.search(arguments) or PATH_CHECK.search(arguments):
+                continue
+            inputs = _input_names(views) if inputs is None else inputs
+            if _carries_input(arguments, inputs):
+                report(PATH_RULE, match.start())
 
         findings.sort(key=lambda f: (f.line, f.rule_id))
         return findings
