@@ -117,6 +117,14 @@ Only the zero-token-guard hook and the block between the markers in `CLAUDE.md` 
 removed; every other setting, hook and line stays. A file that held nothing else is deleted,
 so the project looks as it did before `install`. If nothing is installed, nothing changes.
 
+### Other agents: Codex and Gemini CLI
+
+The same `zero-token-guard hook` command also works as a hook for OpenAI Codex (after
+`apply_patch`) and Gemini CLI (after `write_file` and `replace`). The installer only
+configures Claude Code for now. Add the hook by hand, with the settings shown in
+[docs/other-agents.md](docs/other-agents.md), which also explains what was checked for each
+agent.
+
 ## Pre-commit check
 
 The Claude Code hook only sees the files Claude edits. To also check what you write or
