@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 11)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 12)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -376,6 +376,40 @@ def test_ssrf_reported(body, decorator):
 )
 def test_ssrf_not_reported(body):
     assert ids(view(body)) == []
+
+
+# --- ZTG-PY-011 CSRF protection turned off (#47) --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "@csrf_exempt\ndef hook(request):\n    return HttpResponse('ok')\n",
+        "@decorators.csrf_exempt\ndef hook(request):\n    pass\n",
+        "@method_decorator(csrf_exempt, name='dispatch')\nclass Hook(View):\n    pass\n",
+        "WTF_CSRF_ENABLED = False\n",
+        "app.config['WTF_CSRF_ENABLED'] = False\n",
+        "app.config.update(WTF_CSRF_ENABLED=False, DEBUG=False)\n",
+        "class ProductionConfig:\n    WTF_CSRF_ENABLED = False\n",
+    ],
+)
+def test_csrf_off_reported(code):
+    assert ids(code) == ["ZTG-PY-011"]
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        ("class TestingConfig(Config):\n    WTF_CSRF_ENABLED = False\n", "config.py"),
+        ("class DevConfig:\n    WTF_CSRF_ENABLED = False\n", "config.py"),
+        ("WTF_CSRF_ENABLED = False\n", "tests/conftest.py"),  # test settings
+        ("WTF_CSRF_ENABLED = False\n", "settings/local.py"),
+        ("WTF_CSRF_ENABLED = True\n", "config.py"),
+        ("def hook(request):\n    return HttpResponse('csrf_exempt')\n", "views.py"),
+    ],
+)
+def test_csrf_off_not_reported(code, name):
+    assert ids(code, name) == []
 
 
 # --- output ---------------------------------------------------------------------------------

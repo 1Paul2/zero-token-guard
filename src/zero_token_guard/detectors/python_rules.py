@@ -20,6 +20,8 @@ Rules:
   the client's file name).
 - ZTG-PY-010 A URL taken from the request fetched by the server (`requests.get(url)`,
   `httpx`, `urlopen`), unless the scheme and host are written in the code.
+- ZTG-PY-011 CSRF protection turned off: Django's `@csrf_exempt`, Flask-WTF's
+  `WTF_CSRF_ENABLED = False`. Test and development settings are not reported.
 
 Input from the request is followed through variables of the same function, f-strings,
 `os.path.join` and `/`; any other call (`secure_filename`, `basename`) counts as a check.
@@ -126,6 +128,14 @@ SSRF_RULE = _register(
     "against a list of allowed hosts",
     "Server_Side_Request_Forgery_Prevention_Cheat_Sheet",
 )
+CSRF_RULE = _register(
+    "ZTG-PY-011",
+    "CSRF protection turned off",
+    "CWE-352",
+    "A01",
+    "keep CSRF protection on; an API that does not use cookies can send its token in a header",
+    "Cross-Site_Request_Forgery_Prevention_Cheat_Sheet",
+)
 
 SQL_METHODS = frozenset(
     {"execute", "executemany", "executescript", "mogrify", "raw", "read_sql", "read_sql_query"}
@@ -204,6 +214,10 @@ HTTP_CLIENTS = frozenset({"requests", "httpx"})
 HTTP_CLIENT_METHODS = frozenset(
     {"get", "post", "put", "patch", "delete", "head", "options", "request", "stream"}
 )
+#: Settings that turn CSRF protection off when set to False (Flask-WTF).
+CSRF_SETTINGS = frozenset({"WTF_CSRF_ENABLED", "WTF_CSRF_CHECK_DEFAULT"})
+#: Files and config classes for tests or local development, where CSRF may be off.
+NON_PRODUCTION_WORDS = ("test", "dev", "local", "debug", "example", "sample")
 #: A URL whose scheme and host are written in the code: only the path can change.
 FIXED_HOST = re.compile(r"^[a-z][a-z0-9+.\-]*://[^/{}]+/", re.IGNORECASE)
 
@@ -339,6 +353,16 @@ def _route_parameters(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
     return found & names
 
 
+def _names_csrf_setting(target: ast.AST) -> bool:
+    """`WTF_CSRF_ENABLED = ...`, `app.config["WTF_CSRF_ENABLED"] = ...`, `self.WTF_...`."""
+    if isinstance(target, ast.Name | ast.Attribute):
+        return _name(target) in CSRF_SETTINGS
+    if isinstance(target, ast.Subscript):
+        key = target.slice
+        return isinstance(key, ast.Constant) and key.value in CSRF_SETTINGS
+    return False
+
+
 def _url_argument(node: ast.Call, name: str, owner: str) -> ast.expr | None:
     """The URL fetched by `requests.get(url)`, `httpx.request("GET", url)` or
     `urllib.request.urlopen(url)`; None for any other call."""
@@ -411,11 +435,15 @@ class _Visitor(ast.NodeVisitor):
         self.path = path
         self.findings: list[Finding] = []
         self.scopes = [_Scope()]
+        #: Names of the classes around the current node (`class TestingConfig`).
+        self.classes: list[str] = []
 
     # --- scopes ---
 
     def _visit_function(self, node: ast.AST) -> None:
         routed = isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        if routed:
+            self._check_csrf_exempt(node)
         self.scopes.append(_Scope(_route_parameters(node) if routed else None))
         self.generic_visit(node)
         self.scopes.pop()
@@ -424,11 +452,19 @@ class _Visitor(ast.NodeVisitor):
     visit_AsyncFunctionDef = _visit_function
     visit_Lambda = _visit_function
 
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self._check_csrf_exempt(node)
+        self.classes.append(node.name)
+        self.generic_visit(node)
+        self.classes.pop()
+
     def visit_Assign(self, node: ast.Assign) -> None:
         self.generic_visit(node)
         for target in node.targets:
             if isinstance(target, ast.Name):
                 self.scopes[-1].add(target.id, node.value)
+            if _names_csrf_setting(target) and _is_constant(node.value, False):
+                self._report_csrf_off(node)
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         self.generic_visit(node)
@@ -537,6 +573,22 @@ class _Visitor(ast.NodeVisitor):
             return bool(values) and all(self._fixed_url(value, depth + 1) for value in values)
         return _fixed_host(node)
 
+    # --- CSRF protection turned off ---
+
+    def _check_csrf_exempt(self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        for decorator in node.decorator_list:
+            names = [decorator]
+            if isinstance(decorator, ast.Call):  # `@method_decorator(csrf_exempt, ...)`
+                names = [decorator.func, *decorator.args]
+            if any(_name(name) == "csrf_exempt" for name in names):
+                self._report_csrf_off(decorator)
+
+    def _report_csrf_off(self, node: ast.AST) -> None:
+        """Turning CSRF off for tests or local development is normal: those are skipped."""
+        places = [*(p.casefold() for p in self.path.parts[-3:]), *map(str.casefold, self.classes)]
+        if not any(word in place for place in places for word in NON_PRODUCTION_WORDS):
+            self._report(CSRF_RULE, node)
+
     def _opens_input_path(self, node: ast.Call, name: str, owner: str) -> bool:
         first = node.args[0] if node.args else _keyword(node, "path")
         if name in FILE_FUNCTIONS.get(owner, ()) and (owner or isinstance(node.func, ast.Name)):
@@ -558,6 +610,10 @@ class _Visitor(ast.NodeVisitor):
 
         if self._opens_input_path(node, name, owner):
             self._report(PATH_RULE, node)
+
+        # `app.config.update(WTF_CSRF_ENABLED=False)`
+        if any(k.arg in CSRF_SETTINGS and _is_constant(k.value, False) for k in node.keywords):
+            self._report_csrf_off(node)
 
         url = _url_argument(node, name, owner)
         if url is not None and not self._fixed_url(url) and self._from_request(url):

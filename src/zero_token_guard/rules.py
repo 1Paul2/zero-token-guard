@@ -46,6 +46,7 @@ OWASP_BY_CWE: dict[str, str] = {
     "CWE-259": "A07",  # hard-coded password
     "CWE-295": "A07",  # improper certificate validation
     "CWE-321": "A04",  # hard-coded cryptographic key
+    "CWE-352": "A01",  # cross-site request forgery
     "CWE-359": "A01",  # exposure of private personal information
     "CWE-489": "A02",  # active debug code
     "CWE-502": "A08",  # deserialization of untrusted data

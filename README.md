@@ -260,7 +260,7 @@ What the built-in rules cover today. Every rule is explained in [docs/rules.md](
 
 | Category | Status | Rules or reason |
 |---|---|---|
-| A01 Broken Access Control | Covered | [11 rules](docs/rules.md): ZTG-JS ×2, ZTG-PII ×7, ZTG-PY ×2 |
+| A01 Broken Access Control | Covered | [12 rules](docs/rules.md): ZTG-JS ×2, ZTG-PII ×7, ZTG-PY ×3 |
 | A02 Security Misconfiguration | Covered | [ZTG-PY-006](docs/rules.md#ztg-py-006-debug-mode-hardcoded-on) |
 | A03 Software Supply Chain Failures | Covered | [ZTG-PKG-001](docs/rules.md#ztg-pkg-001-package-does-not-exist), [ZTG-PKG-002](docs/rules.md#ztg-pkg-002-package-is-very-new), [ZTG-PKG-003](docs/rules.md#ztg-pkg-003-name-close-to-a-popular-package), [ZTG-PKG-004](docs/rules.md#ztg-pkg-004-dependency-version-has-known-vulnerabilities) |
 | A04 Cryptographic Failures | Covered | [ZTG-SEC-010](docs/rules.md#ztg-sec-010-private-key) |
@@ -271,13 +271,13 @@ What the built-in rules cover today. Every rule is explained in [docs/rules.md](
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client) |
 
-**[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 9 of 25 covered, 12 cannot be found by reading Python or JavaScript code.
+**[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 10 of 25 covered, 12 cannot be found by reading Python or JavaScript code.
 
 | # | Weakness | Status | Rules or reason |
 |---|---|---|---|
 | 1 | CWE-79 Cross-site scripting | Covered | [ZTG-JS-002](docs/rules.md#ztg-js-002-cross-site-scripting-html-from-variables) |
 | 2 | CWE-89 SQL injection | Covered | [ZTG-JS-004](docs/rules.md#ztg-js-004-sql-injection-template-string), [ZTG-PY-001](docs/rules.md#ztg-py-001-sql-injection) |
-| 3 | CWE-352 Cross-site request forgery | Not yet | Planned in [#47](https://github.com/1Paul2/zero-token-guard/issues/47) |
+| 3 | CWE-352 Cross-site request forgery | Covered | [ZTG-PY-011](docs/rules.md#ztg-py-011-csrf-protection-turned-off) |
 | 4 | CWE-862 Missing authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 5 | CWE-787 Out-of-bounds write | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 6 | CWE-22 Path traversal | Covered | [ZTG-JS-008](docs/rules.md#ztg-js-008-path-traversal), [ZTG-PY-009](docs/rules.md#ztg-py-009-path-traversal) |
