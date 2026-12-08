@@ -40,6 +40,7 @@ from zero_token_guard import __version__
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.findings import Finding, Severity
 from zero_token_guard.limits import NETWORK_TIMEOUT
+from zero_token_guard.offline import NetworkMemory
 from zero_token_guard.rules import Rule, register
 from zero_token_guard.session import cache_dir
 
@@ -430,11 +431,13 @@ class PackagesDetector(Detector):
         cache: PackageCache | None = None,
         clock=time.time,
         timeout: float = NETWORK_TIMEOUT,
+        network: NetworkMemory | None = None,
     ) -> None:
         self.registry = registry
         self.cache = cache
         self.clock = clock
         self.timeout = timeout
+        self.network = network
 
     def handles(self, path: Path) -> bool:
         name = path.name.casefold()
@@ -458,11 +461,17 @@ class PackagesDetector(Detector):
             if infos[key] is None and len(to_ask) < MAX_LOOKUPS:
                 to_ask.append(key)
 
-        for key, info in self._ask(registry, to_ask).items():
+        network = self.network or NetworkMemory.default()
+        if to_ask and network.is_offline(now):
+            to_ask = []  # the registries could not be reached a moment ago: do not wait again
+        answers = self._ask(registry, to_ask)
+        for key, info in answers.items():
             infos[key] = info
             if info is not None:
                 cache.put(*key, info, now)
         cache.save()
+        if to_ask and all(answers.get(key) is None for key in to_ask):
+            network.remember_offline(now)  # nothing came back: spare the next checks the wait
 
         findings = []
         for dep in deps:

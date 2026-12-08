@@ -43,6 +43,7 @@ from zero_token_guard.detectors.packages import (
 )
 from zero_token_guard.findings import Finding, Severity
 from zero_token_guard.limits import NETWORK_TIMEOUT
+from zero_token_guard.offline import NetworkMemory
 from zero_token_guard.rules import Rule, register
 from zero_token_guard.session import cache_dir
 
@@ -324,11 +325,13 @@ class VulnerabilitiesDetector(Detector):
         cache: VulnerabilityCache | None = None,
         clock=time.time,
         timeout: float = NETWORK_TIMEOUT,
+        network: NetworkMemory | None = None,
     ) -> None:
         self.database = database
         self.cache = cache
         self.clock = clock
         self.timeout = timeout
+        self.network = network
 
     def handles(self, path: Path) -> bool:
         name = path.name.casefold()
@@ -348,8 +351,11 @@ class VulnerabilitiesDetector(Detector):
             if known[pin.key] is None and len(to_ask) < MAX_QUERIES:
                 to_ask.append(pin.key)
 
-        if to_ask:
+        network = self.network or NetworkMemory.default()
+        if to_ask and not network.is_offline(now):
             answers = self._ask(self.database or default_database(), to_ask)
+            if answers is None:
+                network.remember_offline(now)  # spare the next checks the wait
             for key, ids in (answers or {}).items():
                 if key in known:
                     known[key] = ids
