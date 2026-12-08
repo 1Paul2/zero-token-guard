@@ -561,13 +561,60 @@ def _input_names(views: Views) -> set[str]:
     return names
 
 
-def _carries_input(code: str, names: set[str]) -> bool:
+#: `.test(` of a regex: `ID_PATTERN.test(id)`, `/^[a-z]+$/.test(req.params.id)`.
+REGEX_TEST = re.compile(r"\.\s*test\s*\(")
+#: `const ID_PATTERN = ` right before a regex literal.
+REGEX_DECLARATION = re.compile(r"\b(?:const|let|var)\s+([\w$]+)\s*=\s*$")
+#: Escapes that cannot match `.`, `/` or `\` in an allow-list: digits, word characters, `-`.
+SAFE_ESCAPES = re.compile(r"\\[dw_\-]")
+
+
+def _is_path_safe_allow_list(literal: str) -> bool:
+    """`/^[A-Za-z0-9_-]+$/`: anchored at both ends, and no `.`, `/`, `\\` or negated class,
+    so a value that passes cannot leave a folder."""
+    body = literal[1 : literal.rfind("/")]
+    if len(body) < 2 or not (body.startswith("^") and body.endswith("$")):
+        return False
+    inner = SAFE_ESCAPES.sub("", body[1:-1])
+    return not re.search(r"[./\\]|\[\^", inner)
+
+
+def _checked_values(views: Views) -> set[str]:
+    """Values tested against such an allow-list anywhere in the file, without spaces:
+    `id` in `if (!ID_PATTERN.test(id)) return ...`, or `req.params.id`."""
+    regexes = {t.end: t for t in views.tokens if t.kind == "regex"}
+    safe_names = set()
+    for token in regexes.values():
+        if _is_path_safe_allow_list(views.text[token.start : token.end]):
+            declared = REGEX_DECLARATION.search(views.code[: token.start])
+            if declared:
+                safe_names.add(declared.group(1))
+    checked = set()
+    for match in REGEX_TEST.finditer(views.code):
+        before = views.code[: match.start()].rstrip()
+        token = regexes.get(len(before))  # a regex token ends after its flags
+        name = None if token else re.search(r"(?<![\w$.])([\w$]+)$", before)
+        safe = (
+            token is not None and _is_path_safe_allow_list(views.text[token.start : token.end])
+        ) or (name is not None and name.group(1) in safe_names)
+        span = _call_arguments(views, match.end())
+        if safe and span:
+            checked.add(re.sub(r"\s+", "", views.code[span[0] : span[1]]))
+    return checked
+
+
+# Correccion - Poll: un valor ya validado con una lista permitida anclada no cuenta como entrada
+def _carries_input(code: str, names: set[str], checked: set[str] = frozenset()) -> bool:
     """True if `code` holds request input, directly or through a variable from
-    `_input_names`, outside of `[...]` keys."""
+    `_input_names`, outside of `[...]` keys. Values in `checked` (`_checked_values`) are
+    not input any more."""
     code = _blank_brackets(code)
+    for value in checked:
+        pattern = r"\s*\.\s*".join(re.escape(part) for part in value.split("."))
+        code = re.sub(rf"(?<![\w$.]){pattern}(?![\w$])", " ", code)
     if REQUEST_INPUT.search(code):
         return True
-    return any(re.search(rf"(?<![\w$.]){re.escape(n)}(?![\w$])", code) for n in names)
+    return any(re.search(rf"(?<![\w$.]){re.escape(n)}(?![\w$])", code) for n in names - checked)
 
 
 class JavaScriptRulesDetector(Detector):
@@ -635,6 +682,7 @@ class JavaScriptRulesDetector(Detector):
                 report(STACK_RULE, match.start())
 
         inputs: set[str] | None = None
+        checked: set[str] | None = None
         for match in FILE_CALL.finditer(code):
             span = _call_arguments(views, match.end())
             if span is None:
@@ -643,7 +691,8 @@ class JavaScriptRulesDetector(Detector):
             if ROOT_OPTION.search(arguments) or PATH_CHECK.search(arguments):
                 continue
             inputs = _input_names(views) if inputs is None else inputs
-            if _carries_input(arguments, inputs):
+            checked = _checked_values(views) if checked is None else checked
+            if _carries_input(arguments, inputs, checked):
                 report(PATH_RULE, match.start())
 
         for match in FETCH_CALL.finditer(code):
