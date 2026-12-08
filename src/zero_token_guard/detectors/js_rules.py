@@ -392,9 +392,13 @@ LOG_CALL = re.compile(
     r"(?<![\w$])(?:console|[\w$]*[lL]ogger|log|LOG|_log)\s*\.\s*"
     r"(?:log|info|warn|warning|error|debug|trace|fatal|verbose)\s*\("
 )
-#: `res.send(`, `res.status(500).json(`, `response.end(`, `reply.send(`.
+# Correccion - Poll: acepta cadenas como res.status(...).type(...).send(...) en varias lineas
+#: `res.send(`, `res.status(500).json(`, `response.end(`, `reply.send(`, and longer chains
+#: over several lines: `res.status(code)\n  .type('text/plain')\n  .send(`.
 RESPONSE_CALL = re.compile(
-    r"(?<![\w$.])(?:res|response|reply)\s*(?:\.\s*status\s*\([^()]*\)\s*)?"
+    r"(?<![\w$.])(?:res|response|reply)\s*"
+    r"(?:\.\s*(?:status|code|type|contentType|set|header|setHeader|append|vary)"
+    r"\s*\([^()]*\)\s*)*"
     r"\.\s*(?:send|json|jsonp|end|write)\s*\("
 )
 #: A member chain such as `req.body.password`, not followed by a call.

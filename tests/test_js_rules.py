@@ -275,6 +275,10 @@ def test_secret_in_log_across_lines():
         "res.status(500).json({ error: err.message, stack: err.stack });",
         "response.end(error.stack);",
         "reply.send({ trace: e.stack });",
+        # Found while recording the demo (#106): a longer chain over several lines.
+        "res.status(status)\n  .type('text/plain')\n  .send(\n    `Error: ${err.message}\\n` +\n"
+        "    `${err.stack || ''}`\n  );",
+        "res.set('X-Id', id).status(500).json({ stack: err.stack });",
     ],
 )
 def test_stack_to_client_reported(code):
@@ -288,6 +292,7 @@ def test_stack_to_client_reported(code):
         "logger.error(err.stack); res.status(500).send('error');",  # logged on the server
         "res.send(stack);",  # a variable named stack, not an error's
         "res.json({ error: err.message });",
+        "res.status(500)\n  .type('text/plain')\n  .send('Something went wrong');",
     ],
 )
 def test_stack_to_client_not_reported(code):
