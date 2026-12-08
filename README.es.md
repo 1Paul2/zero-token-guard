@@ -4,6 +4,8 @@
 
 **Seguridad para agentes de programación con IA que no gasta tokens cuando tu código está limpio.**
 
+![Demo: Claude escribe una consulta SQL con un f-string, zero-token-guard reporta inyección SQL, Claude cambia a una consulta parametrizada y las siguientes ediciones no producen salida](docs/demo.svg)
+
 > **Estado: en desarrollo, todavía no está listo para usarse.** Nada de lo que sigue está
 > disponible aún; esta página describe lo que se está construyendo. Sigue los
 > [milestones](https://github.com/1Paul2/zero-token-guard/milestones) para ver el avance.
