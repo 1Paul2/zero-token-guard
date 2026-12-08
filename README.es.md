@@ -6,9 +6,9 @@
 
 ![Demo: Claude escribe una consulta SQL con un f-string, zero-token-guard reporta inyección SQL, Claude cambia a una consulta parametrizada y las siguientes ediciones no producen salida](docs/demo.svg)
 
-> **Estado: en desarrollo, todavía no está listo para usarse.** Nada de lo que sigue está
-> disponible aún; esta página describe lo que se está construyendo. Sigue los
-> [milestones](https://github.com/1Paul2/zero-token-guard/milestones) para ver el avance.
+> **Estado: primera versión (0.1.0).** Funciona y está probado en Windows, macOS y Linux,
+> pero es joven: reporta cualquier cosa que parezca mal en los [issues](https://github.com/1Paul2/zero-token-guard/issues).
+> Lo que cambió en cada versión está en el [changelog](CHANGELOG.md) (en inglés).
 
 Los agentes de programación con IA, como Claude Code, escriben código rápido, pero también
 introducen vulnerabilidades (inyección SQL, claves de API escritas en el código, `shell=True`,
@@ -18,6 +18,16 @@ que revise su propio código gasta tokens en cada revisión.
 zero-token-guard se ejecuta **localmente**, justo después de que el agente edita un archivo, y
 revisa solo ese archivo con detectores deterministas. La revisión no usa IA, así que una edición
 limpia no cuesta nada.
+
+## Instalación
+
+zero-token-guard necesita Python 3.11 o más reciente y no tiene dependencias.
+
+```bash
+pip install zero-token-guard     # o: pipx install zero-token-guard
+zero-token-guard install         # agrega el hook a este proyecto (ver --global más abajo)
+zero-token-guard doctor          # revisa que todo esté en su lugar
+```
 
 ## Cómo funciona
 
@@ -58,7 +68,7 @@ protección. Los tokens se gastan solo para corregir un problema real. La mayor 
 extra de la instalación por defecto viene de las reglas en `CLAUDE.md`, que hacen que Claude
 escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
 
-## Funciones planeadas
+## Funciones
 
 - **Tres detectores incluidos**, sin herramientas externas:
   - secretos y datos personales (claves de API, tokens, contraseñas, correos personales...),
