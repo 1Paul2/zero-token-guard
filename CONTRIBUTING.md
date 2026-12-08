@@ -62,6 +62,10 @@ A pull request is only merged when all three pass. The tests fail when coverage 
 85% (set in `pyproject.toml`; today it is about 95%, branches included). New code comes
 with its tests, so the number should only go up.
 
+Changes to the hook, the installer or the message Claude receives should also pass
+[docs/e2e-checklist.md](docs/e2e-checklist.md), a short test in a real Claude Code session.
+Add your result to the table at the end of that page, especially on macOS or Linux.
+
 ## Make a change
 
 1. Update your copy of `dev` and create a branch from it, named after the issue, for example
