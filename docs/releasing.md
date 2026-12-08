@@ -50,7 +50,7 @@ been uploaded yet, such as `0.1.0rc1`.
 
 1. In a pull request to `dev`:
    - set `__version__` in `src/zero_token_guard/__init__.py` (for example `0.1.0`);
-   - add the version to `CHANGELOG.md`, with the date.
+   - add the version to [`CHANGELOG.md`](../CHANGELOG.md), with the date.
 2. Merge `dev` into `main` with a pull request, as usual.
 3. Create the release from `main`, with the tag `v` + the version and the changelog section
    as its notes:

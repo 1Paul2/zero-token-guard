@@ -1,0 +1,83 @@
+# Changelog
+
+Every version of zero-token-guard, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). Until 1.0, a minor version (0.2, 0.3...) can
+change settings or behaviour; the notes say how.
+
+## [0.1.0] - 2026-12-08
+
+The first version people can install and use (`pip install zero-token-guard`).
+
+### The hook
+
+- A Claude Code `PostToolUse` hook that scans only the file Claude just edited, locally,
+  with deterministic checks. A clean edit ends silently and costs no tokens; a problem is
+  reported in one short line per finding, which Claude reads and fixes.
+- It never breaks the session: internal errors, broken config files and checks that run out
+  of time end with exit 0, and the hook keeps within its time budget (5 seconds by default).
+- The same finding is reported at most twice per session, findings below `high` are not
+  reported by default, and `ztg-ignore: <rule or CWE>` comments accept a risk on one line.
+- Files that are binary or too large, and folders such as `node_modules`, `.venv` and
+  `dist`, are skipped; `ignore` in the config file skips any other path.
+- About 0.2 seconds per edit on a normal file ([docs/performance.md](docs/performance.md)).
+- The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
+  ([docs/other-agents.md](docs/other-agents.md)).
+
+### Checks (53 rules)
+
+- **Secrets** (22 rules): cloud, Git hosting, payment, AI and messaging API keys, private
+  keys, passwords in code and connection URLs, JSON Web Tokens, `.env` files. Values are
+  always masked.
+- **Personal data** (7 rules): personal email addresses, credit card numbers (Luhn-checked),
+  and national ID numbers of several countries.
+- **Dependencies** (4 rules): packages that do not exist (hallucinated), very new packages,
+  names one typo away from a popular package, and pinned versions with known
+  vulnerabilities from the public OSV database.
+- **Python** (11 rules, using `ast`): SQL injection, code injection, OS command injection,
+  TLS verification turned off, unsafe deserialization, debug mode left on (Django settings
+  and Flask `app.run(debug=True)`), secrets in logs, tracebacks sent to the client, path
+  traversal, server-side request forgery and CSRF protection turned off.
+- **JavaScript and TypeScript** (9 rules): code injection, cross-site scripting, OS command
+  injection, SQL injection, TLS verification turned off, secrets in logs, error stacks sent
+  to the client, path traversal and server-side request forgery.
+- Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
+  documented with an example in [docs/rules.md](docs/rules.md). Together they cover 9 of the
+  10 OWASP Top 10:2025 categories and 10 of the CWE Top 25 (2025).
+
+### Commands
+
+- `install` / `uninstall`, for one project or `--global`: adds the hook without touching the
+  rest of the settings file (with a backup), and a 20-line set of security rules to
+  `CLAUDE.md` (`--no-claude-md` to skip them).
+- `install --git-hook`: a pre-commit check for code you write yourself, plus a warning when
+  a commit would publish a personal email address. A `pre-commit` framework hook is included.
+- `scan`: the same checks on demand or in CI (`--staged`, `--min-severity`), with exit codes
+  for CI.
+- `doctor`: checks the installation, the config file, the network checks and the commit
+  email, with a one-line fix for each warning.
+- `.zero-token-guard.toml`: severity threshold, message size, file size limit, time budget,
+  repeat limit, ignored paths, detectors on or off, allowed public addresses.
+
+### Privacy
+
+- Your code never leaves your machine. The only network traffic is package names (and pinned
+  versions) sent to PyPI, npm and OSV; both detectors that use the network can be turned off.
+- Only small caches are written, in the user cache folder: hashes of findings already
+  reported, registry and OSV answers, and for 5 minutes after a failed lookup, the time until
+  which the network checks are skipped.
+
+### Platforms
+
+- Python 3.11 or newer, standard library only (no dependencies), on Windows, macOS and Linux.
+  Tested in CI on all three; checked by hand on Windows with Git Bash and PowerShell
+  ([docs/windows-checklist.md](docs/windows-checklist.md)).
+
+### Documentation and measurements
+
+- README in English and Spanish, with a demo replaying a real session.
+- [FAQ and troubleshooting](docs/faq.md), [end-to-end checklist](docs/e2e-checklist.md)
+  (passed on Windows), and a [token benchmark](docs/benchmark.md) of 72 real sessions: when
+  the hook finds nothing, a session costs the same as with no guard.
+
+[0.1.0]: https://github.com/1Paul2/zero-token-guard/releases/tag/v0.1.0
