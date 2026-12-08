@@ -306,6 +306,8 @@ What the built-in rules cover today. Every rule is explained in [docs/rules.md](
 ## Learn more
 
 - [docs/rules.md](docs/rules.md): every rule, with an example and how to fix it.
+- [docs/performance.md](docs/performance.md): how long the hook takes after an edit (about
+  0.2 seconds for a normal file).
 - [PROJECT_BRIEF.md](PROJECT_BRIEF.md): the full design, principles and roadmap.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to set up the project and pick a task.
 - [Issues](https://github.com/1Paul2/zero-token-guard/issues): every task is an unassigned
