@@ -4,9 +4,11 @@
 
 **Security for AI coding agents that costs zero tokens when your code is clean.**
 
-> **Status: work in progress, not ready for use.** Nothing below is available yet; this page
-> describes what is being built. Follow the [milestones](https://github.com/1Paul2/zero-token-guard/milestones)
-> to see progress.
+![Demo: Claude writes an SQL query with an f-string, zero-token-guard reports SQL injection, Claude switches to a parameterized query, and the next edits produce no output](docs/demo.svg)
+
+> **Status: first release (0.1.0).** It works and is tested on Windows, macOS and Linux, but
+> it is young: please report anything that looks wrong in the [issues](https://github.com/1Paul2/zero-token-guard/issues).
+> What changed in each version is in the [changelog](CHANGELOG.md).
 
 AI coding agents such as Claude Code write code fast, but they also introduce vulnerabilities
 (SQL injection, hardcoded API keys, `shell=True`, disabled TLS checks...) and sometimes invent
@@ -14,6 +16,16 @@ packages that do not exist. Asking the AI to review its own code spends tokens o
 
 zero-token-guard runs **locally**, right after the agent edits a file, and checks only that file
 with deterministic detectors. No AI is involved in the check, so a clean edit costs nothing.
+
+## Install
+
+zero-token-guard needs Python 3.11 or newer and has no dependencies.
+
+```bash
+pip install zero-token-guard     # or: pipx install zero-token-guard
+zero-token-guard install         # add the hook to this project (see below for --global)
+zero-token-guard doctor          # check that everything is in place
+```
 
 ## How it works
 
@@ -43,7 +55,7 @@ in all ([method and full results](docs/benchmark.md)):
 | Setup | Cost per task, compared with no guard | Runs with a vulnerability left |
 |---|---|---|
 | No guard | - | 3 of 18 |
-| zero-token-guard hook only | +10% | 3 of 18 (a check still missing, [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
+| zero-token-guard hook only | +10% | 3 of 18 (Flask `debug=True`, reported since [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
 | zero-token-guard hook + `CLAUDE.md` rules (default) | +41% | **0 of 18** |
 | AI security review (prompt) | +59% | 1 of 18 |
 
@@ -52,7 +64,7 @@ Tokens are spent only to fix a real problem. Most of the extra cost of the defau
 comes from the `CLAUDE.md` rules, which make Claude write more careful code; `install
 --no-claude-md` installs the hook alone.
 
-## Planned features
+## Features
 
 - **Three built-in detectors**, with no external tools required:
   - secrets and personal data (API keys, tokens, passwords, personal emails...), always masked
@@ -87,7 +99,9 @@ zero-token-guard is built so that it can never leak what it protects:
 - **The only files it writes** are small caches in your user cache folder, outside the
   repository: hashes of findings already reported in the current session (so they are not
   repeated), the registry answers for package names (exists or not, first release date) and
-  the OSV answers for pinned versions (advisory IDs). They never store code or secrets.
+  the OSV answers for pinned versions (advisory IDs), and for 5 minutes after a failed
+  lookup, the time until which the network checks are skipped. They never store code or
+  secrets.
 
 ## Installing the hook
 

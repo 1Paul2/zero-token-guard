@@ -1,0 +1,45 @@
+"""The automated end-to-end checklist (issue #35): everything except the Claude Code sessions,
+which need an account and run by hand or in the End-to-end check workflow."""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "e2e_check.py"
+
+
+@pytest.fixture(scope="module")
+def e2e():
+    spec = importlib.util.spec_from_file_location("e2e_check", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_hook_statuses_come_from_the_debug_log(e2e, tmp_path):
+    log = tmp_path / "debug.log"
+    log.write_text(
+        "[DEBUG] Hooks: PostToolUse:Write [zero-token-guard hook] finished with status 2 (260ms)\n"
+        "[DEBUG] Hooks: PostToolUse:Write [other hook] finished with status 1 (5ms)\n"
+        "[DEBUG] Hooks: PostToolUse:Edit [zero-token-guard hook] finished with status 0 (251ms)\n"
+    )
+    assert e2e.hook_statuses(log) == [2, 0]
+    assert e2e.hook_statuses(tmp_path / "missing.log") == []
+
+
+def test_checklist_passes_only_when_every_check_does(e2e, capsys):
+    checks = e2e.Checklist()
+    assert checks.check("one", True)
+    assert checks.passed
+    assert not checks.check("two", False, "statuses []")
+    assert not checks.passed
+    assert capsys.readouterr().out == "PASS  one\nFAIL  two  (statuses [])\n"
+
+
+def test_install_and_uninstall_steps_without_claude(e2e, tmp_path):
+    env = e2e.child_env()
+    e2e.tool("install", cwd=tmp_path, env=env)
+    assert (tmp_path / ".claude" / "settings.json").exists()
+    e2e.tool("uninstall", cwd=tmp_path, env=env)
+    assert not (tmp_path / ".claude" / "settings.json").exists()

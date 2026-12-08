@@ -4,9 +4,11 @@
 
 **Seguridad para agentes de programación con IA que no gasta tokens cuando tu código está limpio.**
 
-> **Estado: en desarrollo, todavía no está listo para usarse.** Nada de lo que sigue está
-> disponible aún; esta página describe lo que se está construyendo. Sigue los
-> [milestones](https://github.com/1Paul2/zero-token-guard/milestones) para ver el avance.
+![Demo: Claude escribe una consulta SQL con un f-string, zero-token-guard reporta inyección SQL, Claude cambia a una consulta parametrizada y las siguientes ediciones no producen salida](docs/demo.svg)
+
+> **Estado: primera versión (0.1.0).** Funciona y está probado en Windows, macOS y Linux,
+> pero es joven: reporta cualquier cosa que parezca mal en los [issues](https://github.com/1Paul2/zero-token-guard/issues).
+> Lo que cambió en cada versión está en el [changelog](CHANGELOG.md) (en inglés).
 
 Los agentes de programación con IA, como Claude Code, escriben código rápido, pero también
 introducen vulnerabilidades (inyección SQL, claves de API escritas en el código, `shell=True`,
@@ -16,6 +18,16 @@ que revise su propio código gasta tokens en cada revisión.
 zero-token-guard se ejecuta **localmente**, justo después de que el agente edita un archivo, y
 revisa solo ese archivo con detectores deterministas. La revisión no usa IA, así que una edición
 limpia no cuesta nada.
+
+## Instalación
+
+zero-token-guard necesita Python 3.11 o más reciente y no tiene dependencias.
+
+```bash
+pip install zero-token-guard     # o: pipx install zero-token-guard
+zero-token-guard install         # agrega el hook a este proyecto (ver --global más abajo)
+zero-token-guard doctor          # revisa que todo esté en su lugar
+```
 
 ## Cómo funciona
 
@@ -47,7 +59,7 @@ inglés):
 | Configuración | Costo por tarea, comparado con no usar nada | Ejecuciones con una vulnerabilidad sin corregir |
 |---|---|---|
 | Sin protección | - | 3 de 18 |
-| Solo el hook de zero-token-guard | +10% | 3 de 18 (falta una revisión, [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
+| Solo el hook de zero-token-guard | +10% | 3 de 18 (Flask `debug=True`, se reporta desde [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
 | Hook de zero-token-guard + reglas en `CLAUDE.md` (por defecto) | +41% | **0 de 18** |
 | Revisión de seguridad con IA (prompt) | +59% | 1 de 18 |
 
@@ -56,7 +68,7 @@ protección. Los tokens se gastan solo para corregir un problema real. La mayor 
 extra de la instalación por defecto viene de las reglas en `CLAUDE.md`, que hacen que Claude
 escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
 
-## Funciones planeadas
+## Funciones
 
 - **Tres detectores incluidos**, sin herramientas externas:
   - secretos y datos personales (claves de API, tokens, contraseñas, correos personales...),
@@ -93,8 +105,9 @@ zero-token-guard está hecho para que nunca pueda filtrar lo que protege:
 - **Los únicos archivos que escribe** son pequeñas cachés en tu carpeta de caché de usuario,
   fuera del repositorio: hashes de los hallazgos ya reportados en la sesión actual (para no
   repetirlos), las respuestas de los registros sobre nombres de paquetes (si existe, fecha de
-  la primera versión) y las respuestas de OSV para versiones fijadas (IDs de avisos). Nunca
-  guardan código ni secretos.
+  la primera versión), las respuestas de OSV para versiones fijadas (IDs de avisos) y, durante
+  5 minutos después de una consulta fallida, la hora hasta la que se omiten las revisiones de
+  red. Nunca guardan código ni secretos.
 
 ## Instalar el hook
 

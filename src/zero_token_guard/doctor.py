@@ -33,6 +33,7 @@ from zero_token_guard.install import (
     installed_commands,
     project_settings,
 )
+from zero_token_guard.offline import NetworkMemory
 
 OK, WARN, INFO = "OK", "WARN", "--"
 
@@ -206,13 +207,18 @@ def run_checks(
     env = os.environ if env is None else env
     config = load_config(cwd, env)
     python = f"Python {platform.python_version()}"
+    registries = check_registries(config, registry)
+    vulnerabilities = check_vulnerability_database(config, database)
+    if WARN not in (registries.status, vulnerabilities.status):
+        # The servers answer again: the hook must not keep skipping them (#94).
+        NetworkMemory.default(env).forget()
     return [
         Check(OK, "version", f"zero-token-guard {__version__}, {python}"),
         check_claude_hook(cwd, env, which),
         check_git_hook(cwd),
         *check_config(config, cwd),
-        check_registries(config, registry),
-        check_vulnerability_database(config, database),
+        registries,
+        vulnerabilities,
         check_email(cwd, config),
     ]
 

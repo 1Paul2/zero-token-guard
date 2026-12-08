@@ -226,9 +226,10 @@ OSV about the packages in it:
 - **Online, first time:** about 1 to 2 seconds for 20 to 30 packages.
 - **Online, after that:** about 0.2 seconds. The answers are cached: a week for packages that
   exist, a day for missing packages and for vulnerabilities.
-- **Offline:** about 4 seconds on every edit of a dependency file, because each lookup waits for
-  its timeout. This is a known issue,
-  [#94](https://github.com/1Paul2/zero-token-guard/issues/94).
+- **Offline:** about 2 seconds for the first edit, while the first lookup waits for its
+  timeout. Then the hook remembers for 5 minutes that the servers cannot be reached, so the
+  next edits take about 0.2 seconds. Run `zero-token-guard doctor` when you are back online
+  to check again at once.
 
 Other files never use the network. The numbers, and how to measure them on your machine, are in
 [performance.md](performance.md).

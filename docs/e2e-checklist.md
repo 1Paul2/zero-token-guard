@@ -6,8 +6,25 @@ costs nothing, uninstall. Run it before a release, on every operating system you
 record the result at the end of this page.
 
 It uses `claude -p` (one prompt, no interactive session) with the Haiku model, so the three
-prompts use only a little of your Claude usage. The prompts ask Claude to quote the hook messages it received, so
-the answer shows exactly what reached the model.
+prompts use only a little of your Claude usage. The prompts ask Claude to quote the hook
+messages it received, so the answer shows exactly what reached the model.
+
+## Run it automatically
+
+`scripts/e2e_check.py` runs the five steps below in a temporary folder and checks each one
+against Claude Code's hook debug log. It prints one line per check and a row for the results
+table:
+
+```bash
+python scripts/e2e_check.py                  # uses `claude` from PATH
+```
+
+The **End-to-end check** GitHub workflow runs the same script on Linux, macOS and Windows.
+Add a repository secret `ANTHROPIC_API_KEY` (*Settings > Secrets and variables > Actions*),
+then start it from *Actions > End-to-end check > Run workflow*. The result of each system is
+shown in the run's summary; copy the rows into the table at the end of this page.
+
+The steps below are the same checks, done by hand.
 
 ## Before you start
 
@@ -93,7 +110,8 @@ Delete the test folder when you are done.
 | Date | Operating system | Claude Code | Model | zero-token-guard | Python | Result |
 |---|---|---|---|---|---|---|
 | 2026-12-07 | Windows 11 Pro (hooks run in Git Bash) | 2.1.337 | Haiku | 0.1.0.dev0 (`feat/35-e2e`) | 3.15.2 | All 5 steps pass |
-| - | macOS or Linux | - | - | - | - | **Not run yet** |
+| 2026-12-08 | Windows 11 (automated, `scripts/e2e_check.py`) | 2.1.337 | Haiku | 0.1.0 | 3.15.2 | All 5 steps pass (12 checks) |
+| - | macOS or Linux | - | - | - | - | **Not run yet**: run the End-to-end check workflow |
 
 Notes from the Windows run:
 

@@ -22,10 +22,12 @@ Machine: Windows 11, Python 3.15.2, AMD Ryzen desktop (AMD64 Family 23 Model 113
 | JavaScript file, 10,000 lines | 437 KB | 813 ms |
 | requirements.txt, 30 packages, answers cached | - | 210 ms |
 | requirements.txt, 30 packages, online (nothing cached) | - | 1,663 ms |
-| requirements.txt, 30 packages, offline (nothing cached) | - | 4,312 ms |
+| requirements.txt, 30 packages, offline, first edit (nothing cached) | - | 2,300 ms |
+| requirements.txt, 30 packages, offline, next edits | - | 259 ms |
 | package.json, 20 packages, answers cached | - | 200 ms |
 | package.json, 20 packages, online (nothing cached) | - | 976 ms |
-| package.json, 20 packages, offline (nothing cached) | - | 4,314 ms |
+| package.json, 20 packages, offline, first edit (nothing cached) | - | 2,350 ms |
+| package.json, 20 packages, offline, next edits | - | 203 ms |
 
 ## What the numbers mean
 
@@ -39,13 +41,15 @@ Machine: Windows 11, Python 3.15.2, AMD Ryzen desktop (AMD64 Family 23 Model 113
   asks OSV about the pinned versions, in one request. With a normal connection that takes
   about 1 to 2 seconds. Answers are cached for a day or a week, so the next edits take about
   0.2 seconds again.
-- **Offline, a dependency file takes about 4.3 seconds.** Each network check waits for its
-  timeout (2 seconds): one for the registries, then one for OSV. Failed lookups are not
-  cached, so this happens on every edit of a dependency file while offline. It misses the
-  target and is tracked in
-  [#94](https://github.com/1Paul2/zero-token-guard/issues/94). It never blocks the edit: the
-  hook still ends before its time budget (5 seconds by default) and well before Claude
-  Code's own timeout (30 seconds).
+- **Offline, only the first edit of a dependency file waits: about 2.3 seconds.** The first
+  network check waits for its timeout (2 seconds). Then the hook remembers, for 5 minutes,
+  that the servers cannot be reached (`offline.json` in the cache folder, holding only that
+  time), so the other check in the same edit and the next edits skip the network: about
+  0.2 seconds. Answers already cached still count. After 5 minutes it tries again, and
+  `zero-token-guard doctor` forgets it at once when the servers answer
+  ([#94](https://github.com/1Paul2/zero-token-guard/issues/94); before, every edit offline
+  took 4.3 seconds). It never blocks the edit: the hook always ends before its time budget
+  (5 seconds by default) and well before Claude Code's own timeout (30 seconds).
 
 ## Measuring it yourself
 
