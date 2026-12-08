@@ -1,0 +1,241 @@
+# FAQ and troubleshooting
+
+Answers to the questions people ask before installing, and what to do when something does not
+work. If your question is not here, ask in
+[Discussions](https://github.com/1Paul2/zero-token-guard/discussions).
+
+- [Questions](#questions)
+  - [Why not just ask the AI to write secure code?](#why-not-just-ask-the-ai-to-write-secure-code)
+  - [Does it send my code anywhere?](#does-it-send-my-code-anywhere)
+  - [Does it cost tokens?](#does-it-cost-tokens)
+  - [What if it reports a false positive?](#what-if-it-reports-a-false-positive)
+  - [How do I skip a finding?](#how-do-i-skip-a-finding)
+  - [Can it undo or block an edit?](#can-it-undo-or-block-an-edit)
+  - [Does it work on Windows?](#does-it-work-on-windows)
+  - [Does it work with other agents?](#does-it-work-with-other-agents)
+- [Troubleshooting](#troubleshooting)
+  - [Reading the doctor output](#reading-the-doctor-output)
+  - [The hook does not run](#the-hook-does-not-run)
+  - [The hook runs but reports nothing](#the-hook-runs-but-reports-nothing)
+  - [The package check is slow](#the-package-check-is-slow)
+
+## Questions
+
+### Why not just ask the AI to write secure code?
+
+You should, and `install` does it for you: it adds about 20 lines of security rules to
+`CLAUDE.md`. But an instruction is a request, not a check. The model can still forget it in a
+long session, or pick the shortest fix under pressure. Asking the model to review its own code
+after every edit does work, but it spends tokens every time, even when the code is clean.
+
+zero-token-guard does both: the rules make problems less likely, and the hook checks every
+edit. The check is plain code with fixed rules, so it finds the same problem every time, takes
+about 0.2 seconds, and costs nothing when there is nothing to report.
+
+It does not replace a code review or a full security scanner. It catches common, well-known
+mistakes in the one file that was just edited (see [rules.md](rules.md)), at the moment they are
+cheapest to fix.
+
+### Does it send my code anywhere?
+
+No. Every check runs on your machine. The only network traffic is the names of the packages in
+your dependency files (and their versions, when they are pinned), sent to PyPI, npm and the
+public OSV vulnerability database. No file content, no paths, no telemetry. A test makes sure
+no other part of the program can use the network. Details are in the README's
+[Privacy](../README.md#privacy) section.
+
+To use no network at all, turn off the two detectors that use it in `.zero-token-guard.toml`:
+
+```toml
+[detectors]
+packages = false
+vulnerabilities = false
+```
+
+### Does it cost tokens?
+
+Not when the edit is clean: the hook ends quietly and the model never sees it. When it finds
+something, the model gets one short line per finding, such as:
+
+```text
+app.py:4  ZTG-PY-003 OS command injection (CWE-78)  pass the command as a list without shell=True, e.g. subprocess.run(['ls', path])
+```
+
+One message lists at most 5 findings (`max_findings`), and the same finding is reported at most
+twice per session (`repeat_limit`), so a problem the model cannot fix does not keep costing
+tokens. The `install` rules in `CLAUDE.md` are read once at the start of each session.
+
+### What if it reports a false positive?
+
+A false positive is a report about code that is actually safe. You have several options, from
+the narrowest to the widest:
+
+1. **Skip that one line** with an ignore comment (next question). This is usually the right
+   choice: it also tells the next reader that the risk was checked.
+2. **Skip a file or folder** with `ignore` in the config file, for example generated code:
+   `ignore = ["generated/", "*.min.js"]`.
+3. **Allow public addresses** that the personal-data detector reports:
+   `[personal-data] allow = ["me@mycompany.com"]`.
+4. **Turn a whole detector off** in `[detectors]` (not recommended).
+
+Please also [open an issue](https://github.com/1Paul2/zero-token-guard/issues) with the rule ID
+and a few lines of code that trigger it. Never paste real secrets or private code: a made-up
+example that shows the same problem is enough. New rules are tried on large open-source
+projects to keep false positives rare, but an example from real use is what helps fix a rule
+for everyone.
+
+### How do I skip a finding?
+
+Add a comment with `ztg-ignore:` and the rule ID or the CWE, on the flagged line or on the line
+above it:
+
+```python
+cursor.execute(query)  # ztg-ignore: ZTG-PY-001
+```
+
+```javascript
+// ztg-ignore: ZTG-JS-002, CWE-79
+element.innerHTML = trustedHtml;
+```
+
+The rule must be named: a bare `ztg-ignore` skips nothing, so the comment can never hide a
+different problem on the same line. The rule ID is the `ZTG-...` code in the message; every
+rule is listed in [rules.md](rules.md).
+
+Findings below `min_severity` (high by default) are not reported at all. Set
+`min_severity = "medium"` to see more, or `"critical"` to see fewer.
+
+### Can it undo or block an edit?
+
+No. The hook runs after the edit is saved, and its only effect is the message the model reads.
+The model usually fixes the problem in its next step, and the hook checks the fixed file again.
+The optional pre-commit check (`zero-token-guard install --git-hook`) is different: it can stop
+a commit that contains a finding. See the README's
+[Pre-commit check](../README.md#pre-commit-check) section.
+
+If anything goes wrong inside the hook (a bug, a broken config file, a check that runs out of
+time), it ends quietly and the edit stays as it was. It never breaks the session.
+
+### Does it work on Windows?
+
+Yes. The main developer uses Windows, and every test runs on Windows, macOS and Linux on each
+change. Claude Code runs hooks in Git Bash, or in PowerShell when Git Bash is not installed;
+both are tested, as are paths with spaces and accents, CRLF line endings and files saved with a
+byte order mark. Everything that was checked, and how, is in
+[windows-checklist.md](windows-checklist.md).
+
+On Windows, `~` in this documentation means your user folder (`C:\Users\<you>`).
+
+### Does it work with other agents?
+
+Codex and Gemini CLI have similar hooks, and the same `zero-token-guard hook` command works for
+them with a manual setup. Cursor is not supported yet. See [other-agents.md](other-agents.md).
+
+## Troubleshooting
+
+Start with:
+
+```bash
+zero-token-guard doctor
+```
+
+### Reading the doctor output
+
+`doctor` prints one line per check. The first word is the result:
+
+| Result | Meaning |
+|---|---|
+| `OK` | Works. |
+| `WARN` | Needs attention. The `fix:` line under it says what to do. |
+| `--` | Not used or optional, for example the pre-commit check, or the commit email check outside a git repository. Nothing to fix. |
+
+The exit code is 1 when there is at least one `WARN`, so you can use it in scripts.
+
+| Line | Common warning | What to do |
+|---|---|---|
+| `Claude Code hook` | `not installed` | Run `zero-token-guard install` (this project) or `install --global` (every project). |
+| `Claude Code hook` | `installed in this project and globally` | It runs twice after each edit. Keep one: `zero-token-guard uninstall` removes the project one. |
+| `Claude Code hook` | `the program it runs was not found` | The program moved, for example a virtual environment was deleted. Run `uninstall`, then `install` again, with the same `--global` flag if you used it. |
+| `Claude Code hook` | an error about the settings file | The file is not valid JSON. Fix it (the message names it), then run `doctor` again. |
+| `config` | a setting with a wrong value | The setting keeps its default. Fix the line the warning names. |
+| `detectors` | `all turned off` | Nothing is checked. Remove `[detectors]` from the config file. |
+| `package registries` / `vulnerability database` | `did not answer` | Your machine could not reach PyPI, npm or OSV: no internet, a proxy, or a firewall. Only the package checks are skipped; everything else works offline. |
+| `commit email` | a personal address | Your commits would publish it on GitHub. Use your noreply address (the fix line shows how). |
+
+### The hook does not run
+
+You edit a file with a known problem and the model says nothing about it. Check, in order:
+
+1. **Run `zero-token-guard doctor`.** It shows whether the hook is installed, where, and
+   whether the program it runs still exists.
+2. **Restart the Claude Code session.** Claude Code usually notices changes to its settings
+   files, but not always. A new session always reads them.
+3. **Accept the workspace trust dialog.** In interactive sessions, Claude Code runs no hooks
+   in a folder until you trust it.
+4. **Look at the hooks Claude Code loaded.** Type `/hooks` in Claude Code. You should see
+   `zero-token-guard hook` under `PostToolUse`.
+5. **Run the hook by hand**, in the project folder, with a file that has a problem. In Git
+   Bash, macOS or Linux:
+
+   ```bash
+   echo '{"hook_event_name":"PostToolUse","tool_name":"Write","tool_input":{"file_path":"app.py"}}' | zero-token-guard hook; echo "exit $?"
+   ```
+
+   In PowerShell:
+
+   ```powershell
+   '{"hook_event_name":"PostToolUse","tool_name":"Write","tool_input":{"file_path":"app.py"}}' | zero-token-guard hook; "exit $LASTEXITCODE"
+   ```
+
+   `exit 2` with a message means the hook works, and the problem is in how Claude Code starts
+   it. `exit 0` with nothing printed means the file is clean, or skipped (next section).
+6. **Watch Claude Code run it.** Start Claude Code with `claude --debug=hooks` to see each
+   hook it runs, its exit code and its output.
+
+If it still does not run, [open an issue](https://github.com/1Paul2/zero-token-guard/issues)
+with your operating system, the `doctor` output and the `--debug=hooks` lines about
+zero-token-guard. Remove any secrets and file contents before posting.
+
+### The hook runs but reports nothing
+
+The hook only reports what it should, so silence usually has a reason:
+
+- **The finding is below `min_severity`.** Only high and critical findings are reported by
+  default. Medium rules (phone numbers, JSON Web Tokens) need `min_severity = "medium"`.
+- **It was already reported twice in this session.** After `repeat_limit` reports (2 by
+  default), the hook stays silent about the same finding. A new session starts again.
+- **The file was skipped.** Files are not scanned when they are in an excluded folder
+  (`node_modules`, `.venv`, `dist`, `build`, `.git` and similar), match `ignore` in the config,
+  are larger than `max_file_size` (1 MB by default), or are binary.
+- **A `ztg-ignore` comment** on the line or the line above names that rule.
+- **There is no rule for it.** The hook checks common, well-known mistakes, not everything.
+  [rules.md](rules.md) lists what is checked.
+
+A manual scan has no severity threshold with `--min-severity low` and never hides a finding
+it already reported, so it shows whether a rule matches at all:
+
+```bash
+zero-token-guard scan app.py --min-severity low
+```
+
+### The package check is slow
+
+Editing `requirements.txt`, `pyproject.toml` or `package.json` makes the hook ask PyPI, npm and
+OSV about the packages in it:
+
+- **Online, first time:** about 1 to 2 seconds for 20 to 30 packages.
+- **Online, after that:** about 0.2 seconds. The answers are cached: a week for packages that
+  exist, a day for missing packages and for vulnerabilities.
+- **Offline:** about 4 seconds on every edit of a dependency file, because each lookup waits for
+  its timeout. This is a known issue,
+  [#94](https://github.com/1Paul2/zero-token-guard/issues/94).
+
+Other files never use the network. The numbers, and how to measure them on your machine, are in
+[performance.md](performance.md).
+
+If it is still too slow for you:
+
+- Lower `time_budget` (seconds per edit, 5 by default). Checks that run out of time are skipped,
+  never the edit.
+- Or turn off `packages` and `vulnerabilities` in `[detectors]` while you work offline. The
+  pre-commit check and `zero-token-guard scan` can still check your dependencies later.

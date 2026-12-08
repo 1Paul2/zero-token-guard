@@ -46,6 +46,7 @@ from zero_token_guard.detectors import (
     PersonalDataDetector,
     PythonRulesDetector,
     SecretsDetector,
+    VulnerabilitiesDetector,
 )
 from zero_token_guard.filters import DEFAULT_MAX_BYTES
 from zero_token_guard.findings import DEFAULT_MIN_SEVERITY, Severity
@@ -56,7 +57,9 @@ from zero_token_guard.session import DEFAULT_REPEAT_LIMIT
 CONFIG_NAME = ".zero-token-guard.toml"
 
 #: Detector names, as written in the `[detectors]` table, in the order they run.
-DETECTOR_NAMES = ("secrets", "personal-data", "packages", "python", "javascript")
+DETECTOR_NAMES = (
+    "secrets", "personal-data", "packages", "vulnerabilities", "python", "javascript",
+)  # fmt: skip
 
 COMMIT_EMAIL_MODES = ("warn", "block", "off")
 
@@ -96,6 +99,7 @@ class Config:
             "secrets": SecretsDetector,
             "personal-data": lambda: PersonalDataDetector(self.personal_data_allow),
             "packages": PackagesDetector,
+            "vulnerabilities": VulnerabilitiesDetector,
             "python": PythonRulesDetector,
             "javascript": JavaScriptRulesDetector,
         }

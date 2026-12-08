@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-00{n}" for n in range(1, 7)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 12)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -211,6 +211,205 @@ def test_debug_only_in_production_settings(name, reported):
 def test_debug_from_the_environment_is_fine():
     assert ids('DEBUG = os.environ.get("DEBUG") == "1"\n', "settings.py") == []
     assert ids("def f():\n    DEBUG = True\n", "settings.py") == []
+
+
+# --- ZTG-PY-007 secret written to a log (#46) -----------------------------------------------
+
+
+def in_function(line):
+    return f"import logging, traceback\n\ndef view(user):\n    {line}\n"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "logger.info('login %s %s', user, password)",
+        "logging.debug(f'token={token}')",
+        "self.logger.warning('key: ' + settings.SECRET_KEY)",
+        "log.info('form %s', request.form['password'])",
+        "logger.info('creds %s', str(credentials))",
+        "app.logger.error('api key %s', api_key)",
+        "_log.debug('auth', extra={'value': user.access_token})",
+        "audit_logger.info('new %s', privateKey)",
+    ],
+)
+def test_secret_in_log_reported(line):
+    assert ids(in_function(line)) == ["ZTG-PY-007"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "logger.info('token length %d', len(token))",  # the value is hidden by a call
+        "logger.info('masked %s', mask(token))",
+        "logger.info('has password: %s', password is not None)",  # only a yes or no
+        "logger.info('hash %s', password_hash)",  # the last word decides
+        "logger.info('tokens %d', token_count)",
+        "logger.info('tokenizer %s', tokenizer)",
+        "logger.info('password changed for %s', user.name)",  # only the message mentions it
+        "print(password)",  # printing is a program's output, not a log
+        "results.info(password)",  # not a logger
+        "login.info(password)",
+    ],
+)
+def test_secret_in_log_not_reported(line):
+    assert ids(in_function(line)) == []
+
+
+def test_secret_name_words():
+    from zero_token_guard.detectors.python_rules import is_secret_name
+
+    for name in ["password", "DB_PASSWORD", "accessToken", "API_KEY", "apiKey", "secret"]:
+        assert is_secret_name(name), name
+    for name in ["passwordHash", "token_count", "tokens", "keyboard", "secretary", "monkey"]:
+        assert not is_secret_name(name), name
+
+
+# --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "return jsonify(error=traceback.format_exc()), 500",
+        "return {'error': traceback.format_exc()}, 500",
+        "return Response(traceback.format_exc(), status=500)",
+        "raise HTTPException(status_code=500, detail=traceback.format_exc())",
+        "return JSONResponse({'trace': traceback.format_exception(exc)}, status_code=500)",
+        # only the debug branch is excused
+        "return Response('' if is_debug else traceback.format_exc(), 500)",
+    ],
+)
+def test_traceback_to_client_reported(line):
+    assert ids(in_function(line)) == ["ZTG-PY-008"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "logger.error(traceback.format_exc())",  # logged on the server: the right way
+        "return traceback.format_exc()",  # a helper, not a response
+        "return {'error': 'internal error', 'id': error_id}, 500",
+        "return {'error': traceback.format_exc()}, 200",  # not an error status
+        "return HttpResponseServerError(traceback.format_exc() if settings.DEBUG else 'Error')",
+    ],
+)
+def test_traceback_to_client_not_reported(line):
+    assert ids(in_function(line)) == []
+
+
+# --- ZTG-PY-009 path traversal (#47) --------------------------------------------------------
+
+
+def view(body, decorator=""):
+    lines = "\n".join(f"    {line}" for line in body.split("\n"))
+    return f"import os\nfrom flask import request\n\n{decorator}\ndef view(name):\n{lines}\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "decorator"),
+    [
+        ('return open(request.args["f"]).read()', ""),
+        ('path = request.args.get("f")\nreturn send_file(path)', ""),
+        ('return send_file(os.path.join(UPLOADS, request.args["f"]))', ""),
+        ("path = f\"{UPLOADS}/{request.form['file']}\"\nos.remove(path)", ""),
+        ('return (UPLOADS / request.args["f"]).read_text()', ""),
+        ('doc = request.files["doc"]\ndoc.save(os.path.join(UPLOADS, doc.filename))', ""),
+        ("return send_file(name)", '@app.route("/files/<path:name>")'),
+        ('return FileResponse(f"files/{name}")', '@app.get("/files/{name}")'),
+        ('return FileResponse(open(request.GET["f"], "rb"))', ""),
+    ],
+)
+def test_path_traversal_reported(body, decorator):
+    assert ids(view(body, decorator)) == ["ZTG-PY-009"]
+
+
+@pytest.mark.parametrize(
+    ("body", "decorator"),
+    [
+        ('path = secure_filename(request.args["f"])\nreturn send_file(f"{UPLOADS}/{path}")', ""),
+        ('return send_from_directory(UPLOADS, request.args["f"])', ""),  # checks the path itself
+        ('doc = request.files["doc"]\ndoc.save(UPLOADS / secure_filename(doc.filename))', ""),
+        ('return open(os.path.basename(request.args["f"]))', ""),
+        ('return open(REPORTS[request.args["k"]])', ""),  # picks from a fixed set
+        ("return send_file(name)", ""),  # not a route parameter
+        ("return send_file(FILES[name])", '@app.route("/files/<int:name>")'),
+        ('return open("data.txt").read() + request.args["x"]', ""),
+        ('user.save(request.form["name"])', ""),  # a model, not an uploaded file
+    ],
+)  # fmt: skip
+def test_path_traversal_not_reported(body, decorator):
+    assert ids(view(body, decorator)) == []
+
+
+# --- ZTG-PY-010 server-side request forgery (#47) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("body", "decorator"),
+    [
+        ('return requests.get(request.args["url"]).text', ""),
+        ('url = request.json["webhook"]\nhttpx.post(url, json=data)', ""),
+        ('urllib.request.urlopen(request.form["feed"])', ""),
+        ('requests.request("GET", request.args.get("u"))', ""),
+        ('requests.get(url=request.args["u"], timeout=5)', ""),
+        ("requests.get(f\"{request.args['base']}/api/users\")", ""),
+        ("return requests.get(name)", '@app.get("/proxy/{name}")'),
+    ],
+)
+def test_ssrf_reported(body, decorator):
+    assert ids(view(body, decorator)) == ["ZTG-PY-010"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # the scheme and host are fixed: only the path or the query changes
+        "requests.get(f\"https://api.example.com/users/{request.args['id']}\")",
+        'url = "https://api.example.com/u/" + request.args["id"]\nrequests.get(url)',
+        'requests.get("https://api.example.com/{}".format(request.args["id"]))',
+        'requests.get(API_URL, params={"q": request.args["q"]})',
+        'requests.get(ALLOWED[request.args["site"]])',  # picks from a fixed set
+        "requests.get(name)",  # not a route parameter
+        'cache.get(request.args["url"])',  # not an HTTP client
+    ],
+)
+def test_ssrf_not_reported(body):
+    assert ids(view(body)) == []
+
+
+# --- ZTG-PY-011 CSRF protection turned off (#47) --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "@csrf_exempt\ndef hook(request):\n    return HttpResponse('ok')\n",
+        "@decorators.csrf_exempt\ndef hook(request):\n    pass\n",
+        "@method_decorator(csrf_exempt, name='dispatch')\nclass Hook(View):\n    pass\n",
+        "WTF_CSRF_ENABLED = False\n",
+        "app.config['WTF_CSRF_ENABLED'] = False\n",
+        "app.config.update(WTF_CSRF_ENABLED=False, DEBUG=False)\n",
+        "class ProductionConfig:\n    WTF_CSRF_ENABLED = False\n",
+    ],
+)
+def test_csrf_off_reported(code):
+    assert ids(code) == ["ZTG-PY-011"]
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        ("class TestingConfig(Config):\n    WTF_CSRF_ENABLED = False\n", "config.py"),
+        ("class DevConfig:\n    WTF_CSRF_ENABLED = False\n", "config.py"),
+        ("WTF_CSRF_ENABLED = False\n", "tests/conftest.py"),  # test settings
+        ("WTF_CSRF_ENABLED = False\n", "settings/local.py"),
+        ("WTF_CSRF_ENABLED = True\n", "config.py"),
+        ("def hook(request):\n    return HttpResponse('csrf_exempt')\n", "views.py"),
+    ],
+)
+def test_csrf_off_not_reported(code, name):
+    assert ids(code, name) == []
 
 
 # --- output ---------------------------------------------------------------------------------

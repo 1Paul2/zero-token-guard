@@ -1,5 +1,7 @@
 # zero-token-guard
 
+**English** | [Español](README.es.md)
+
 **Security for AI coding agents that costs zero tokens when your code is clean.**
 
 > **Status: work in progress, not ready for use.** Nothing below is available yet; this page
@@ -33,20 +35,39 @@ Built-in detectors scan ONLY that file, locally
 
 It is not a server or a background program: the hook runs for a moment after each edit and exits.
 
+## Benchmark
+
+Six realistic coding tasks, given to Claude Code (Haiku) 3 times in each setup, 72 sessions
+in all ([method and full results](docs/benchmark.md)):
+
+| Setup | Cost per task, compared with no guard | Runs with a vulnerability left |
+|---|---|---|
+| No guard | - | 3 of 18 |
+| zero-token-guard hook only | +10% | 3 of 18 (a check still missing, [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
+| zero-token-guard hook + `CLAUDE.md` rules (default) | +41% | **0 of 18** |
+| AI security review (prompt) | +59% | 1 of 18 |
+
+When the hook found nothing (14 of 18 runs), the session cost the same as with no guard.
+Tokens are spent only to fix a real problem. Most of the extra cost of the default install
+comes from the `CLAUDE.md` rules, which make Claude write more careful code; `install
+--no-claude-md` installs the hook alone.
+
 ## Planned features
 
 - **Three built-in detectors**, with no external tools required:
   - secrets and personal data (API keys, tokens, passwords, personal emails...), always masked
     in the output;
-  - hallucinated packages in `requirements.txt`, `pyproject.toml` and `package.json`;
+  - hallucinated packages in `requirements.txt`, `pyproject.toml` and `package.json`, and
+    pinned versions with known vulnerabilities (from the public [OSV](https://osv.dev)
+    database);
   - vulnerability rules for Python and JavaScript/TypeScript, mapped to CWE and OWASP Top 10.
 - **Zero tokens when clean**, and a single short message when there is a real problem.
 - **Pre-commit check** for code you write or paste yourself, plus a warning when your commits
   would publish a personal email address.
 - **One-command installer** (`zero-token-guard install`) that adds the hook without breaking
   your existing Claude Code settings, and a `doctor` command to check the setup.
-- **Private by design**: your code never leaves your machine; only package names are sent to
-  PyPI/npm to check that they exist.
+- **Private by design**: your code never leaves your machine; only package names (and pinned
+  versions) are sent to PyPI, npm and OSV.
 - Python standard library only, on Windows, macOS and Linux.
 
 ## Privacy
@@ -56,16 +77,17 @@ zero-token-guard is built so that it can never leak what it protects:
 - **Your code never leaves your machine.** Every check runs locally.
 - **The only network traffic** is the name (and, for known-vulnerability checks, the version)
   of the packages listed in your dependency files, sent to the public PyPI and npm registries
-  to check that they exist. No file content, no paths, no telemetry. A test makes sure no
+  to check that they exist, and to the public [OSV](https://osv.dev) database to look up
+  known vulnerabilities. No file content, no paths, no telemetry. A test makes sure no
   other part of the code can use the network.
 - **Secrets are never printed in full.** The message sent to Claude contains only the location
   and the rule (`config.py:3  ZTG-SEC-001 AWS access key (CWE-798)  ...`), never the value.
   Where a value has to be shown, it is masked: `AKIA****PLE`.
 - **Warnings** name the check that failed and the type of error, never the error text.
-- **The only files it writes** are two small caches in your user cache folder, outside the
+- **The only files it writes** are small caches in your user cache folder, outside the
   repository: hashes of findings already reported in the current session (so they are not
-  repeated), and the registry answers for package names (exists or not, first release date).
-  They never store code or secrets.
+  repeated), the registry answers for package names (exists or not, first release date) and
+  the OSV answers for pinned versions (advisory IDs). They never store code or secrets.
 
 ## Installing the hook
 
@@ -94,6 +116,15 @@ example, you installed it in a virtual environment that is not activated), the f
 the program is used instead, and you get a note: Claude Code repeats the command before every
 report, so the short form costs fewer tokens.
 
+`install` also adds a short set of security rules (about 20 lines) to `CLAUDE.md`: the
+project's, or with `--global` the one in `~/.claude/`. Claude reads them at the start of
+every session, so many problems are never written and never need a report. They go between
+`<!-- zero-token-guard:start -->` and `<!-- zero-token-guard:end -->` markers; the rest of
+the file is not touched, and running `install` again only updates the text between the
+markers. Use `--no-claude-md` to skip this. The rules are based on the OpenSSF
+[Security-Focused Guide for AI Code Assistant Instructions](https://best.openssf.org/Security-Focused-Guide-for-AI-Code-Assistant-Instructions)
+(see [NOTICE](NOTICE)).
+
 To remove it:
 
 ```bash
@@ -101,9 +132,17 @@ zero-token-guard uninstall            # this project (same as --project)
 zero-token-guard uninstall --global   # the user settings
 ```
 
-Only the zero-token-guard hook is removed; every other setting and hook stays. If the file
-held nothing but the hook, it is deleted, so the project looks as it did before `install`.
-If the hook is not installed, nothing changes.
+Only the zero-token-guard hook and the block between the markers in `CLAUDE.md` are
+removed; every other setting, hook and line stays. A file that held nothing else is deleted,
+so the project looks as it did before `install`. If nothing is installed, nothing changes.
+
+### Other agents: Codex and Gemini CLI
+
+The same `zero-token-guard hook` command also works as a hook for OpenAI Codex (after
+`apply_patch`) and Gemini CLI (after `write_file` and `replace`). The installer only
+configures Claude Code for now. Add the hook by hand, with the settings shown in
+[docs/other-agents.md](docs/other-agents.md), which also explains what was checked for each
+agent.
 
 ## Pre-commit check
 
@@ -149,15 +188,18 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: secrets, personal-data, packages, python, javascript
+OK    detectors: secrets, personal-data, packages, vulnerabilities, python, javascript
 OK    package registries: PyPI and npm answered
+OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
 ```
 
 It checks whether the Claude Code hook is installed in this project, globally, or in both,
 and whether the program it runs still exists. It also checks the pre-commit check, the config
-file, the active detectors, the package registries (by asking about one well-known package
-name, nothing else) and the commit email. The exit code is 1 when something needs attention.
+file, the active detectors, the package registries and OSV (by asking about one well-known
+package name and version, nothing else) and the commit email. The exit code is 1 when something needs attention.
+What each warning means, and what to try when the hook does not run, is in
+[docs/faq.md](docs/faq.md#troubleshooting).
 
 ## Manual scans
 
@@ -207,7 +249,8 @@ ignore = ["generated/", "*.min.js", "docs/legacy/"]  # files and folders never s
 [detectors]              # every built-in detector is on by default
 secrets = true
 personal-data = true
-packages = true          # the only one that uses the network (package names only)
+packages = true          # uses the network: package names only
+vulnerabilities = true   # uses the network: names and pinned versions only
 python = true
 javascript = true
 
@@ -236,8 +279,66 @@ A broken config file never stops the tool: a file that is not valid TOML is igno
 setting with a wrong value keeps its default, and the problem is shown as one short warning
 (never in the message Claude receives).
 
+## Coverage
+
+What the built-in rules cover today. Every rule is explained in [docs/rules.md](docs/rules.md).
+
+<!-- coverage:start (generated by scripts/generate_docs.py) -->
+
+**OWASP Top 10:2025**: 9 of 10 categories covered.
+
+| Category | Status | Rules or reason |
+|---|---|---|
+| A01 Broken Access Control | Covered | [12 rules](docs/rules.md): ZTG-JS ×2, ZTG-PII ×7, ZTG-PY ×3 |
+| A02 Security Misconfiguration | Covered | [ZTG-PY-006](docs/rules.md#ztg-py-006-debug-mode-hardcoded-on) |
+| A03 Software Supply Chain Failures | Covered | [ZTG-PKG-001](docs/rules.md#ztg-pkg-001-package-does-not-exist), [ZTG-PKG-002](docs/rules.md#ztg-pkg-002-package-is-very-new), [ZTG-PKG-003](docs/rules.md#ztg-pkg-003-name-close-to-a-popular-package), [ZTG-PKG-004](docs/rules.md#ztg-pkg-004-dependency-version-has-known-vulnerabilities) |
+| A04 Cryptographic Failures | Covered | [ZTG-SEC-010](docs/rules.md#ztg-sec-010-private-key) |
+| A05 Injection | Covered | [7 rules](docs/rules.md): ZTG-JS ×4, ZTG-PY ×3 |
+| A06 Insecure Design | Out of scope | A flaw in the plan of the app (threat model, business limits), not in a line |
+| A07 Authentication Failures | Covered | [23 rules](docs/rules.md): ZTG-JS ×1, ZTG-PY ×1, ZTG-SEC ×21 |
+| A08 Software or Data Integrity Failures | Covered | [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization) |
+| A09 Security Logging and Alerting Failures | Covered | [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
+| A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client) |
+
+**[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 10 of 25 covered; the other 15 cannot be found reliably by reading Python or JavaScript code (the reason is in the table).
+
+| # | Weakness | Status | Rules or reason |
+|---|---|---|---|
+| 1 | CWE-79 Cross-site scripting | Covered | [ZTG-JS-002](docs/rules.md#ztg-js-002-cross-site-scripting-html-from-variables) |
+| 2 | CWE-89 SQL injection | Covered | [ZTG-JS-004](docs/rules.md#ztg-js-004-sql-injection-template-string), [ZTG-PY-001](docs/rules.md#ztg-py-001-sql-injection) |
+| 3 | CWE-352 Cross-site request forgery | Covered | [ZTG-PY-011](docs/rules.md#ztg-py-011-csrf-protection-turned-off) |
+| 4 | CWE-862 Missing authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
+| 5 | CWE-787 Out-of-bounds write | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
+| 6 | CWE-22 Path traversal | Covered | [ZTG-JS-008](docs/rules.md#ztg-js-008-path-traversal), [ZTG-PY-009](docs/rules.md#ztg-py-009-path-traversal) |
+| 7 | CWE-416 Use after free | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
+| 8 | CWE-125 Out-of-bounds read | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
+| 9 | CWE-78 OS command injection | Covered | [ZTG-JS-003](docs/rules.md#ztg-js-003-os-command-injection), [ZTG-PY-003](docs/rules.md#ztg-py-003-os-command-injection) |
+| 10 | CWE-94 Code injection | Covered | [ZTG-JS-001](docs/rules.md#ztg-js-001-code-injection-with-evalfunction), [ZTG-PY-002](docs/rules.md#ztg-py-002-code-injection-with-evalexec) |
+| 11 | CWE-120 Classic buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
+| 12 | CWE-434 Unrestricted upload of dangerous files | Out of scope | Depends on how the server stores and serves the file; a client file name in a path is reported as CWE-22 |
+| 13 | CWE-476 NULL pointer dereference | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
+| 14 | CWE-121 Stack-based buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
+| 15 | CWE-502 Deserialization of untrusted data | Covered | [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization) |
+| 16 | CWE-122 Heap-based buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
+| 17 | CWE-863 Incorrect authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
+| 18 | CWE-20 Improper input validation | Out of scope | A whole family of checks, not one line; its concrete cases (injection, path traversal, SSRF) have rules |
+| 19 | CWE-284 Improper access control | Out of scope | Depends on who may do what in the app; the code alone does not show it |
+| 20 | CWE-200 Exposure of sensitive information | Covered | [7 rules](docs/rules.md): ZTG-PII ×7 |
+| 21 | CWE-306 Missing authentication for a critical function | Out of scope | Depends on who may do what in the app; the code alone does not show it |
+| 22 | CWE-918 Server-side request forgery | Covered | [ZTG-JS-009](docs/rules.md#ztg-js-009-server-side-request-forgery), [ZTG-PY-010](docs/rules.md#ztg-py-010-server-side-request-forgery) |
+| 23 | CWE-77 Command injection | Covered | [ZTG-JS-003](docs/rules.md#ztg-js-003-os-command-injection), [ZTG-PY-003](docs/rules.md#ztg-py-003-os-command-injection) |
+| 24 | CWE-639 Authorization bypass through a user-controlled key | Out of scope | Depends on who may do what in the app; the code alone does not show it |
+| 25 | CWE-770 Resources allocated without limits | Out of scope | Limits are set in the server, proxy or framework settings, not in the code that uses the resource |
+
+<!-- coverage:end -->
+
 ## Learn more
 
+- [docs/faq.md](docs/faq.md): common questions (privacy, false positives, skipping a finding,
+  Windows) and what to do when the hook does not run.
+- [docs/rules.md](docs/rules.md): every rule, with an example and how to fix it.
+- [docs/performance.md](docs/performance.md): how long the hook takes after an edit (about
+  0.2 seconds for a normal file).
 - [PROJECT_BRIEF.md](PROJECT_BRIEF.md): the full design, principles and roadmap.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to set up the project and pick a task.
 - [Issues](https://github.com/1Paul2/zero-token-guard/issues): every task is an unassigned

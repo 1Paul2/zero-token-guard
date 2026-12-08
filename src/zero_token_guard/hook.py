@@ -19,6 +19,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from zero_token_guard.agents import adapted_paths
 from zero_token_guard.config import Config, load_config
 from zero_token_guard.detectors import Detector
 from zero_token_guard.filters import FileFilter
@@ -59,8 +60,11 @@ def edited_paths(payload: Mapping[str, Any], env: Mapping[str, str] | None = Non
 
     Returns an empty list for other events, tools that do not edit files, or payloads
     without a usable path. Relative paths are resolved against the session's working
-    directory.
+    directory. Codex and Gemini CLI payloads are read by their adapters (`agents.py`).
     """
+    adapted = adapted_paths(payload)
+    if adapted is not None:
+        return [_resolve(Path(value), payload, env) for value in adapted]
     event = payload.get("hook_event_name")
     if event is not None and event != "PostToolUse":
         return []
@@ -73,11 +77,12 @@ def edited_paths(payload: Mapping[str, Any], env: Mapping[str, str] | None = Non
     for field in PATH_FIELDS:
         value = tool_input.get(field)
         if isinstance(value, str) and value.strip():
-            path = Path(value)
-            if not path.is_absolute():
-                path = working_dir(payload, env) / path
-            return [path]
+            return [_resolve(Path(value), payload, env)]
     return []
+
+
+def _resolve(path: Path, payload: Mapping[str, Any], env: Mapping[str, str] | None) -> Path:
+    return path if path.is_absolute() else working_dir(payload, env) / path
 
 
 def working_dir(payload: Mapping[str, Any], env: Mapping[str, str] | None = None) -> Path:

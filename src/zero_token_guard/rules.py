@@ -37,6 +37,7 @@ OWASP_TOP_10: dict[str, str] = {
 #: Category that lists each CWE in its "List of Mapped CWEs" (OWASP Top 10:2025). A rule
 #: whose CWE is here must use this category; a test checks it.
 OWASP_BY_CWE: dict[str, str] = {
+    "CWE-22": "A01",  # path traversal
     "CWE-78": "A05",  # OS command injection
     "CWE-79": "A05",  # cross-site scripting
     "CWE-89": "A05",  # SQL injection
@@ -45,12 +46,15 @@ OWASP_BY_CWE: dict[str, str] = {
     "CWE-259": "A07",  # hard-coded password
     "CWE-295": "A07",  # improper certificate validation
     "CWE-321": "A04",  # hard-coded cryptographic key
+    "CWE-352": "A01",  # cross-site request forgery
     "CWE-359": "A01",  # exposure of private personal information
     "CWE-489": "A02",  # active debug code
     "CWE-502": "A08",  # deserialization of untrusted data
     "CWE-798": "A07",  # hard-coded credentials
     "CWE-829": "A08",  # functionality from an untrusted control sphere
+    "CWE-918": "A01",  # server-side request forgery
     "CWE-1357": "A03",  # reliance on an insufficiently trustworthy component
+    "CWE-1395": "A03",  # dependency on a vulnerable third-party component
 }
 
 CWE_URL = "https://cwe.mitre.org/data/definitions/{number}.html"
@@ -59,7 +63,8 @@ CHEAT_SHEET_URL = "https://cheatsheetseries.owasp.org/cheatsheets/{name}.html"
 
 RULE_ID = re.compile(r"^ZTG-[A-Z]+-\d{3}$")
 CWE_ID = re.compile(r"^CWE-(\d+)$")
-CHEAT_SHEET_NAME = re.compile(r"^[A-Za-z0-9_]+_Cheat_Sheet$")
+# Correccion - Poll: some OWASP pages have hyphens (Cross-Site_Request_Forgery_Prevention).
+CHEAT_SHEET_NAME = re.compile(r"^[A-Za-z0-9_\-]+_Cheat_Sheet$")
 
 
 @dataclass(frozen=True)

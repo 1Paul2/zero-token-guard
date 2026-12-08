@@ -55,6 +55,7 @@ def test_defaults_without_a_file(tmp_path):
         "secrets",
         "personal-data",
         "packages",
+        "vulnerabilities",
         "python",
         "javascript",
     ]
@@ -74,7 +75,12 @@ def test_a_valid_file(tmp_path):
     assert (config.max_findings, config.max_file_size, config.time_budget) == (3, 2000, 2.5)
     assert config.repeat_limit is None  # 0 = report every time
     assert config.ignore == ("generated/", "*.min.js")
-    assert [d.name for d in config.detectors()] == ["secrets", "personal-data", "python"]
+    assert [d.name for d in config.detectors()] == [
+        "secrets",
+        "personal-data",
+        "vulnerabilities",
+        "python",
+    ]
     assert config.personal_data_allow == ("me@company.com", "company.com")
     assert (config.commit_email_mode, config.commit_email_allow) == ("block", ("me@company.com",))
 
@@ -160,7 +166,7 @@ def test_good_settings_survive_a_bad_neighbour():
 
 
 def test_disabling_every_detector():
-    names = ["secrets", "personal-data", "packages", "python", "javascript"]
+    names = ["secrets", "personal-data", "packages", "vulnerabilities", "python", "javascript"]
     assert parse_config({"detectors": dict.fromkeys(names, False)}).detectors() == []
 
 

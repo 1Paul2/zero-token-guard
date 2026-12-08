@@ -1,0 +1,400 @@
+"""Known vulnerabilities in pinned dependencies (issue #48).
+
+When `requirements*.txt`, `pyproject.toml` or `package.json` is edited, every dependency
+pinned to one exact version (`jinja2==2.10`, `"lodash": "4.17.15"`) is looked up in the
+public OSV database (https://osv.dev), which gathers the advisories of GitHub, PyPI, npm and
+others. A version with known vulnerabilities is reported as ZTG-PKG-004.
+
+Version ranges (`>=2.0`, `^4.17.0`) are not checked: which version gets installed depends on
+the day, so a warning would often be wrong. The check is our own code, written with the
+standard library: no external scanner is needed.
+
+Privacy (#14): only the ecosystem, name and version of each package leave the machine, in
+one request to OSV. This is one of the two modules allowed to use the network
+(`privacy.NETWORK_MODULES`). Answers are cached on disk for a day. When OSV cannot be
+reached, the check is skipped silently and within the time limit.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+import threading
+import time
+import tomllib
+import urllib.error
+import urllib.request
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from zero_token_guard import __version__
+from zero_token_guard.detectors.base import Detector, SourceFile
+from zero_token_guard.detectors.packages import (
+    NPM,
+    NPM_NAME,
+    PYPI,
+    _line_of,
+    is_requirements_file,
+    normalize_pypi,
+)
+from zero_token_guard.findings import Finding, Severity
+from zero_token_guard.limits import NETWORK_TIMEOUT
+from zero_token_guard.rules import Rule, register
+from zero_token_guard.session import cache_dir
+
+DETECTOR_NAME = "vulnerabilities"
+OSV_URL = "https://api.osv.dev/v1/querybatch"
+#: Ecosystem names as OSV writes them.
+OSV_ECOSYSTEMS = {PYPI: "PyPI", NPM: "npm"}
+
+VULNERABLE_RULE = register(
+    Rule(
+        rule_id="ZTG-PKG-004",
+        title="Dependency version has known vulnerabilities",
+        severity=Severity.HIGH,
+        cwe="CWE-1395",
+        owasp="A03",
+        fix_hint="upgrade to a version without known vulnerabilities",
+        cheat_sheet="Vulnerable_Dependency_Management_Cheat_Sheet",
+        detector=DETECTOR_NAME,
+    )
+)
+
+#: Advisories are added over time, never removed: a day-old answer is still useful.
+CACHE_TTL = 24 * 3600
+#: At most this many versions per request; the rest are checked on the next edits.
+MAX_QUERIES = 100
+#: OSV answers larger than this are not read.
+MAX_RESPONSE_BYTES = 2_000_000
+#: Advisory IDs named in a finding; the rest are counted.
+SHOWN_IDS = 3
+
+#: Key of one package version: (ecosystem, name, version).
+Key = tuple[str, str, str]
+
+
+# --- reading pinned versions ------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Pin:
+    """A dependency pinned to one exact version."""
+
+    ecosystem: str
+    name: str
+    version: str
+    line: int
+
+    @property
+    def key(self) -> Key:
+        return (self.ecosystem, self.name, self.version)
+
+
+#: `name[extras] == 1.2.3 ; marker`: one exact version, no wildcard, no other specifier.
+PEP508_PIN = re.compile(
+    r"^\s*([A-Za-z0-9][A-Za-z0-9._\-]*)\s*(?:\[[^\]]*\])?\s*===?\s*"
+    r"([A-Za-z0-9][A-Za-z0-9._+!\-]*)\s*(?:;.*)?$"
+)
+#: A Poetry version without an operator means that exact version.
+POETRY_EXACT = re.compile(r"^\s*(?:==?)?\s*(\d[A-Za-z0-9._+!\-]*)\s*$")
+#: npm exact versions: `4.17.15`, `=4.17.15`, `v4.17.15`, `1.0.0-beta.2`.
+NPM_EXACT = re.compile(r"^[=v]?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.\-+]*)?)$")
+
+
+def pinned_dependencies(source: SourceFile) -> list[Pin]:
+    name = source.path.name.casefold()
+    if name == "package.json":
+        found = _from_package_json(source)
+    elif name == "pyproject.toml":
+        found = _from_pyproject(source)
+    elif is_requirements_file(source.path):
+        found = _from_requirements(source)
+    else:
+        return []
+    unique: dict[Key, Pin] = {}
+    for pin in found:
+        unique.setdefault(pin.key, pin)  # the first line that pins it
+    return list(unique.values())
+
+
+def _from_requirements(source: SourceFile) -> list[Pin]:
+    found = []
+    for number, line in enumerate(source.lines, start=1):
+        # pip-compile writes `name==1.0 \` and the hashes on the next lines.
+        text = line.split(" #", 1)[0].split(" --", 1)[0].strip().rstrip("\\").strip()
+        if not text or text.startswith(("#", "-")):
+            continue
+        match = PEP508_PIN.match(text)
+        if match:
+            found.append(Pin(PYPI, normalize_pypi(match.group(1)), match.group(2), number))
+    return found
+
+
+def _from_pyproject(source: SourceFile) -> list[Pin]:
+    try:
+        data = tomllib.loads(source.text)
+    except (tomllib.TOMLDecodeError, ValueError):
+        return []
+    specs: list[str] = []
+    project = data.get("project", {})
+    if isinstance(project, dict):
+        specs += _strings(project.get("dependencies"))
+        optional = project.get("optional-dependencies")
+        if isinstance(optional, dict):
+            for group in optional.values():
+                specs += _strings(group)
+    groups = data.get("dependency-groups")
+    if isinstance(groups, dict):
+        for group in groups.values():
+            specs += _strings(group)
+    pairs = [m.groups() for spec in specs if (m := PEP508_PIN.match(spec))]
+    tool = data.get("tool")
+    poetry = tool.get("poetry", {}) if isinstance(tool, dict) else {}
+    if isinstance(poetry, dict):
+        for table in ("dependencies", "dev-dependencies"):
+            section = poetry.get(table)
+            if not isinstance(section, dict):
+                continue
+            for name, spec in section.items():
+                spec = spec.get("version") if isinstance(spec, dict) else spec
+                match = POETRY_EXACT.match(spec) if isinstance(spec, str) else None
+                if match and name.casefold() != "python":
+                    pairs.append((name, match.group(1)))
+    return [Pin(PYPI, normalize_pypi(n), v, _line_of(source, n)) for n, v in pairs]
+
+
+def _strings(value: object) -> list[str]:
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+
+def _from_package_json(source: SourceFile) -> list[Pin]:
+    try:
+        data = json.loads(source.text)
+    except ValueError:
+        return []
+    if not isinstance(data, dict):
+        return []
+    found = []
+    for table in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
+        section = data.get(table)
+        if not isinstance(section, dict):
+            continue
+        for key, spec in section.items():
+            if not isinstance(spec, str):
+                continue
+            name = key
+            if spec.startswith("npm:"):  # alias: "my-lodash": "npm:lodash@4.17.15"
+                target = spec[4:]
+                at = target.rfind("@")
+                if at <= 0:
+                    continue
+                name, spec = target[:at], target[at + 1 :]
+            match = NPM_EXACT.match(spec.strip())
+            if match and NPM_NAME.match(name):
+                found.append(Pin(NPM, name, match.group(1), _line_of(source, key)))
+    return found
+
+
+# --- asking OSV -------------------------------------------------------------------------------
+
+
+class VulnerabilityDatabase(Protocol):
+    def query(self, keys: list[Key]) -> dict[Key, tuple[str, ...]] | None:
+        """The advisory IDs of each version (empty: none known), or None when the database
+        could not be asked."""
+
+
+class OsvDatabase:
+    """Asks OSV over HTTPS with the standard library. Sends only ecosystem, name and version."""
+
+    def __init__(self, timeout: float = NETWORK_TIMEOUT) -> None:
+        self.timeout = timeout
+
+    @staticmethod
+    def request_body(keys: list[Key]) -> bytes:
+        queries = [
+            {"package": {"ecosystem": OSV_ECOSYSTEMS[eco], "name": name}, "version": version}
+            for eco, name, version in keys
+        ]
+        return json.dumps({"queries": queries}).encode("utf-8")
+
+    def query(self, keys: list[Key]) -> dict[Key, tuple[str, ...]] | None:
+        request = urllib.request.Request(
+            OSV_URL,
+            data=self.request_body(keys),
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": f"zero-token-guard/{__version__}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                body = response.read(MAX_RESPONSE_BYTES + 1)
+        except (OSError, ValueError):
+            return None  # offline, timeout, HTTP error, DNS or TLS problem: skip silently
+        if len(body) > MAX_RESPONSE_BYTES:
+            return None
+        try:
+            return parse_answer(keys, json.loads(body))
+        except ValueError:
+            return None
+
+
+def parse_answer(keys: list[Key], data: object) -> dict[Key, tuple[str, ...]] | None:
+    """OSV answers one result per query, in the same order: `{"vulns": [{"id": ...}]}`."""
+    results = data.get("results") if isinstance(data, dict) else None
+    if not isinstance(results, list) or len(results) != len(keys):
+        return None
+    answers = {}
+    for key, result in zip(keys, results, strict=True):
+        vulns = result.get("vulns") if isinstance(result, dict) else None
+        ids = [v.get("id") for v in vulns or [] if isinstance(v, dict)]
+        answers[key] = tuple(i for i in ids if isinstance(i, str) and i)
+    return answers
+
+
+class VulnerabilityCache:
+    """OSV answers on disk, in the user's cache folder: package versions and advisory IDs."""
+
+    def __init__(self, path: Path | None) -> None:
+        self.path = path
+        self.entries: dict[str, dict] = {}
+        self.changed = False
+        if path is None:
+            return
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("versions"), dict):
+                self.entries = data["versions"]
+        except (OSError, ValueError):
+            pass
+
+    @classmethod
+    def default(cls, env: Mapping[str, str] | None = None) -> VulnerabilityCache:
+        folder = cache_dir(env)
+        return cls(folder / "vulnerabilities.json" if folder else None)
+
+    @staticmethod
+    def _name(key: Key) -> str:
+        ecosystem, name, version = key
+        return f"{ecosystem}:{name}@{version}"
+
+    def get(self, key: Key, now: float) -> tuple[str, ...] | None:
+        entry = self.entries.get(self._name(key))
+        if not isinstance(entry, dict) or not isinstance(entry.get("ids"), list):
+            return None
+        try:
+            if now - float(entry.get("checked", 0)) > CACHE_TTL:
+                return None
+        except (TypeError, ValueError):
+            return None
+        return tuple(str(i) for i in entry["ids"])
+
+    def put(self, key: Key, ids: tuple[str, ...], now: float) -> None:
+        self.entries[self._name(key)] = {"ids": list(ids), "checked": now}
+        self.changed = True
+
+    def save(self) -> None:
+        if self.path is None or not self.changed:
+            return
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump({"version": 1, "versions": self.entries}, stream)
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+
+# --- the detector -----------------------------------------------------------------------------
+
+
+class VulnerabilitiesDetector(Detector):
+    name = DETECTOR_NAME
+
+    def __init__(
+        self,
+        database: VulnerabilityDatabase | None = None,
+        cache: VulnerabilityCache | None = None,
+        clock=time.time,
+        timeout: float = NETWORK_TIMEOUT,
+    ) -> None:
+        self.database = database
+        self.cache = cache
+        self.clock = clock
+        self.timeout = timeout
+
+    def handles(self, path: Path) -> bool:
+        name = path.name.casefold()
+        return name in {"package.json", "pyproject.toml"} or is_requirements_file(path)
+
+    def scan(self, source: SourceFile) -> list[Finding]:
+        pins = pinned_dependencies(source)
+        if not pins:
+            return []
+        cache = self.cache or VulnerabilityCache.default()
+        now = self.clock()
+
+        known: dict[Key, tuple[str, ...] | None] = {}
+        to_ask: list[Key] = []
+        for pin in pins:
+            known[pin.key] = cache.get(pin.key, now)
+            if known[pin.key] is None and len(to_ask) < MAX_QUERIES:
+                to_ask.append(pin.key)
+
+        if to_ask:
+            answers = self._ask(self.database or default_database(), to_ask)
+            for key, ids in (answers or {}).items():
+                if key in known:
+                    known[key] = ids
+                    cache.put(key, ids, now)
+            cache.save()
+
+        return [self._finding(pin, ids, source.path) for pin in pins if (ids := known.get(pin.key))]
+
+    def _ask(self, database: VulnerabilityDatabase, keys: list[Key]):
+        """One request, abandoned if it is not back in time (DNS has no timeout of its own)."""
+        answer: list = [None]
+
+        def worker() -> None:
+            try:
+                answer[0] = database.query(keys)
+            except Exception:
+                answer[0] = None
+
+        thread = threading.Thread(target=worker, daemon=True, name="ztg-osv")
+        thread.start()
+        thread.join(self.timeout + 0.5)
+        return answer[0]
+
+    @staticmethod
+    def _finding(pin: Pin, ids: tuple[str, ...], path: Path) -> Finding:
+        shown = ", ".join(ids[:SHOWN_IDS])
+        more = f", +{len(ids) - SHOWN_IDS} more" if len(ids) > SHOWN_IDS else ""
+        return VULNERABLE_RULE.finding(
+            path,
+            pin.line,
+            f"{VULNERABLE_RULE.title}: {pin.ecosystem} package {pin.name} {pin.version} "
+            f"({shown}{more})",
+            fix_hint=(
+                f"upgrade {pin.name} to a version without known vulnerabilities; "
+                f"see https://osv.dev/vulnerability/{ids[0]}"
+            ),
+        )
+
+
+_default_database: VulnerabilityDatabase | None = None
+
+
+def default_database() -> VulnerabilityDatabase:
+    """The database used when none is given (tests replace it)."""
+    global _default_database
+    if _default_database is None:
+        _default_database = OsvDatabase()
+    return _default_database

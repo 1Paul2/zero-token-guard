@@ -12,11 +12,25 @@ Rules:
 - ZTG-PY-004 TLS certificate checks turned off (`verify=False`, unverified SSL contexts).
 - ZTG-PY-005 `pickle` / `marshal` / `dill` loads, and `yaml.load` without a safe loader.
 - ZTG-PY-006 `DEBUG = True` hardcoded in a settings file that is not a dev/test one.
+- ZTG-PY-007 A password, token or key passed to a logging call (`logger.info(...)`).
+- ZTG-PY-008 A traceback sent to the client: `traceback.format_exc()` inside a web response
+  (`jsonify`, `Response`, `HTTPException`...) or returned with an error status (`..., 500`).
+- ZTG-PY-009 A file opened, sent, saved or deleted at a path taken from the request
+  (`open(request.args["f"])`, `send_file(name)` for a route parameter, an upload saved under
+  the client's file name).
+- ZTG-PY-010 A URL taken from the request fetched by the server (`requests.get(url)`,
+  `httpx`, `urlopen`), unless the scheme and host are written in the code.
+- ZTG-PY-011 CSRF protection turned off: Django's `@csrf_exempt`, Flask-WTF's
+  `WTF_CSRF_ENABLED = False`. Test and development settings are not reported.
+
+Input from the request is followed through variables of the same function, f-strings,
+`os.path.join` and `/`; any other call (`secure_filename`, `basename`) counts as a check.
 """
 
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 from zero_token_guard.detectors.base import PYTHON_EXTENSIONS, Detector, SourceFile
@@ -80,6 +94,48 @@ DEBUG_RULE = _register(
     "read DEBUG from an environment variable and keep it False in production",
     "Django_Security_Cheat_Sheet",
 )
+LOG_SECRET_RULE = _register(
+    "ZTG-PY-007",
+    "Secret written to a log",
+    "CWE-532",
+    "A09",
+    "log that the value was used, never the value itself; mask it if it must be identified",
+    "Logging_Cheat_Sheet",
+)
+TRACEBACK_RULE = _register(
+    "ZTG-PY-008",
+    "Error details sent to the client",
+    "CWE-209",
+    "A10",
+    "log the traceback on the server and answer with a generic message and an error ID",
+    "Error_Handling_Cheat_Sheet",
+)
+PATH_RULE = _register(
+    "ZTG-PY-009",
+    "Path traversal",
+    "CWE-22",
+    "A01",
+    "keep only the file name (secure_filename, os.path.basename) and serve it from a fixed "
+    "folder, e.g. send_from_directory(folder, name)",
+    "Input_Validation_Cheat_Sheet",
+)
+SSRF_RULE = _register(
+    "ZTG-PY-010",
+    "Server-side request forgery",
+    "CWE-918",
+    "A01",
+    "never fetch a URL taken from the request; keep a fixed base URL or check the host "
+    "against a list of allowed hosts",
+    "Server_Side_Request_Forgery_Prevention_Cheat_Sheet",
+)
+CSRF_RULE = _register(
+    "ZTG-PY-011",
+    "CSRF protection turned off",
+    "CWE-352",
+    "A01",
+    "keep CSRF protection on; an API that does not use cookies can send its token in a header",
+    "Cross-Site_Request_Forgery_Prevention_Cheat_Sheet",
+)
 
 SQL_METHODS = frozenset(
     {"execute", "executemany", "executescript", "mogrify", "raw", "read_sql", "read_sql_query"}
@@ -95,6 +151,75 @@ HTTP_FUNCTIONS = frozenset(
 )  # fmt: skip
 UNSAFE_LOADERS = frozenset({"Loader", "UnsafeLoader", "FullLoader"})
 PICKLE_MODULES = frozenset({"pickle", "cPickle", "_pickle", "dill", "marshal", "cloudpickle"})
+
+#: Logging methods, called on something named like a logger (`logger`, `log`, `self.logger`).
+LOG_METHODS = frozenset(
+    {"debug", "info", "warning", "warn", "error", "critical", "exception", "fatal", "log"}
+)
+#: The last word of a name that holds a secret: `password`, `user.password`, `access_token`.
+SECRET_WORDS = frozenset(
+    {"password", "passwd", "pwd", "passphrase", "secret", "token", "apikey", "credential",
+     "credentials"}
+)  # fmt: skip
+#: Two-word endings that hold a secret: `api_key`, `SECRET_KEY`, `privateKey`.
+SECRET_PAIRS = frozenset({("api", "key"), ("secret", "key"), ("private", "key"), ("access", "key")})
+#: Calls whose result still shows the value they get (anything else, such as `len` or `mask`,
+#: is taken to hide it).
+SHOWING_CALLS = frozenset({"str", "repr", "format", "dumps", "dict"})
+#: Functions that build a web response (Flask, Django, FastAPI, Starlette).
+RESPONSE_CALLS = frozenset(
+    {
+        "jsonify", "make_response", "Response", "HttpResponse", "JsonResponse",
+        "HttpResponseServerError", "JSONResponse", "HTMLResponse", "PlainTextResponse",
+        "HTTPException", "abort",
+    }
+)  # fmt: skip
+TRACEBACK_FUNCTIONS = frozenset({"format_exc", "format_exception", "format_tb", "format_stack"})
+
+#: Parts of the web request that the client controls (Flask, Django, FastAPI, Starlette...).
+REQUEST_INPUTS = frozenset(
+    {
+        "args", "form", "values", "files", "json", "data", "get_json", "get_data", "cookies",
+        "GET", "POST", "FILES", "COOKIES", "body", "query_params", "path_params",
+        "match_info", "query",
+    }
+)  # fmt: skip
+#: Calls that keep what they get in their result: a path or URL built from input is still
+#: input. Any other call (`secure_filename`, `basename`, `int`, a lookup) is taken to check it.
+KEEPING_CALLS = frozenset(
+    {
+        "join", "Path", "PurePath", "PosixPath", "WindowsPath", "joinpath", "str", "format",
+        "abspath", "normpath", "realpath", "resolve", "expanduser", "get", "getlist",
+        "get_json", "strip", "lower", "urljoin", "with_name", "with_suffix",
+    }
+)  # fmt: skip
+#: Route parameters are input too: `@app.route("/files/<path:name>")`, `@app.get("/f/{name}")`.
+ROUTE_PARAMETER = re.compile(r"<(?:\w+:)?(\w+)>|\{(\w+)(?::[^}]*)?\}")
+#: Functions that read, write or delete the file at the path they get (first argument).
+FILE_FUNCTIONS = {
+    "": frozenset({"open", "send_file", "FileResponse"}),
+    "io": frozenset({"open"}),
+    "flask": frozenset({"send_file"}),
+    "os": frozenset({"remove", "unlink", "rmdir", "listdir", "scandir", "rename"}),
+    "shutil": frozenset({"rmtree", "copy", "copyfile", "copy2", "move"}),
+    "responses": frozenset({"FileResponse"}),
+}
+#: Methods of a path object (`(folder / name).read_text()`) and of an uploaded file
+#: (`upload.save(path)`).
+PATH_METHODS = frozenset(
+    {"read_text", "read_bytes", "write_text", "write_bytes", "unlink", "rmdir", "open"}
+)
+#: HTTP clients that fetch the URL they get: `requests.get(url)`, `httpx.post(url)`.
+HTTP_CLIENTS = frozenset({"requests", "httpx"})
+HTTP_CLIENT_METHODS = frozenset(
+    {"get", "post", "put", "patch", "delete", "head", "options", "request", "stream"}
+)
+#: Settings that turn CSRF protection off when set to False (Flask-WTF).
+CSRF_SETTINGS = frozenset({"WTF_CSRF_ENABLED", "WTF_CSRF_CHECK_DEFAULT"})
+#: Files and config classes for tests or local development, where CSRF may be off.
+NON_PRODUCTION_WORDS = ("test", "dev", "local", "debug", "example", "sample")
+#: A URL whose scheme and host are written in the code: only the path can change.
+FIXED_HOST = re.compile(r"^[a-z][a-z0-9+.\-]*://[^/{}]+/", re.IGNORECASE)
 
 #: Settings files where DEBUG = True is fine.
 DEV_SETTINGS_WORDS = ("dev", "local", "test", "debug", "example", "sample")
@@ -117,6 +242,158 @@ def _owner(node: ast.AST) -> str:
     if isinstance(node, ast.Attribute):
         return _name(node.value)
     return ""
+
+
+WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+
+
+def is_secret_name(name: str) -> bool:
+    """`password`, `user_password`, `accessToken`, `SECRET_KEY`: yes. `password_hash`,
+    `token_count`, `tokenizer`: no (the last word decides)."""
+    words = [w.casefold() for w in WORD.findall(name)]
+    if not words:
+        return False
+    return words[-1] in SECRET_WORDS or tuple(words[-2:]) in SECRET_PAIRS
+
+
+def _shown_secret(node: ast.AST) -> bool:
+    """True if `node`, written to a log, shows a variable, attribute or key named like a
+    secret. Values passed through other functions (`len(token)`, `mask(token)`) or compared
+    (`token is None`) are not shown."""
+    if isinstance(node, ast.Name):
+        return is_secret_name(node.id)
+    if isinstance(node, ast.Attribute):
+        return is_secret_name(node.attr)
+    if isinstance(node, ast.Subscript):
+        key = node.slice
+        return (
+            isinstance(key, ast.Constant)
+            and isinstance(key.value, str)
+            and is_secret_name(key.value)
+        )
+    if isinstance(node, ast.Call):
+        if _name(node.func) not in SHOWING_CALLS:
+            return False
+        return any(_shown_secret(arg) for arg in [*node.args, *(k.value for k in node.keywords)])
+    if isinstance(node, ast.Compare | ast.BoolOp | ast.UnaryOp | ast.Lambda):
+        return False
+    return any(_shown_secret(child) for child in ast.iter_child_nodes(node))
+
+
+def _is_logger(node: ast.AST) -> bool:
+    """`logging`, `logger`, `log`, `self.logger`, `app.logger`, `LOG`, `_log`."""
+    name = _name(node).casefold().strip("_")
+    return name in {"log", "logger", "logging"} or name.endswith(("_log", "logger"))
+
+
+def _mentions_debug(node: ast.AST) -> bool:
+    return any("debug" in _name(child).casefold() for child in ast.walk(node))
+
+
+def _has_traceback(node: ast.AST) -> bool:
+    """A `traceback.format_exc()`-like call in `node`, except one shown only in debug mode:
+    `traceback.format_exc() if settings.DEBUG else "Internal Server Error"`."""
+    if isinstance(node, ast.IfExp) and _mentions_debug(node.test):
+        return _has_traceback(node.orelse)
+    if (
+        isinstance(node, ast.Call)
+        and _name(node.func) in TRACEBACK_FUNCTIONS
+        and _owner(node.func) == "traceback"
+    ):
+        return True
+    return any(_has_traceback(child) for child in ast.iter_child_nodes(node))
+
+
+def _error_status(node: ast.AST) -> bool:
+    """`(body, 500)`: a returned tuple with an HTTP error status."""
+    return isinstance(node, ast.Tuple) and any(
+        isinstance(item, ast.Constant) and type(item.value) is int and 400 <= item.value <= 599
+        for item in node.elts
+    )
+
+
+def _chain(node: ast.AST) -> list[str]:
+    """`request.args.get("f")` -> ["request", "args", "get"]; `self.request.GET["f"]` ->
+    ["self", "request", "GET"]. Empty when the chain does not start with a name."""
+    names: list[str] = []
+    while True:
+        if isinstance(node, ast.Attribute):
+            names.append(node.attr)
+            node = node.value
+        elif isinstance(node, ast.Subscript):
+            node = node.value
+        elif isinstance(node, ast.Call):
+            node = node.func
+        elif isinstance(node, ast.Name):
+            names.append(node.id)
+            return names[::-1]
+        else:
+            return []
+
+
+def _reads_request(node: ast.AST) -> bool:
+    """`request.args["f"]`, `request.files["doc"].filename`, `self.request.GET.get("f")`."""
+    names = _chain(node)
+    if "request" not in names:
+        return False
+    return any(name in REQUEST_INPUTS for name in names[names.index("request") + 1 :])
+
+
+def _route_parameters(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    """Parameters filled from the URL: `@app.route("/files/<name>")` -> {"name"}."""
+    found: set[str] = set()
+    for decorator in node.decorator_list:
+        if not isinstance(decorator, ast.Call):
+            continue
+        for arg in decorator.args[:1]:
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                found |= {a or b for a, b in ROUTE_PARAMETER.findall(arg.value)}
+    arguments = node.args
+    names = {a.arg for a in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]}
+    return found & names
+
+
+def _names_csrf_setting(target: ast.AST) -> bool:
+    """`WTF_CSRF_ENABLED = ...`, `app.config["WTF_CSRF_ENABLED"] = ...`, `self.WTF_...`."""
+    if isinstance(target, ast.Name | ast.Attribute):
+        return _name(target) in CSRF_SETTINGS
+    if isinstance(target, ast.Subscript):
+        key = target.slice
+        return isinstance(key, ast.Constant) and key.value in CSRF_SETTINGS
+    return False
+
+
+def _url_argument(node: ast.Call, name: str, owner: str) -> ast.expr | None:
+    """The URL fetched by `requests.get(url)`, `httpx.request("GET", url)` or
+    `urllib.request.urlopen(url)`; None for any other call."""
+    if name == "urlopen":
+        index = 0
+    elif owner in HTTP_CLIENTS and name in HTTP_CLIENT_METHODS:
+        index = 1 if name == "request" else 0
+    else:
+        return None
+    if len(node.args) > index:
+        return node.args[index]
+    return _keyword(node, "url")
+
+
+def _fixed_host(node: ast.AST) -> bool:
+    """`f"https://api.example.com/users/{user_id}"`: the input only changes the path."""
+    if isinstance(node, ast.JoinedStr):
+        first = node.values[0] if node.values else None
+    elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add | ast.Mod):
+        first = node.left
+        while isinstance(first, ast.BinOp) and isinstance(first.op, ast.Add):
+            first = first.left
+    elif isinstance(node, ast.Call) and _name(node.func) == "format":
+        first = node.func.value if isinstance(node.func, ast.Attribute) else None
+    else:
+        return False
+    return (
+        isinstance(first, ast.Constant)
+        and isinstance(first.value, str)
+        and bool(FIXED_HOST.match(first.value))
+    )
 
 
 def _keyword(call: ast.Call, name: str) -> ast.expr | None:
@@ -144,8 +421,10 @@ def _is_constant_command(node: ast.AST) -> bool:
 class _Scope:
     """Every value assigned to each name in one function (or the module), in any branch."""
 
-    def __init__(self) -> None:
+    def __init__(self, inputs: set[str] | None = None) -> None:
         self.assigned: dict[str, list[ast.expr]] = {}
+        #: Parameters that come from the request (route parameters).
+        self.inputs = inputs or set()
 
     def add(self, name: str, value: ast.expr) -> None:
         self.assigned.setdefault(name, []).append(value)
@@ -156,11 +435,16 @@ class _Visitor(ast.NodeVisitor):
         self.path = path
         self.findings: list[Finding] = []
         self.scopes = [_Scope()]
+        #: Names of the classes around the current node (`class TestingConfig`).
+        self.classes: list[str] = []
 
     # --- scopes ---
 
     def _visit_function(self, node: ast.AST) -> None:
-        self.scopes.append(_Scope())
+        routed = isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        if routed:
+            self._check_csrf_exempt(node)
+        self.scopes.append(_Scope(_route_parameters(node) if routed else None))
         self.generic_visit(node)
         self.scopes.pop()
 
@@ -168,11 +452,19 @@ class _Visitor(ast.NodeVisitor):
     visit_AsyncFunctionDef = _visit_function
     visit_Lambda = _visit_function
 
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self._check_csrf_exempt(node)
+        self.classes.append(node.name)
+        self.generic_visit(node)
+        self.classes.pop()
+
     def visit_Assign(self, node: ast.Assign) -> None:
         self.generic_visit(node)
         for target in node.targets:
             if isinstance(target, ast.Name):
                 self.scopes[-1].add(target.id, node.value)
+            if _names_csrf_setting(target) and _is_constant(node.value, False):
+                self._report_csrf_off(node)
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         self.generic_visit(node)
@@ -232,12 +524,100 @@ class _Visitor(ast.NodeVisitor):
             return any(self._builds_string(value, depth + 1) for value in values)
         return False
 
+    # --- input from the web request ---
+
+    def _from_request(self, node: ast.AST | None, depth: int = 0) -> bool:
+        """True if `node` carries a value the client controls: part of the request
+        (`request.args["f"]`, `request.files["doc"].filename`), a route parameter, or a
+        variable assigned from one. A path or URL built from it keeps it; any other call is
+        taken to check it."""
+        if node is None or depth > MAX_DEPTH:
+            return False
+        if isinstance(node, ast.Name):
+            scope = self.scopes[-1]
+            return node.id in scope.inputs or any(
+                self._from_request(value, depth + 1) for value in scope.assigned.get(node.id, [])
+            )
+        if isinstance(node, ast.Attribute | ast.Subscript | ast.Call):
+            if _reads_request(node):
+                return True
+        if isinstance(node, ast.Attribute):  # `upload.filename`, where upload is input
+            return self._from_request(node.value, depth + 1)
+        if isinstance(node, ast.Call):
+            if _name(node.func) not in KEEPING_CALLS:
+                return False
+            parts = [*node.args, *(k.value for k in node.keywords)]
+            if isinstance(node.func, ast.Attribute):
+                parts.append(node.func.value)
+            return any(self._from_request(part, depth + 1) for part in parts)
+        if isinstance(node, ast.JoinedStr):
+            return any(
+                self._from_request(part.value, depth + 1)
+                for part in node.values
+                if isinstance(part, ast.FormattedValue)
+            )
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add | ast.Div | ast.Mod):
+            return self._from_request(node.left, depth + 1) or self._from_request(
+                node.right, depth + 1
+            )
+        if isinstance(node, ast.IfExp):
+            return self._from_request(node.body, depth + 1) or self._from_request(
+                node.orelse, depth + 1
+            )
+        return False
+
+    def _fixed_url(self, node: ast.AST, depth: int = 0) -> bool:
+        """`_fixed_host`, also through variables: `url = f"https://api.example.com/{id}"`."""
+        if isinstance(node, ast.Name) and depth <= MAX_DEPTH:
+            values = self.scopes[-1].assigned.get(node.id)
+            return bool(values) and all(self._fixed_url(value, depth + 1) for value in values)
+        return _fixed_host(node)
+
+    # --- CSRF protection turned off ---
+
+    def _check_csrf_exempt(self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        for decorator in node.decorator_list:
+            names = [decorator]
+            if isinstance(decorator, ast.Call):  # `@method_decorator(csrf_exempt, ...)`
+                names = [decorator.func, *decorator.args]
+            if any(_name(name) == "csrf_exempt" for name in names):
+                self._report_csrf_off(decorator)
+
+    def _report_csrf_off(self, node: ast.AST) -> None:
+        """Turning CSRF off for tests or local development is normal: those are skipped."""
+        places = [*(p.casefold() for p in self.path.parts[-3:]), *map(str.casefold, self.classes)]
+        if not any(word in place for place in places for word in NON_PRODUCTION_WORDS):
+            self._report(CSRF_RULE, node)
+
+    def _opens_input_path(self, node: ast.Call, name: str, owner: str) -> bool:
+        first = node.args[0] if node.args else _keyword(node, "path")
+        if name in FILE_FUNCTIONS.get(owner, ()) and (owner or isinstance(node.func, ast.Name)):
+            return self._from_request(first)
+        if isinstance(node.func, ast.Attribute):
+            if name in PATH_METHODS:  # `(UPLOADS / name).read_text()`
+                receiver = node.func.value
+                return isinstance(receiver, ast.BinOp | ast.Call) and self._from_request(receiver)
+            if name == "save":  # `upload.save(os.path.join(UPLOADS, upload.filename))`
+                return self._from_request(node.func.value) and self._from_request(first)
+        return False
+
     # --- rules ---
 
     def visit_Call(self, node: ast.Call) -> None:
         self.generic_visit(node)
         name, owner = _name(node.func), _owner(node.func)
         first = node.args[0] if node.args else None
+
+        if self._opens_input_path(node, name, owner):
+            self._report(PATH_RULE, node)
+
+        # `app.config.update(WTF_CSRF_ENABLED=False)`
+        if any(k.arg in CSRF_SETTINGS and _is_constant(k.value, False) for k in node.keywords):
+            self._report_csrf_off(node)
+
+        url = _url_argument(node, name, owner)
+        if url is not None and not self._fixed_url(url) and self._from_request(url):
+            self._report(SSRF_RULE, node)
 
         if name in SQL_METHODS and isinstance(node.func, ast.Attribute) and first is not None:
             query = first
@@ -266,6 +646,15 @@ class _Visitor(ast.NodeVisitor):
         elif name == "_create_unverified_context" and owner == "ssl":
             self._report(TLS_RULE, node)
 
+        if name in LOG_METHODS and isinstance(node.func, ast.Attribute):
+            if _is_logger(node.func.value) and any(
+                _shown_secret(arg) for arg in [*node.args, *(k.value for k in node.keywords)]
+            ):
+                self._report(LOG_SECRET_RULE, node)
+
+        if name in RESPONSE_CALLS and _has_traceback(node):
+            self._report(TRACEBACK_RULE, node)
+
         if name in {"loads", "load", "Unpickler"} and owner in PICKLE_MODULES:
             self._report(DESERIALIZATION_RULE, node)
         elif name in {"unsafe_load", "unsafe_load_all"} and owner == "yaml":
@@ -275,6 +664,11 @@ class _Visitor(ast.NodeVisitor):
             loader = _keyword(node, "Loader") or (node.args[1] if len(node.args) > 1 else None)
             if loader is None or _name(loader) in UNSAFE_LOADERS:
                 self._report(DESERIALIZATION_RULE, node)
+
+    def visit_Return(self, node: ast.Return) -> None:
+        self.generic_visit(node)
+        if node.value is not None and _error_status(node.value) and _has_traceback(node.value):
+            self._report(TRACEBACK_RULE, node)
 
     def visit_Module(self, node: ast.Module) -> None:
         self.generic_visit(node)
@@ -286,7 +680,10 @@ class _Visitor(ast.NodeVisitor):
                     self._report(DEBUG_RULE, statement)
 
     def _report(self, rule: Rule, node: ast.AST) -> None:
-        self.findings.append(rule.finding(self.path, getattr(node, "lineno", 1)))
+        line = getattr(node, "lineno", 1)
+        # `return jsonify(traceback.format_exc()), 500` matches twice: report it once.
+        if not any(f.rule_id == rule.rule_id and f.line == line for f in self.findings):
+            self.findings.append(rule.finding(self.path, line))
 
 
 def _is_production_settings(path: Path) -> bool:

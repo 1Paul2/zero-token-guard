@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from zero_token_guard.detectors import packages
+from zero_token_guard.detectors import osv, packages
 from zero_token_guard.detectors.packages import PackageInfo
 from zero_token_guard.session import CACHE_DIR_ENV
 
@@ -25,12 +25,33 @@ class FakeRegistry:
         return self.answers.get((ecosystem, name), self.default)
 
 
-#: Names used by the example files in tests/rules (ZTG-PKG-*).
+#: Names used by the example files in tests/rules (ZTG-PKG-*) and examples/ (#33).
 EXAMPLE_ANSWERS = {
+    ("pypi", "flask-secure-sessions-helper"): PackageInfo(exists=False),
     ("pypi", "fastapi-jwt-auth-helper-pro"): PackageInfo(exists=False),
     ("npm", "express-secure-session-guard"): PackageInfo(exists=False),
     ("pypi", "flask-login-manager-plus"): PackageInfo(True, time.time() - 5 * DAY, releases=1),
     ("pypi", "reqeusts"): PackageInfo(True, first_release=0.0, releases=1),
+}
+
+
+class FakeOsv:
+    """OSV answers for tests (#48). Versions not listed have no known vulnerability."""
+
+    def __init__(self, answers=None):
+        self.answers = dict(answers or {})
+        self.asked = []
+
+    def query(self, keys):
+        self.asked.append(list(keys))
+        return {key: tuple(self.answers.get(key, ())) for key in keys}
+
+
+#: Versions used by the example files in tests/rules (ZTG-PKG-004) and examples/, with real
+#: advisory IDs that OSV gives for them.
+EXAMPLE_VULNS = {
+    ("pypi", "jinja2", "2.10"): ("GHSA-462w-v97r-4m45", "GHSA-g3rq-g295-4j3m", "PYSEC-2019-217"),
+    ("npm", "lodash", "4.17.15"): ("GHSA-29mw-wpgm-hmr9", "GHSA-p6mc-m468-83gw"),
 }
 
 
@@ -48,6 +69,7 @@ def isolated(monkeypatch, tmp_path_factory):
         monkeypatch.delenv(name, raising=False)
     registry = FakeRegistry(EXAMPLE_ANSWERS)
     monkeypatch.setattr(packages, "_default_registry", registry)
+    monkeypatch.setattr(osv, "_default_database", FakeOsv(EXAMPLE_VULNS))
     # A real request would fail loudly instead of reaching the network.
     monkeypatch.setattr(packages.urllib.request, "urlopen", _no_network)
     return registry

@@ -147,6 +147,12 @@ def add_scope_options(command: argparse.ArgumentParser) -> None:
         const="git-hook",
         help="the pre-commit check: a git hook that scans every commit of this repository",
     )
+    command.add_argument(
+        "--no-claude-md",
+        action="store_true",
+        help="leave CLAUDE.md alone (by default install adds the security rules for Claude "
+        "to it, and uninstall removes them)",
+    )
 
 
 def settings_paths(scope: str):
@@ -179,4 +185,28 @@ def run_settings_change(args: argparse.Namespace) -> int:
         print(f"zero-token-guard: {error}", file=sys.stderr)
         return 1
     print(f"zero-token-guard: {result.message}")
+    if args.scope == "git-hook" or args.no_claude_md:
+        return 0
+    return change_claude_md(args)
+
+
+def change_claude_md(args: argparse.Namespace) -> int:
+    """Add the security rules to CLAUDE.md on install, remove them on uninstall (#32)."""
+    from pathlib import Path
+
+    from zero_token_guard.claude_md import (
+        add_snippet,
+        global_claude_md,
+        project_claude_md,
+        remove_snippet,
+    )
+    from zero_token_guard.install import SettingsError
+
+    path = global_claude_md() if args.scope == "global" else project_claude_md(Path.cwd())
+    try:
+        message = (add_snippet if args.command == "install" else remove_snippet)(path)
+    except SettingsError as error:
+        print(f"zero-token-guard: {error}", file=sys.stderr)
+        return 1
+    print(f"zero-token-guard: {message}")
     return 0

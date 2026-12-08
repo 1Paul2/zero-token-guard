@@ -55,10 +55,16 @@ These are the same checks the CI runs on Windows, macOS and Linux:
 ```bash
 ruff check .            # lint
 ruff format --check .   # formatting (run `ruff format .` to fix it)
-pytest                  # tests
+pytest --cov            # tests, with the coverage of every module
 ```
 
-A pull request is only merged when all three pass.
+A pull request is only merged when all three pass. The tests fail when coverage drops below
+85% (set in `pyproject.toml`; today it is about 95%, branches included). New code comes
+with its tests, so the number should only go up.
+
+Changes to the hook, the installer or the message Claude receives should also pass
+[docs/e2e-checklist.md](docs/e2e-checklist.md), a short test in a real Claude Code session.
+Add your result to the table at the end of that page, especially on macOS or Linux.
 
 ## Make a change
 
@@ -77,9 +83,14 @@ A pull request is only merged when all three pass.
   warning; a crash of zero-token-guard must never break the user's session.
 - **Every new rule ships with tests**: at least one vulnerable example it must catch and one
   safe example it must not flag. False positives get the tool uninstalled.
+  Then run `python scripts/generate_docs.py` to update `docs/rules.md`; a test fails while
+  the page is out of date.
 - **Never print full secrets** (mask them) and never send user code over the network.
 - **Cross-platform.** Think about Windows paths (backslashes, spaces) and UTF-8.
-- **Code, comments and documentation in English.**
+- **Code, comments and documentation in English.** The one exception is `README.es.md`, the
+  Spanish README: when you change `README.md`, change it too (or ask for help with the
+  translation in the pull request). A test checks that both have the same sections, commands
+  and benchmark numbers.
 
 ## Never copy code or text without the right to use it
 

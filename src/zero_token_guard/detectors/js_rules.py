@@ -16,6 +16,15 @@ Rules (`.js .jsx .ts .tsx .mjs .cjs`):
 - ZTG-JS-004 SQL written in a template literal with `${...}` (tagged templates such as
   sql`...` are parameterized by the driver and not reported).
 - ZTG-JS-005 TLS checks off: `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED=0`.
+- ZTG-JS-006 A password, token or key passed to `console.log` or a logger
+  (`logger.info(...)`).
+- ZTG-JS-007 An error's stack trace sent in an HTTP response (`res.send(err.stack)`,
+  `res.status(500).json({ stack: err.stack })`).
+- ZTG-JS-008 A file sent, read, written or deleted at a path taken from the request
+  (`res.sendFile(req.query.file)`, `fs.readFile(path.join(dir, req.params.name))`), also
+  through a variable declared from it. `{ root: folder }` and `path.basename` count as checks.
+- ZTG-JS-009 A URL taken from the request fetched by the server (`fetch`, `axios`, `got`,
+  `http.get`), unless the scheme and host are written in the code.
 
 Known limits of the approach:
 - Values are not followed through variables: `const q = \\`SELECT ${id}\\`; db.query(q)` is
@@ -85,6 +94,40 @@ TLS_RULE = _register(
     "A07",
     "keep rejectUnauthorized: true; pass a private CA with the ca option instead",
     "Transport_Layer_Security_Cheat_Sheet",
+)
+LOG_SECRET_RULE = _register(
+    "ZTG-JS-006",
+    "Secret written to a log",
+    "CWE-532",
+    "A09",
+    "log that the value was used, never the value itself; mask it if it must be identified",
+    "Logging_Cheat_Sheet",
+)
+PATH_RULE = _register(
+    "ZTG-JS-008",
+    "Path traversal",
+    "CWE-22",
+    "A01",
+    "serve files from a fixed folder with res.sendFile(name, { root: folder }), or keep only "
+    "path.basename(name)",
+    "Input_Validation_Cheat_Sheet",
+)
+SSRF_RULE = _register(
+    "ZTG-JS-009",
+    "Server-side request forgery",
+    "CWE-918",
+    "A01",
+    "never fetch a URL taken from the request; keep a fixed base URL or check the host "
+    "against a list of allowed hosts",
+    "Server_Side_Request_Forgery_Prevention_Cheat_Sheet",
+)
+STACK_RULE = _register(
+    "ZTG-JS-007",
+    "Error details sent to the client",
+    "CWE-209",
+    "A10",
+    "log err.stack on the server and answer with a generic message and an error ID",
+    "Error_Handling_Cheat_Sheet",
 )
 
 
@@ -344,6 +387,188 @@ TLS_OFF = re.compile(
     r"|NODE_TLS_REJECT_UNAUTHORIZED=0"
 )
 
+#: `console.log(`, `logger.info(`, `this.logger.warn(`, `log.error(`.
+LOG_CALL = re.compile(
+    r"(?<![\w$])(?:console|[\w$]*[lL]ogger|log|LOG|_log)\s*\.\s*"
+    r"(?:log|info|warn|warning|error|debug|trace|fatal|verbose)\s*\("
+)
+#: `res.send(`, `res.status(500).json(`, `response.end(`, `reply.send(`.
+RESPONSE_CALL = re.compile(
+    r"(?<![\w$.])(?:res|response|reply)\s*(?:\.\s*status\s*\([^()]*\)\s*)?"
+    r"\.\s*(?:send|json|jsonp|end|write)\s*\("
+)
+#: A member chain such as `req.body.password`, not followed by a call.
+CHAIN = re.compile(r"(?<![\w$.])[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*(?![\w$])")
+#: The last word of a name that holds a secret: `password`, `accessToken`, `API_KEY`.
+SECRET_WORDS = frozenset(
+    {"password", "passwd", "pwd", "passphrase", "secret", "token", "apikey", "credential",
+     "credentials"}
+)  # fmt: skip
+SECRET_PAIRS = frozenset({("api", "key"), ("secret", "key"), ("private", "key"), ("access", "key")})
+WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+
+
+def is_secret_name(name: str) -> bool:
+    """`password`, `accessToken`, `API_KEY`: yes. `passwordHash`, `tokenCount`: no."""
+    words = [w.casefold() for w in WORD.findall(name)]
+    if not words:
+        return False
+    return words[-1] in SECRET_WORDS or tuple(words[-2:]) in SECRET_PAIRS
+
+
+def _call_arguments(views: Views, i: int) -> tuple[int, int] | None:
+    """The span of the arguments of the call whose `(` is at `i - 1`."""
+    depth = 0
+    for j in range(i, len(views.code)):
+        char = views.code[j]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            if depth == 0:
+                return i, j
+            depth -= 1
+    return None
+
+
+def _with_templates(views: Views, start: int, end: int) -> str:
+    """The code between `start` and `end`, with the `${...}` parts of templates put back."""
+    chars = list(views.code[start:end])
+    for token in views.tokens:
+        if token.kind == "template" and start <= token.start and token.end <= end:
+            body = views.text[token.start : token.end]
+            k = 0
+            while (k := body.find("${", k)) != -1:
+                close = body.find("}", k)
+                close = len(body) - 1 if close == -1 else close
+                for m in range(k + 2, close):
+                    chars[token.start - start + m] = body[m]
+                k = close
+    return "".join(chars)
+
+
+def _top_level_code(views: Views, start: int, end: int) -> str:
+    """The arguments as code, with the inside of nested calls blanked: `mask(token)` and
+    `token.slice(0, 4)` hide the value. `${...}` parts of templates are kept."""
+    code = _with_templates(views, start, end)
+    out, depth, previous = [], 0, ""
+    for char in code:
+        if char == "(" and depth == 0 and (previous.isalnum() or previous in "_$"):
+            depth = 1
+            out.append(" ")
+        elif depth:
+            depth += {"(": 1, ")": -1}.get(char, 0)
+            out.append("\n" if char == "\n" else " ")
+        else:
+            out.append(char)
+        if not char.isspace():
+            previous = char
+    return "".join(out)
+
+
+def _shows_secret(views: Views, start: int, end: int) -> bool:
+    code = _top_level_code(views, start, end)
+    for match in CHAIN.finditer(code):
+        after = code[match.end() :].lstrip()
+        if after.startswith(":"):
+            continue  # an object key: `{ password: "..." }` names it, the value decides
+        last = re.split(r"\s*\??\.\s*", match.group(0))[-1]
+        if is_secret_name(last):
+            return True
+    return False
+
+
+def _sends_stack(views: Views, start: int, end: int) -> bool:
+    code = _top_level_code(views, start, end)
+    return any(
+        re.split(r"\s*\??\.\s*", m.group(0))[-1] == "stack" and "." in m.group(0)
+        for m in CHAIN.finditer(code)
+    )
+
+
+#: Parts of an Express-style request that the client controls.
+REQUEST_INPUT = re.compile(
+    r"(?<![\w$.])(?:req|request)\s*\.\s*(?:query|params|body|files?|cookies)\b"
+)
+#: `const name = <value>` and `const { a, b: c } = <value>`, up to the end of the statement.
+DECLARATION = re.compile(
+    r"\b(?:const|let|var)\s+(?:(?P<name>[\w$]+)|\{(?P<names>[^}]*)\})\s*=\s*(?P<value>[^;\n]+)"
+)
+#: Calls that check or reduce a path, so the result is no longer the client's raw input.
+PATH_CHECK = re.compile(r"\bbasename\s*\(|\bsanitize\w*\s*\(", re.IGNORECASE)
+#: Express and `fs` functions that send, read, write or delete the file at the path they get.
+FILE_CALL = re.compile(
+    r"(?<![\w$.])(?:(?:res|response)\s*\.\s*(?:sendFile|download)"
+    r"|(?:fs|fsp|fsPromises)(?:\s*\.\s*promises)?\s*\.\s*(?:readFile|readFileSync|createReadStream"
+    r"|writeFile|writeFileSync|createWriteStream|appendFile|appendFileSync|unlink|unlinkSync"
+    r"|rm|rmSync|readdir|readdirSync))\s*\("
+)
+#: `{ root: folder }`: Express then refuses paths that leave the folder.
+ROOT_OPTION = re.compile(r"\broot\s*:")
+#: HTTP clients that fetch the URL in their first argument.
+FETCH_CALL = re.compile(
+    r"(?<![\w$.])(?:fetch|axios(?:\s*\.\s*(?:get|post|put|patch|delete|head|request))?"
+    r"|got(?:\s*\.\s*(?:get|post|put|patch|delete|head))?|https?\s*\.\s*(?:get|request))\s*\("
+)
+#: A URL whose scheme and host are written in the code: only the path can change.
+FIXED_HOST = re.compile(r"""^\s*['"`][a-z][a-z0-9+.\-]*://[^/'"`$]+/""", re.IGNORECASE)
+
+
+def _first_argument(views: Views, start: int, end: int) -> int:
+    """Where the first argument of a call ends (its top-level comma, or `end`)."""
+    depth = 0
+    for j in range(start, end):
+        char = views.code[j]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "," and depth == 0:
+            return j
+    return end
+
+
+def _blank_brackets(code: str) -> str:
+    """`FILES[req.params.id]`: a value used as a key picks from a fixed set, so it is blanked."""
+    out, depth = [], 0
+    for char in code:
+        if char == "[":
+            depth += 1
+        elif char == "]" and depth:
+            depth -= 1
+            out.append(" ")
+            continue
+        out.append(" " if depth and char != "\n" else char)
+    return "".join(out)
+
+
+def _input_names(views: Views) -> set[str]:
+    """Variables declared from request input anywhere in the file: `const file =
+    req.query.file`, `const { name } = req.body`. A checked value (`path.basename(...)`) is
+    not input any more."""
+    names: set[str] = set()
+    for match in DECLARATION.finditer(_with_templates(views, 0, len(views.code))):
+        value = _blank_brackets(match.group("value"))
+        if not REQUEST_INPUT.search(value) or PATH_CHECK.search(value):
+            continue
+        if FIXED_HOST.match(views.text[match.start("value") : match.end("value")]):
+            continue  # `https://api.example.com/users/${req.params.id}`: only the path changes
+        if match.group("name"):
+            names.add(match.group("name"))
+        for part in (match.group("names") or "").split(","):
+            local = part.split(":")[-1].split("=")[0].strip()
+            if re.fullmatch(r"[\w$]+", local):
+                names.add(local)
+    return names
+
+
+def _carries_input(code: str, names: set[str]) -> bool:
+    """True if `code` holds request input, directly or through a variable from
+    `_input_names`, outside of `[...]` keys."""
+    code = _blank_brackets(code)
+    if REQUEST_INPUT.search(code):
+        return True
+    return any(re.search(rf"(?<![\w$.]){re.escape(n)}(?![\w$])", code) for n in names)
+
 
 class JavaScriptRulesDetector(Detector):
     name = DETECTOR_NAME
@@ -399,6 +624,38 @@ class JavaScriptRulesDetector(Detector):
 
         for match in TLS_OFF.finditer(text):
             report(TLS_RULE, match.start())
+
+        for match in LOG_CALL.finditer(code):
+            span = _call_arguments(views, match.end())
+            if span and _shows_secret(views, *span):
+                report(LOG_SECRET_RULE, match.start())
+        for match in RESPONSE_CALL.finditer(code):
+            span = _call_arguments(views, match.end())
+            if span and _sends_stack(views, *span):
+                report(STACK_RULE, match.start())
+
+        inputs: set[str] | None = None
+        for match in FILE_CALL.finditer(code):
+            span = _call_arguments(views, match.end())
+            if span is None:
+                continue
+            arguments = _with_templates(views, *span)
+            if ROOT_OPTION.search(arguments) or PATH_CHECK.search(arguments):
+                continue
+            inputs = _input_names(views) if inputs is None else inputs
+            if _carries_input(arguments, inputs):
+                report(PATH_RULE, match.start())
+
+        for match in FETCH_CALL.finditer(code):
+            span = _call_arguments(views, match.end())
+            if span is None:
+                continue
+            start, end = span[0], _first_argument(views, *span)
+            if FIXED_HOST.match(text[start:end]):
+                continue
+            inputs = _input_names(views) if inputs is None else inputs
+            if _carries_input(_with_templates(views, start, end), inputs):
+                report(SSRF_RULE, match.start())
 
         findings.sort(key=lambda f: (f.line, f.rule_id))
         return findings

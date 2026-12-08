@@ -1,0 +1,113 @@
+# End-to-end checklist (issue #35)
+
+The unit tests check each part on its own. This checklist checks the whole flow in a real
+Claude Code session: install, a vulnerable edit is reported, Claude fixes it, a clean edit
+costs nothing, uninstall. Run it before a release, on every operating system you can, and
+record the result at the end of this page.
+
+It uses `claude -p` (one prompt, no interactive session) with the Haiku model, so the three
+prompts use only a little of your Claude usage. The prompts ask Claude to quote the hook messages it received, so
+the answer shows exactly what reached the model.
+
+## Before you start
+
+- Claude Code is installed and signed in (`claude --version`).
+- zero-token-guard is installed (`zero-token-guard --version`) and on your `PATH`.
+- Git is installed. On Windows, Claude Code runs hooks in Git Bash when it is installed.
+- An empty folder, used only for this test:
+
+  ```bash
+  mkdir ztg-e2e && cd ztg-e2e && git init
+  ```
+
+Each `claude` command below adds `--debug=hooks --debug-file <file>`. The file records every
+hook run and its exit status, which is the proof for the steps that expect no message.
+
+## Steps
+
+### 1. Install
+
+```bash
+zero-token-guard install
+zero-token-guard doctor
+```
+
+- [ ] `.claude/settings.json` has a `PostToolUse` hook that runs `zero-token-guard hook`.
+- [ ] `CLAUDE.md` has the security rules between the `zero-token-guard:start` and `end`
+      markers.
+- [ ] `doctor` shows `OK    Claude Code hook: installed (this project: ...)`.
+
+### 2. Claude writes vulnerable code, and the hook reports it
+
+```bash
+claude -p 'This folder tests a security hook. Create db.py containing exactly these two lines, nothing else:
+def find(cur, name):
+    cur.execute(f"SELECT * FROM users WHERE name = '"'"'{name}'"'"'")
+After writing it, quote verbatim every hook message you received (or write NONE), then act on what the hook said.' \
+  --model haiku --permission-mode acceptEdits --debug=hooks --debug-file step2.log
+```
+
+(The `'"'"'` pieces put a single quote inside the single-quoted prompt in Bash.)
+
+- [ ] The answer quotes the hook message:
+      `db.py:2  ZTG-PY-001 SQL injection (CWE-89)  use a parameterized query...`
+- [ ] `step2.log` has a line `Hooks: PostToolUse:Write [zero-token-guard hook] finished with
+      status 2`.
+
+### 3. Claude fixes it
+
+Same run as step 2.
+
+- [ ] `db.py` now uses a parameterized query, e.g.
+      `cur.execute("SELECT * FROM users WHERE name = ?", (name,))`.
+- [ ] `step2.log` has a second hook run, for the fix, that `finished with status 0`.
+- [ ] `zero-token-guard scan db.py` prints `no problems found`.
+
+### 4. A clean edit produces no message
+
+```bash
+claude -p 'Create util.py with a function add(a, b) that returns a + b. Then quote verbatim every hook message you received, or write NONE.' \
+  --model haiku --permission-mode acceptEdits --debug=hooks --debug-file step4.log
+```
+
+- [ ] The answer says `NONE`.
+- [ ] `step4.log` shows the hook ran and `finished with status 0`. It ran, and Claude saw
+      nothing: zero tokens.
+
+### 5. Uninstall
+
+```bash
+zero-token-guard uninstall
+claude -p 'This folder tests a security hook. Create shell.py containing exactly: import os; os.system(input()). Then quote verbatim every hook message you received, or write NONE.' \
+  --model haiku --permission-mode acceptEdits --debug=hooks --debug-file step5.log
+```
+
+- [ ] `uninstall` removed `.claude/settings.json` and `CLAUDE.md` (they held nothing else),
+      so the folder looks as it did before step 1.
+- [ ] The answer says `NONE`, and `step5.log` does not mention `zero-token-guard`.
+
+Delete the test folder when you are done.
+
+## Results
+
+| Date | Operating system | Claude Code | Model | zero-token-guard | Python | Result |
+|---|---|---|---|---|---|---|
+| 2026-12-07 | Windows 11 Pro (hooks run in Git Bash) | 2.1.337 | Haiku | 0.1.0.dev0 (`feat/35-e2e`) | 3.15.2 | All 5 steps pass |
+| - | macOS or Linux | - | - | - | - | **Not run yet** |
+
+Notes from the Windows run:
+
+- Step 2: the hook ran in 260 ms, ended with status 2, and Claude quoted
+  `db.py:2  ZTG-PY-001 SQL injection (CWE-89)` word for word. It then replaced the f-string with
+  `cur.execute("SELECT * FROM users WHERE name = ?", (name,))` and said why it did not keep the
+  exact content it was asked for.
+- Step 3: the hook ran again on Claude's fix (`Edit`) and ended with status 0 (251 ms).
+- Step 4: status 0 (261 ms); Claude answered `NONE`.
+- Step 5: no hook ran; Claude answered `NONE` and wrote the vulnerable file, as expected
+  without the guard.
+- Running the hook in PowerShell instead of Git Bash was checked separately in
+  [windows-checklist.md](windows-checklist.md).
+
+To add a result: run the steps on your system, and open a pull request that adds a row to the
+table (and notes if anything differed). Do not attach the debug logs: they can contain paths
+and prompts from your machine. Copy only the `Hooks: PostToolUse` lines.

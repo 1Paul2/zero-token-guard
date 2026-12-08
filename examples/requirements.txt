@@ -1,0 +1,7 @@
+# A package an AI assistant might invent: it does not exist on PyPI, so anyone could
+# register it with malicious code. Never install it.
+requests>=2.31
+flask-secure-sessions-helper==1.2.0  # expected: ZTG-PKG-001
+# An old version with published vulnerabilities (sandbox escape in its templates). Fix it
+# by upgrading to a version without known vulnerabilities, such as jinja2==3.1.6.
+jinja2==2.10  # expected: ZTG-PKG-004
