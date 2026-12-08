@@ -191,8 +191,9 @@ def coverage_block() -> str:
     out += [
         "",
         f"**[CWE Top 25 ({CWE_TOP_25_EDITION})]({CWE_TOP_25_URL})**: "
-        f"{count(cwe, 'covered')} of {len(cwe)} covered, {count(cwe, 'out of scope')} cannot "
-        "be found by reading Python or JavaScript code.",
+        f"{count(cwe, 'covered')} of {len(cwe)} covered; the other "
+        f"{count(cwe, 'out of scope')} cannot be found reliably by reading Python or "
+        "JavaScript code (the reason is in the table).",
         "",
         "| # | Weakness | Status | Rules or reason |",
         "|---|---|---|---|",

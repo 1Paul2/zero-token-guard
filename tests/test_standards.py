@@ -37,6 +37,12 @@ def test_a_covered_entry_is_never_called_out_of_scope():
         assert not (item.rules and item.out_of_scope), item.entry
 
 
+def test_every_entry_is_covered_or_out_of_scope():
+    # Issues #46 and #47: a new entry in either list needs a rule or a reason.
+    for item in owasp_coverage() + cwe_coverage():
+        assert item.status != "not yet", item.entry
+
+
 def test_every_rule_counts_somewhere_in_owasp():
     counted = {r.rule_id for item in owasp_coverage() for r in item.rules}
     assert counted == {r.rule_id for r in all_rules()}

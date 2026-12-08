@@ -76,6 +76,13 @@ def test_a_missing_or_wrong_field_is_reported(change, problem):
     assert dataclasses.replace(COMPLETE, **change).problems() == [problem]
 
 
+def test_cheat_sheet_names_may_have_hyphens():
+    name = "Cross-Site_Request_Forgery_Prevention_Cheat_Sheet"
+    assert (
+        dataclasses.replace(COMPLETE, cheat_sheet=name, cwe="CWE-352", owasp="A01").problems() == []
+    )
+
+
 def test_cwe_mapping_uses_known_categories():
     assert set(OWASP_BY_CWE.values()) <= set(OWASP_TOP_10)
 
