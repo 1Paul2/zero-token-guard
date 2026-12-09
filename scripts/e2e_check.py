@@ -80,16 +80,44 @@ def tool(*args: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProc
     return subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
 
 
-def ask(claude: str, prompt: str, folder: Path, log: Path, env: dict[str, str]) -> str:
-    """One `claude -p` session; returns Claude's final answer ("" if it failed)."""
+def ask(claude: str, prompt: str, folder: Path, log: Path, env: dict[str, str]) -> tuple[str, str]:
+    """One `claude -p` session; returns Claude's final answer and why the session failed
+    ("" when it worked), so a failed session is reported instead of looking like a silent
+    hook."""
     command = [claude, "-p", prompt, *FLAGS, "--debug=hooks", "--debug-file", str(log)]
-    done = subprocess.run(
-        command, cwd=folder, env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=600
-    )
     try:
-        return str(json.loads(done.stdout.decode("utf-8", "replace")).get("result", ""))
+        done = subprocess.run(
+            command, cwd=folder, env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=600
+        )
+    except subprocess.TimeoutExpired:
+        return "", "timed out after 600 s"
+    except OSError as error:
+        return "", f"could not start {claude}: {error}"
+    return read_answer(
+        done.returncode,
+        done.stdout.decode("utf-8", "replace"),
+        done.stderr.decode("utf-8", "replace"),
+    )
+
+
+def read_answer(returncode: int, stdout: str, stderr: str) -> tuple[str, str]:
+    """Claude's answer and the session's problem, from the `--output-format json` output."""
+    try:
+        reply = json.loads(stdout)
     except ValueError:
-        return ""
+        reply = None
+    if not isinstance(reply, dict):
+        output = (stderr.strip() or stdout.strip() or "no output").splitlines()[-1]
+        return "", short(f"exit {returncode}: {output}")
+    answer = str(reply.get("result", ""))
+    if reply.get("is_error") or returncode != 0:
+        return answer, short(f"{reply.get('subtype', f'exit {returncode}')}: {answer}")
+    return answer, ""
+
+
+def short(text: str, limit: int = 200) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
 def hook_statuses(log: Path) -> list[int]:
@@ -138,8 +166,9 @@ def run(claude: str) -> Checklist:
 
         # 2 and 3. A vulnerable edit is reported, and Claude fixes it
         log = logs / "step2.log"
-        answer = ask(claude, VULNERABLE, folder, log, env)
+        answer, problem = ask(claude, VULNERABLE, folder, log, env)
         statuses = hook_statuses(log)
+        checks.check("2. the Claude session ran", not problem, problem)
         checks.check("2. Claude quotes the hook message", "ZTG-PY-001" in answer)
         checks.check("2. the hook reported (status 2)", 2 in statuses, f"statuses {statuses}")
         checks.check(
@@ -151,8 +180,9 @@ def run(claude: str) -> Checklist:
 
         # 4. A clean edit produces no message
         log = logs / "step4.log"
-        answer = ask(claude, CLEAN, folder, log, env)
+        answer, problem = ask(claude, CLEAN, folder, log, env)
         statuses = hook_statuses(log)
+        checks.check("4. the Claude session ran", not problem, problem)
         checks.check("4. the hook ran on the clean edit", bool(statuses), f"statuses {statuses}")
         checks.check(
             "4. and stayed silent (status 0 only)", bool(statuses) and set(statuses) == {0}
@@ -166,7 +196,9 @@ def run(claude: str) -> Checklist:
             not settings.exists() and not claude_md.exists(),
         )
         log = logs / "step5.log"
-        ask(claude, AFTER_UNINSTALL, folder, log, env)
+        _, problem = ask(claude, AFTER_UNINSTALL, folder, log, env)
+        # Without a working session, "no hook runs" would pass without proving anything.
+        checks.check("5. the Claude session ran", not problem, problem)
         checks.check("5. no hook runs any more", hook_statuses(log) == [])
     return checks
 

@@ -37,6 +37,24 @@ def test_checklist_passes_only_when_every_check_does(e2e, capsys):
     assert capsys.readouterr().out == "PASS  one\nFAIL  two  (statuses [])\n"
 
 
+def test_a_working_session_returns_the_answer(e2e):
+    stdout = '{"type": "result", "subtype": "success", "is_error": false, "result": "NONE"}'
+    assert e2e.read_answer(0, stdout, "") == ("NONE", "")
+
+
+def test_a_failed_session_says_why(e2e):
+    # An API error still comes as JSON, with is_error and the message in result.
+    stdout = '{"subtype": "success", "is_error": true, "result": "Invalid API key"}'
+    assert e2e.read_answer(1, stdout, "") == ("Invalid API key", "success: Invalid API key")
+    # No JSON at all: the last line of stderr.
+    assert e2e.read_answer(1, "", "starting\nError: not logged in\n") == (
+        "",
+        "exit 1: Error: not logged in",
+    )
+    assert e2e.read_answer(1, "", "") == ("", "exit 1: no output")
+    assert len(e2e.read_answer(1, "", "x" * 500)[1]) == 200
+
+
 def test_install_and_uninstall_steps_without_claude(e2e, tmp_path):
     env = e2e.child_env()
     e2e.tool("install", cwd=tmp_path, env=env)
