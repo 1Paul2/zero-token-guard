@@ -1,0 +1,678 @@
+# JavaScript and TypeScript cases. Format: tests/corpus/README.md
+language = "JavaScript"
+path = "app.js"
+
+# --- SQL injection ----------------------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-89"
+name = "template string"
+vulnerable = '''
+app.get('/users/:id', async (req, res) => {
+  res.json(await db.query(`SELECT * FROM users WHERE id = ${req.params.id}`));
+});
+'''
+safe = '''
+app.get('/users/:id', async (req, res) => {
+  res.json(await db.query('SELECT * FROM users WHERE id = $1', [req.params.id]));
+});
+'''
+
+[[case]]
+cwe = "CWE-89"
+name = "concatenation with +"
+gap = 125
+vulnerable = '''
+app.get('/users/:id', async (req, res) => {
+  res.json(await db.query("SELECT * FROM users WHERE id = " + req.params.id));
+});
+'''
+safe = '''
+app.get('/users/:id', async (req, res) => {
+  const sql = 'SELECT id, name ' +
+    'FROM users WHERE id = ?';
+  res.json(await db.query(sql, [req.params.id]));
+});
+'''
+
+[[case]]
+cwe = "CWE-89"
+name = "query built in a variable with +"
+gap = 125
+vulnerable = '''
+function find(id) {
+  let sql = 'SELECT * FROM users';
+  sql += ' WHERE id = ' + id;
+  return db.query(sql);
+}
+'''
+safe = '''
+function find(id) {
+  let sql = 'SELECT * FROM users';
+  if (id) sql += ' WHERE id = ?';
+  return db.query(sql, [id]);
+}
+'''
+
+[[case]]
+cwe = "CWE-89"
+name = "Prisma $queryRawUnsafe"
+path = "app.ts"
+vulnerable = '''
+export const find = (name: string) =>
+  prisma.$queryRawUnsafe(`SELECT * FROM users WHERE name = '${name}'`);
+'''
+safe = '''
+export const find = (name: string) =>
+  prisma.$queryRaw`SELECT * FROM users WHERE name = ${name}`;
+'''
+
+# --- cross-site scripting ---------------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-79"
+name = "innerHTML"
+vulnerable = '''
+export function show(element, name) {
+  element.innerHTML = '<b>' + name + '</b>';
+}
+'''
+safe = '''
+export function show(element, name) {
+  element.textContent = name;
+}
+'''
+
+[[case]]
+cwe = "CWE-79"
+name = "React dangerouslySetInnerHTML"
+path = "Comment.tsx"
+vulnerable = '''
+export const Comment = ({ html }: Props) => <div dangerouslySetInnerHTML={{ __html: html }} />;
+'''
+safe = '''
+import DOMPurify from 'dompurify';
+
+export const Comment = ({ html }: Props) => (
+  <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }} />
+);
+'''
+
+[[case]]
+cwe = "CWE-79"
+name = "message from another window"
+vulnerable = '''
+window.addEventListener('message', (event) => {
+  document.getElementById('notice').innerHTML = event.data;
+});
+'''
+safe = '''
+window.addEventListener('message', (event) => {
+  if (event.origin !== 'https://app.example.com') return;
+  document.getElementById('notice').textContent = event.data;
+});
+'''
+
+[[case]]
+cwe = "CWE-79"
+name = "jQuery html()"
+gap = 127
+vulnerable = '''
+$.getJSON('/comments/1', (comment) => $('#comment').html(comment.text));
+'''
+safe = '''
+$.getJSON('/comments/1', (comment) => $('#comment').text(comment.text));
+'''
+
+[[case]]
+cwe = "CWE-79"
+name = "Express answer with HTML"
+gap = 127
+vulnerable = '''
+app.get('/hi', (req, res) => {
+  res.send(`<h1>Hi ${req.query.name}</h1>`);
+});
+'''
+safe = '''
+app.get('/hi', (req, res) => {
+  res.json({ name: req.query.name });
+});
+'''
+
+# --- commands and code ------------------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-78"
+name = "exec with a template string"
+vulnerable = '''
+import { exec } from 'node:child_process';
+
+export const ping = (host) => exec(`ping ${host}`);
+'''
+safe = '''
+import { execFile } from 'node:child_process';
+
+export const ping = (host) => execFile('ping', ['--', host]);
+'''
+
+[[case]]
+cwe = "CWE-78"
+name = "spawn with a shell"
+gap = 126
+vulnerable = '''
+const { spawn } = require('child_process');
+
+module.exports = (folder) => spawn('ls ' + folder, { shell: true });
+'''
+safe = '''
+const { spawn } = require('child_process');
+
+module.exports = (folder) => spawn('ls', ['--', folder]);
+'''
+
+[[case]]
+cwe = "CWE-95"
+name = "eval()"
+vulnerable = '''
+export const calculate = (expression) => eval(expression);
+'''
+safe = '''
+export const read = (text) => JSON.parse(text);
+'''
+
+# --- server-side request forgery --------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-918"
+name = "Express and axios"
+path = "app.ts"
+vulnerable = '''
+app.get('/preview', async (req: Request, res: Response) => {
+  const url = req.query.url as string;
+  const answer = await axios.get(url);
+  res.send(answer.data);
+});
+'''
+safe = '''
+app.get('/preview', async (req: Request, res: Response) => {
+  const answer = await axios.get('https://api.example.com/pages', { params: { id: req.query.id } });
+  res.json(answer.data);
+});
+'''
+
+[[case]]
+cwe = "CWE-918"
+name = "Express body and fetch"
+vulnerable = '''
+app.post('/preview', async (req, res) => {
+  const { url } = req.body;
+  const answer = await fetch(url);
+  res.json(await answer.json());
+});
+'''
+safe = '''
+app.post('/preview', async (req, res) => {
+  const { id } = req.body;
+  const answer = await fetch(`https://api.example.com/pages/${encodeURIComponent(id)}`);
+  res.json(await answer.json());
+});
+'''
+
+[[case]]
+cwe = "CWE-918"
+name = "Fastify and fetch"
+vulnerable = '''
+fastify.get('/preview', async (request, reply) => {
+  const answer = await fetch(request.query.url);
+  return answer.json();
+});
+'''
+safe = '''
+fastify.get('/status', async (request, reply) => {
+  const answer = await fetch('https://status.example.com/');
+  return answer.json();
+});
+'''
+
+[[case]]
+cwe = "CWE-918"
+name = "Next.js route handler"
+path = "app/api/preview/route.ts"
+gap = 131
+vulnerable = '''
+export async function GET(request: NextRequest) {
+  const url = request.nextUrl.searchParams.get('url');
+  const answer = await fetch(url!);
+  return Response.json(await answer.json());
+}
+'''
+safe = '''
+export async function GET(request: NextRequest) {
+  const id = Number(request.nextUrl.searchParams.get('id'));
+  const answer = await fetch(`https://api.example.com/pages/${id}`);
+  return Response.json(await answer.json());
+}
+'''
+
+[[case]]
+cwe = "CWE-918"
+name = "Hono and fetch"
+path = "app.ts"
+gap = 131
+vulnerable = '''
+app.get('/preview', async (c) => {
+  const url = c.req.query('url');
+  const answer = await fetch(url);
+  return c.json(await answer.json());
+});
+'''
+safe = '''
+app.get('/status', async (c) => {
+  const answer = await fetch('https://status.example.com/');
+  return c.json(await answer.json());
+});
+'''
+
+[[case]]
+cwe = "CWE-918"
+name = "Koa and fetch"
+gap = 131
+vulnerable = '''
+router.get('/preview', async (ctx) => {
+  const answer = await fetch(ctx.query.url);
+  ctx.body = await answer.json();
+});
+'''
+safe = '''
+router.get('/status', async (ctx) => {
+  const answer = await fetch('https://status.example.com/');
+  ctx.body = await answer.json();
+});
+'''
+
+[[case]]
+cwe = "CWE-918"
+name = "through a helper function"
+gap = 132
+vulnerable = '''
+async function load(address) {
+  const answer = await fetch(address);
+  return answer.json();
+}
+
+app.get('/preview', async (req, res) => {
+  res.json(await load(req.query.url));
+});
+'''
+safe = '''
+async function load(address) {
+  const answer = await fetch(address);
+  return answer.json();
+}
+
+app.get('/status', async (req, res) => {
+  res.json(await load('https://status.example.com/'));
+});
+'''
+
+# --- files ------------------------------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-22"
+name = "Express and fs.readFile"
+vulnerable = '''
+app.get('/files/:name', (req, res) => {
+  fs.readFile('files/' + req.params.name, (error, data) => res.send(data));
+});
+'''
+safe = '''
+app.get('/files/:name', (req, res) => {
+  res.sendFile(req.params.name, { root: '/srv/files' });
+});
+'''
+
+[[case]]
+cwe = "CWE-22"
+name = "Next.js route handler"
+path = "app/api/files/route.ts"
+gap = 131
+vulnerable = '''
+export async function POST(request: Request) {
+  const { name } = await request.json();
+  const data = await fs.readFile(path.join(process.cwd(), 'files', name));
+  return new Response(data);
+}
+'''
+safe = '''
+export async function POST(request: Request) {
+  const { name } = await request.json();
+  const data = await fs.readFile(path.join(process.cwd(), 'files', path.basename(name)));
+  return new Response(data);
+}
+'''
+
+[[case]]
+cwe = "CWE-22"
+name = "archive entries written to a folder"
+gap = 144
+vulnerable = '''
+for (const entry of zip.getEntries()) {
+  fs.writeFileSync(path.join(folder, entry.entryName), entry.getData());
+}
+'''
+safe = '''
+for (const entry of zip.getEntries()) {
+  const target = path.resolve(folder, entry.entryName);
+  if (!target.startsWith(path.resolve(folder) + path.sep)) continue;
+  fs.writeFileSync(target, entry.getData());
+}
+'''
+
+# --- cryptography and tokens ------------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-916"
+name = "password stored with MD5"
+gap = 133
+vulnerable = '''
+const crypto = require('crypto');
+
+exports.store = (password) => crypto.createHash('md5').update(password).digest('hex');
+'''
+safe = '''
+const crypto = require('crypto');
+
+exports.etag = (body) => crypto.createHash('md5').update(body).digest('hex');
+exports.store = (password, salt) => crypto.scryptSync(password, salt, 64).toString('hex');
+'''
+
+[[case]]
+cwe = "CWE-338"
+name = "reset token made with Math.random"
+gap = 134
+vulnerable = '''
+export function resetToken() {
+  const token = Math.random().toString(36).slice(2);
+  return token;
+}
+'''
+safe = '''
+export const resetToken = () => crypto.randomUUID();
+export const color = () => `hsl(${Math.random() * 360}, 70%, 50%)`;
+'''
+
+[[case]]
+cwe = "CWE-327"
+name = "AES in ECB mode"
+gap = 135
+vulnerable = '''
+const cipher = crypto.createCipheriv('aes-128-ecb', key, null);
+'''
+safe = '''
+const cipher = crypto.createCipheriv('aes-256-gcm', key, crypto.randomBytes(12));
+'''
+
+[[case]]
+cwe = "CWE-347"
+name = "JWT read without checking the signature"
+gap = 136
+vulnerable = '''
+const jwt = require('jsonwebtoken');
+
+app.get('/me', (req, res) => {
+  const user = jwt.decode(req.headers.authorization);
+  res.json(user);
+});
+'''
+safe = '''
+const jwt = require('jsonwebtoken');
+
+app.get('/me', (req, res) => {
+  const user = jwt.verify(req.headers.authorization, publicKey, { algorithms: ['RS256'] });
+  res.json(user);
+});
+'''
+
+[[case]]
+cwe = "CWE-798"
+name = "secret with a fallback in the code"
+gap = 137
+vulnerable = '''
+const JWT_SECRET = process.env.JWT_SECRET || 'super-secret-dev-key-1';
+'''
+safe = '''
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) throw new Error('JWT_SECRET is not set');
+const PORT = process.env.PORT || '3000';
+'''
+
+[[case]]
+cwe = "CWE-295"
+name = "rejectUnauthorized: false"
+vulnerable = '''
+const agent = new https.Agent({ rejectUnauthorized: false });
+'''
+safe = '''
+const agent = new https.Agent({ ca: fs.readFileSync('company-ca.pem') });
+'''
+
+[[case]]
+cwe = "CWE-1004"
+name = "session cookie that scripts can read"
+gap = 142
+vulnerable = '''
+res.cookie('session', id, { httpOnly: false, secure: true });
+'''
+safe = '''
+res.cookie('session', id, { httpOnly: true, secure: true, sameSite: 'lax' });
+res.cookie('theme', 'dark', { httpOnly: false });
+'''
+
+[[case]]
+cwe = "CWE-200"
+name = "AI key used from the browser"
+gap = 168
+vulnerable = '''
+const client = new OpenAI({ apiKey: import.meta.env.VITE_OPENAI_API_KEY, dangerouslyAllowBrowser: true });
+'''
+safe = '''
+const answer = await fetch('/api/chat', { method: 'POST', body: JSON.stringify({ question }) });
+'''
+
+# --- access and data --------------------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-601"
+name = "Express redirect to a given address"
+gap = 138
+vulnerable = '''
+app.get('/go', (req, res) => {
+  res.redirect(req.query.next);
+});
+'''
+safe = '''
+app.get('/go', (req, res) => {
+  res.redirect('/home');
+});
+'''
+
+[[case]]
+cwe = "CWE-943"
+name = "MongoDB query with fields of the body"
+gap = 139
+vulnerable = '''
+app.post('/login', async (req, res) => {
+  const user = await User.findOne({ email: req.body.email, password: req.body.password });
+  res.json({ ok: Boolean(user) });
+});
+'''
+safe = '''
+app.post('/login', async (req, res) => {
+  const user = await User.findOne({ email: String(req.body.email) });
+  res.json({ ok: await bcrypt.compare(String(req.body.password), user.hash) });
+});
+'''
+
+[[case]]
+cwe = "CWE-915"
+name = "whole body saved in a model"
+gap = 140
+vulnerable = '''
+app.post('/users', async (req, res) => {
+  res.json(await User.create(req.body));
+});
+'''
+safe = '''
+app.post('/users', async (req, res) => {
+  const { email, name } = req.body;
+  res.json(await User.create({ email, name }));
+});
+'''
+
+[[case]]
+cwe = "CWE-942"
+name = "CORS for every site, with credentials"
+gap = 141
+vulnerable = '''
+app.use(cors({ origin: true, credentials: true }));
+'''
+safe = '''
+app.use(cors({ origin: 'https://app.example.com', credentials: true }));
+'''
+
+[[case]]
+cwe = "CWE-1321"
+name = "deep merge of the body"
+gap = 147
+vulnerable = '''
+function merge(target, source) {
+  for (const key in source) {
+    if (typeof source[key] === 'object') merge(target[key], source[key]);
+    else target[key] = source[key];
+  }
+}
+app.post('/settings', (req, res) => {
+  merge(settings, req.body);
+  res.end();
+});
+'''
+safe = '''
+app.post('/settings', (req, res) => {
+  const { theme, language } = req.body;
+  Object.assign(settings, { theme, language });
+  res.end();
+});
+'''
+
+[[case]]
+cwe = "CWE-1333"
+name = "regular expression written by the user"
+gap = 147
+vulnerable = '''
+app.get('/search', (req, res) => {
+  const pattern = new RegExp(req.query.q);
+  res.json(titles.filter((title) => pattern.test(title)));
+});
+'''
+safe = '''
+app.get('/search', (req, res) => {
+  res.json(titles.filter((title) => title.includes(req.query.q)));
+});
+'''
+
+[[case]]
+cwe = "CWE-306"
+name = "WebSocket without login"
+gap = 150
+vulnerable = '''
+import { verifyToken } from './auth.js';
+
+app.use('/api', verifyToken);
+const sockets = new WebSocketServer({ server });
+sockets.on('connection', (socket) => {
+  socket.on('message', (data) => saveScore(JSON.parse(data)));
+});
+'''
+safe = '''
+import { verifyToken, userOf } from './auth.js';
+
+app.use('/api', verifyToken);
+const sockets = new WebSocketServer({ server });
+sockets.on('connection', (socket, request) => {
+  const user = userOf(request.headers.cookie);
+  if (!user) return socket.close();
+  socket.on('message', (data) => saveScore(user, JSON.parse(data)));
+});
+'''
+
+[[case]]
+cwe = "CWE-770"
+name = "rate limit that is never used"
+gap = 151
+vulnerable = '''
+const loginLimiter = rateLimit({ windowMs: 60000, max: 5 });
+app.post('/login', login);
+'''
+safe = '''
+const loginLimiter = rateLimit({ windowMs: 60000, max: 5 });
+app.post('/login', loginLimiter, login);
+'''
+
+[[case]]
+cwe = "CWE-352"
+name = "OAuth without state"
+gap = 152
+vulnerable = '''
+app.get('/login/google', (req, res) => {
+  res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=${CLIENT_ID}`);
+});
+'''
+safe = '''
+app.get('/login/google', (req, res) => {
+  const state = crypto.randomUUID();
+  req.session.state = state;
+  res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=${CLIENT_ID}&state=${state}`);
+});
+'''
+
+[[case]]
+cwe = "CWE-1188"
+name = "Electron page that can run programs"
+gap = 153
+vulnerable = '''
+new BrowserWindow({ webPreferences: { nodeIntegration: true, contextIsolation: false } });
+'''
+safe = '''
+new BrowserWindow({ webPreferences: { preload: path.join(__dirname, 'preload.js') } });
+'''
+
+# --- errors and logs --------------------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-209"
+name = "stack trace in the answer"
+vulnerable = '''
+app.use((error, req, res, next) => {
+  res.status(500).json({ error: error.message, stack: error.stack });
+});
+'''
+safe = '''
+app.use((error, req, res, next) => {
+  console.error(error);
+  res.status(500).json({ error: 'Something went wrong' });
+});
+'''
+
+[[case]]
+cwe = "CWE-532"
+name = "password in a log"
+vulnerable = '''
+app.post('/login', (req, res) => {
+  console.log('login', req.body.email, req.body.password);
+});
+'''
+safe = '''
+app.post('/login', (req, res) => {
+  console.log('login', req.body.email);
+});
+'''

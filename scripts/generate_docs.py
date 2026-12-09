@@ -7,6 +7,7 @@
   its vulnerable example (tests/rules/<ID>/) and how to fix it.
 - README.md, between the coverage markers: what the rules cover in OWASP Top 10:2025 and the
   CWE Top 25 (#39). The rest of the README is written by hand.
+- docs/detection.md: what the tool finds and misses on the corpus (#178).
 
 The examples keep their `@@NAME@@` placeholders, shown as `<NAME>`: the repository never
 contains a complete token, not even in the documentation.
@@ -19,7 +20,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests"), str(ROOT / "scripts")]
+
+from measure_corpus import detection_page, load_cases, measure  # noqa: E402
 
 from conftest import EXAMPLE_ANSWERS, EXAMPLE_VULNS, FakeOsv, FakeRegistry  # noqa: E402
 from fakes import expand  # noqa: E402
@@ -35,6 +38,7 @@ from zero_token_guard.standards import (  # noqa: E402
 
 EXAMPLES = ROOT / "tests" / "rules"
 RULES_PAGE = ROOT / "docs" / "rules.md"
+DETECTION_PAGE = ROOT / "docs" / "detection.md"
 README = ROOT / "README.md"
 
 DETECTORS = {
@@ -214,7 +218,11 @@ def readme(current: str | None) -> str:
     return text[:start] + coverage_block() + text[end + len(COVERAGE_END) :]
 
 
-PAGES = {RULES_PAGE: lambda current: rules_page(), README: readme}
+PAGES = {
+    RULES_PAGE: lambda current: rules_page(),
+    DETECTION_PAGE: lambda current: detection_page(measure(load_cases())),
+    README: readme,
+}
 
 
 def main(argv: list[str]) -> int:
