@@ -2,6 +2,7 @@
 
     python scripts/e2e_check.py                  # uses `claude` from PATH
     python scripts/e2e_check.py --claude PATH    # another Claude Code program
+    python scripts/e2e_check.py --logs DIR       # keep the hook debug logs in DIR
 
 It follows the five steps of the checklist in a new temporary folder, with real Claude Code
 sessions (`claude -p`, Haiku): install, a vulnerable edit is reported, Claude fixes it, a
@@ -23,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 from datetime import date
 from pathlib import Path
@@ -84,10 +86,17 @@ def ask(claude: str, prompt: str, folder: Path, log: Path, env: dict[str, str]) 
     """One `claude -p` session; returns Claude's final answer and why the session failed
     ("" when it worked), so a failed session is reported instead of looking like a silent
     hook."""
-    command = [claude, "-p", prompt, *FLAGS, "--debug=hooks", "--debug-file", str(log)]
+    # The prompt goes through stdin: on Windows `claude` from npm is a .cmd file, and cmd.exe
+    # cuts an argument at its first line break.
+    command = [claude, "-p", *FLAGS, "--debug=hooks", "--debug-file", str(log)]
     try:
         done = subprocess.run(
-            command, cwd=folder, env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=600
+            command,
+            cwd=folder,
+            env=env,
+            capture_output=True,
+            input=prompt.encode("utf-8"),
+            timeout=600,
         )
     except subprocess.TimeoutExpired:
         return "", "timed out after 600 s"
@@ -111,7 +120,10 @@ def read_answer(returncode: int, stdout: str, stderr: str) -> tuple[str, str]:
         return "", short(f"exit {returncode}: {output}")
     answer = str(reply.get("result", ""))
     if reply.get("is_error") or returncode != 0:
-        return answer, short(f"{reply.get('subtype', f'exit {returncode}')}: {answer}")
+        # The subtype says "success" even for an API error, so only a real one is shown.
+        subtype = reply.get("subtype")
+        kind = subtype if subtype and subtype != "success" else f"exit {returncode}"
+        return answer, short(f"{kind}: {answer}" if answer.strip() else kind)
     return answer, ""
 
 
@@ -132,18 +144,22 @@ def child_env() -> dict[str, str]:
     env = {
         k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_PROJECT", "CLAUDECODE"))
     }
-    env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
+    # On Windows the programs are in Scripts\, not next to python.exe.
+    folders = dict.fromkeys([sysconfig.get_path("scripts"), str(Path(sys.executable).parent)])
+    env["PATH"] = os.pathsep.join([*folders, env.get("PATH", "")])
     return env
 
 
-def run(claude: str) -> Checklist:
+def run(claude: str, keep_logs: Path | None = None) -> Checklist:
+    """The five steps. The hook debug logs go to keep_logs when given, else they are deleted."""
     checks = Checklist()
     env = child_env()
     with (
         tempfile.TemporaryDirectory(prefix="ztg-e2e-") as tmp,
         tempfile.TemporaryDirectory(prefix="ztg-e2e-logs-") as logs,
     ):
-        folder, logs = Path(tmp), Path(logs)
+        folder, logs = Path(tmp), keep_logs or Path(logs)
+        logs.mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "init", "-q"], cwd=folder, check=False)
 
         # 1. Install
@@ -183,6 +199,7 @@ def run(claude: str) -> Checklist:
         answer, problem = ask(claude, CLEAN, folder, log, env)
         statuses = hook_statuses(log)
         checks.check("4. the Claude session ran", not problem, problem)
+        checks.check("4. Claude wrote util.py", (folder / "util.py").exists())
         checks.check("4. the hook ran on the clean edit", bool(statuses), f"statuses {statuses}")
         checks.check(
             "4. and stayed silent (status 0 only)", bool(statuses) and set(statuses) == {0}
@@ -220,8 +237,9 @@ def describe(claude: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--claude", default=shutil.which("claude") or "claude")
+    parser.add_argument("--logs", type=Path, help="keep the hook debug logs in this folder")
     args = parser.parse_args(argv)
-    checks = run(args.claude)
+    checks = run(args.claude, args.logs.resolve() if args.logs else None)
     print()
     print(describe(args.claude) + (" All 5 steps pass |" if checks.passed else " FAILED |"))
     return 0 if checks.passed else 1

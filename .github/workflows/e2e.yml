@@ -50,7 +50,15 @@ jobs:
             echo "::error::Add the repository secret ANTHROPIC_API_KEY first (docs/e2e-checklist.md)."
             exit 1
           fi
-          python scripts/e2e_check.py | tee result.txt
+          python scripts/e2e_check.py --logs e2e-logs | tee result.txt
+
+      - name: Keep the hook debug logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-logs-${{ matrix.os }}
+          path: e2e-logs/
+          retention-days: 7
 
       - name: Show the result
         if: always()

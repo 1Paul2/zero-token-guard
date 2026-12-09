@@ -44,8 +44,14 @@ def test_a_working_session_returns_the_answer(e2e):
 
 def test_a_failed_session_says_why(e2e):
     # An API error still comes as JSON, with is_error and the message in result.
-    stdout = '{"subtype": "success", "is_error": true, "result": "Invalid API key"}'
-    assert e2e.read_answer(1, stdout, "") == ("Invalid API key", "success: Invalid API key")
+    # The subtype is "success" even then, so the exit code is shown instead.
+    stdout = '{"subtype": "success", "is_error": true, "result": "Credit balance is too low"}'
+    assert e2e.read_answer(1, stdout, "") == (
+        "Credit balance is too low",
+        "exit 1: Credit balance is too low",
+    )
+    stdout = '{"subtype": "error_max_turns", "is_error": true, "result": ""}'
+    assert e2e.read_answer(1, stdout, "")[1] == "error_max_turns"
     # No JSON at all: the last line of stderr.
     assert e2e.read_answer(1, "", "starting\nError: not logged in\n") == (
         "",
@@ -53,6 +59,13 @@ def test_a_failed_session_says_why(e2e):
     )
     assert e2e.read_answer(1, "", "") == ("", "exit 1: no output")
     assert len(e2e.read_answer(1, "", "x" * 500)[1]) == 200
+
+
+def test_the_hook_finds_this_python_s_programs(e2e):
+    import sysconfig
+
+    folders = e2e.child_env()["PATH"].split(e2e.os.pathsep)
+    assert folders[0] == sysconfig.get_path("scripts")
 
 
 def test_install_and_uninstall_steps_without_claude(e2e, tmp_path):
