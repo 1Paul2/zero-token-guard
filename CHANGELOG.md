@@ -10,8 +10,13 @@ change settings or behaviour; the notes say how.
 ### Added
 
 - Files changed by shell commands (`Bash` and `PowerShell`) are scanned too, not only those
-  Claude edits with its file tools. If you installed an earlier version, run
-  `zero-token-guard install` again; `zero-token-guard doctor` says when it is needed.
+  Claude edits with its file tools.
+- Packages are checked before they are installed: `pip install`, `uv add`, `npm install`, `npx`
+  and similar commands are stopped when a package does not exist, is very new, has a name one
+  typo away from a popular one, or is pinned to a version with known vulnerabilities.
+
+If you installed an earlier version, run `zero-token-guard install` again to get these checks;
+`zero-token-guard doctor` says when it is needed.
 
 ## [0.1.0] - 2026-12-08
 

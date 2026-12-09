@@ -444,7 +444,11 @@ class PackagesDetector(Detector):
         return name in {"package.json", "pyproject.toml"} or is_requirements_file(path)
 
     def scan(self, source: SourceFile) -> list[Finding]:
-        deps = dependencies(source)
+        return self.check(dependencies(source), source.path)
+
+    # Correccion - Poll: se puede revisar una lista de paquetes, sin un archivo de por medio
+    def check(self, deps: list[Dependency], path: Path) -> list[Finding]:
+        """The findings for `deps`, written in the file at `path`."""
         if not deps:
             return []
         registry = self.registry or default_registry()
@@ -476,7 +480,7 @@ class PackagesDetector(Detector):
         findings = []
         for dep in deps:
             info = infos.get((dep.ecosystem, dep.name))
-            finding = self._judge(dep, info, now, source.path)
+            finding = self._judge(dep, info, now, path)
             if finding is not None:
                 findings.append(finding)
         return findings

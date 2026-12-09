@@ -4,6 +4,9 @@ After a file-editing tool or a shell command runs, Claude Code starts `zero-toke
 and sends a JSON payload on stdin (format documented in docs/hooks-notes.md). This module finds
 the changed files, scans them and reports the result through the exit code.
 
+Before a shell command that installs packages it runs too (`PreToolUse`), and checks those
+packages first (installs.py).
+
 Nothing here may break the user's session: any input it does not understand, and any internal
 error, ends with exit 0 and no output.
 
@@ -137,6 +140,8 @@ def main(
         payload = parse_payload(stream.read())
         if payload is None:
             return EXIT_OK
+        if payload.get("hook_event_name") == "PreToolUse":
+            return _before_command(payload, out, env, config)
         paths = edited_paths(payload, env)
         if not paths:
             return EXIT_OK
@@ -182,6 +187,24 @@ def main(
     except Exception as exc:  # never break the user's session
         _warn(out, f"internal error ({type(exc).__name__}), the edit was not scanned")
         return EXIT_OK
+
+
+def _before_command(
+    payload: Mapping[str, Any],
+    out: BinaryIO,
+    env: Mapping[str, str] | None,
+    config: Config | None,
+) -> int:
+    """Exit 2 stops the command, and Claude Code shows stderr to Claude as the reason."""
+    if payload.get("tool_name") not in SHELL_TOOLS:
+        return EXIT_OK
+    from zero_token_guard.installs import refusal
+
+    message = refusal(payload, working_dir(payload, env), env, config)
+    if not message:
+        return EXIT_OK
+    _write(out, message)
+    return EXIT_FINDINGS
 
 
 def _stderr_bytes() -> BinaryIO:

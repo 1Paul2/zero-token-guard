@@ -120,11 +120,15 @@ def package_json() -> str:
 
 
 def run_hook(
-    path: Path | None, env: dict[str, str], command: str = "", cwd: Path | None = None
+    path: Path | None,
+    env: dict[str, str],
+    command: str = "",
+    cwd: Path | None = None,
+    event: str = "PostToolUse",
 ) -> tuple[float, int]:
-    """One run after an edit of `path`, or after a shell command in the folder `cwd`."""
+    """One run after an edit of `path`, or around a shell command in the folder `cwd`."""
     payload = {
-        "hook_event_name": "PostToolUse",
+        "hook_event_name": event,
         "session_id": f"benchmark-{time.time_ns()}",
         "tool_name": "Bash" if command else "Write",
         "tool_input": {"command": command} if command else {"file_path": str(path)},
@@ -233,10 +237,14 @@ def main(argv: list[str]) -> int:
         shell = Path(tmp) / "shell"
         shell_repository(shell)
         time.sleep(3)  # so the files of the repository are older than the commands
-        for label, command, written in (
-            ("Command that only reads (`ls`)", "ls", False),
-            ("Command that changes nothing (`npm test`)", "npm test", False),
-            ("Command that writes one file of 50 lines", "python make.py", True),
+        install = f"npm install {' '.join(list(NPM_PACKAGES)[:3])}"
+        after, before = "PostToolUse", "PreToolUse"
+        for label, command, written, event in (
+            ("After a command that only reads (`ls`)", "ls", False, after),
+            ("After a command that changes nothing (`npm test`)", "npm test", False, after),
+            ("After a command that writes one file of 50 lines", "python make.py", True, after),
+            ("Before a command that installs nothing (`npm test`)", "npm test", False, before),
+            ("Before installing 3 packages, answers cached", install, False, before),
         ):
             times = []
             for run in range(args.runs):
@@ -244,7 +252,7 @@ def main(argv: list[str]) -> int:
                     path = shell / f"made{run}.py"
                     path.write_text(python_source(50), encoding="utf-8")
                 env = env_for(cache, offline=True, project=shell)
-                seconds, code = run_hook(None, env, command, shell)
+                seconds, code = run_hook(None, env, command, shell, event)
                 if code != 0:
                     raise SystemExit(f"{label}: the hook exited with {code}")
                 times.append(seconds)

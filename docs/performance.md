@@ -20,9 +20,11 @@ Machine: Windows 11, Python 3.15.2, AMD Ryzen desktop (AMD64 Family 23 Model 113
 | JavaScript file, 1,000 lines | 44 KB | 249 ms |
 | Python file, 10,000 lines | 448 KB | 778 ms |
 | JavaScript file, 10,000 lines | 437 KB | 813 ms |
-| Command that only reads (`ls`) | 500 files in git | 109 ms |
-| Command that changes nothing (`npm test`) | 500 files in git | 141 ms |
-| Command that writes one file of 50 lines | 500 files in git | 248 ms |
+| After a command that only reads (`ls`) | 500 files in git | 107 ms |
+| After a command that changes nothing (`npm test`) | 500 files in git | 135 ms |
+| After a command that writes one file of 50 lines | 500 files in git | 240 ms |
+| Before a command that installs nothing (`npm test`) | 500 files in git | 126 ms |
+| Before installing 3 packages, answers cached | 500 files in git | 204 ms |
 | requirements.txt, 30 packages, answers cached | - | 210 ms |
 | requirements.txt, 30 packages, online (nothing cached) | - | 1,663 ms |
 | requirements.txt, 30 packages, offline, first edit (nothing cached) | - | 2,300 ms |
@@ -40,6 +42,8 @@ Machine: Windows 11, Python 3.15.2, AMD Ryzen desktop (AMD64 Family 23 Model 113
 - **A shell command that changes nothing takes about 0.1 seconds.** The detectors are loaded only
   when there is a file to scan, and most commands change none. Finding the changed files is one
   `git status`, about 30 ms in a repository of 500 files; it gets at most 2 seconds.
+- **Before a command, the hook only starts for package tools** (`npm`, `pip`, `uv`...). New names
+  are looked up as in a dependency file: about 1 second online, and at most about 2.5 seconds.
 - **A 10,000-line file takes under 1 second.** Files above `max_file_size` (1 MB by default)
   are skipped.
 - **Dependency files are fast once their answers are cached.** The first edit after adding

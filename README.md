@@ -73,7 +73,8 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
     in the output;
   - hallucinated packages in `requirements.txt`, `pyproject.toml` and `package.json`, and
     pinned versions with known vulnerabilities (from the public [OSV](https://osv.dev)
-    database);
+    database). `pip install`, `npm install` and similar commands are checked **before** they
+    run;
   - vulnerability rules for Python and JavaScript/TypeScript, mapped to CWE and OWASP Top 10.
 - **Zero tokens when clean**, and a single short message when there is a real problem.
 - **Pre-commit check** for code you write or paste yourself, plus a warning when your commits
@@ -90,10 +91,11 @@ zero-token-guard is built so that it can never leak what it protects:
 
 - **Your code never leaves your machine.** Every check runs locally.
 - **The only network traffic** is the name (and, for known-vulnerability checks, the version)
-  of the packages listed in your dependency files, sent to the public PyPI and npm registries
-  to check that they exist, and to the public [OSV](https://osv.dev) database to look up
-  known vulnerabilities. No file content, no paths, no telemetry. A test makes sure no
-  other part of the code can use the network.
+  of the packages listed in your dependency files, or in a command that installs them, sent to
+  the public PyPI and npm registries to check that they exist, and to the public
+  [OSV](https://osv.dev) database to look up known vulnerabilities. A command that uses a
+  private registry is not checked, so its names are not sent. No file content, no paths, no
+  telemetry. A test makes sure no other part of the code can use the network.
 - **Secrets are never printed in full.** The message sent to Claude contains only the location
   and the rule (`config.py:3  ZTG-SEC-001 AWS access key (CWE-798)  ...`), never the value.
   Where a value has to be shown, it is masked: `AKIA****PLE`.
@@ -124,7 +126,7 @@ The command adds the hook and leaves everything else in the settings file alone:
 - If it already has settings or other hooks, they are kept as they are, and a backup of the
   old file is saved next to it (`settings.json.<date>-<time>.bak`).
 - If the hook is already there, nothing changes, so running the command twice is safe. An
-  entry from an earlier version is updated, so files changed by shell commands are checked too.
+  entry from an earlier version is updated with the checks around shell commands.
 - A file that is not valid JSON is never touched. Fix it first, then run the command again.
 
 The hook runs as `zero-token-guard hook`. If `zero-token-guard` is not on your PATH (for

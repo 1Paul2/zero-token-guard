@@ -75,7 +75,8 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     siempre enmascarados en la salida;
   - paquetes inventados en `requirements.txt`, `pyproject.toml` y `package.json`, y versiones
     fijadas con vulnerabilidades conocidas (de la base de datos pública
-    [OSV](https://osv.dev));
+    [OSV](https://osv.dev)). Los comandos como `pip install` y `npm install` se revisan
+    **antes** de ejecutarse;
   - reglas de vulnerabilidades para Python y JavaScript/TypeScript, relacionadas con CWE y el
     OWASP Top 10.
 - **Cero tokens cuando el código está limpio**, y un solo mensaje corto cuando hay un problema
@@ -94,10 +95,11 @@ zero-token-guard está hecho para que nunca pueda filtrar lo que protege:
 
 - **Tu código nunca sale de tu máquina.** Todas las revisiones se ejecutan localmente.
 - **El único tráfico de red** es el nombre (y, para las vulnerabilidades conocidas, la
-  versión) de los paquetes de tus archivos de dependencias, enviado a los registros públicos
-  de PyPI y npm para comprobar que existen, y a la base de datos pública
-  [OSV](https://osv.dev) para buscar vulnerabilidades conocidas. Ni contenido de archivos, ni
-  rutas, ni telemetría. Un test asegura que ninguna otra parte del código puede usar la red.
+  versión) de los paquetes de tus archivos de dependencias, o de un comando que los instala,
+  enviado a los registros públicos de PyPI y npm para comprobar que existen, y a la base de
+  datos pública [OSV](https://osv.dev) para buscar vulnerabilidades conocidas. Un comando que
+  usa un registro privado no se revisa, así que sus nombres no se envían. Ni contenido de
+  archivos, ni rutas, ni telemetría. Un test asegura que ninguna otra parte del código puede usar la red.
 - **Los secretos nunca se muestran completos.** El mensaje que recibe Claude contiene solo la
   ubicación y la regla (`config.py:3  ZTG-SEC-001 AWS access key (CWE-798)  ...`), nunca el
   valor. Cuando hay que mostrar un valor, va enmascarado: `AKIA****PLE`.
@@ -129,8 +131,7 @@ El comando agrega el hook y deja intacto todo lo demás del archivo de configura
 - Si ya tiene configuración u otros hooks, se conservan tal cual, y se guarda una copia del
   archivo anterior a su lado (`settings.json.<fecha>-<hora>.bak`).
 - Si el hook ya está, no cambia nada, así que ejecutar el comando dos veces es seguro. Una
-  entrada de una versión anterior se actualiza, para que también se revisen los archivos
-  cambiados por comandos de terminal.
+  entrada de una versión anterior se actualiza con las revisiones de los comandos de terminal.
 - Un archivo que no es JSON válido nunca se toca. Corrígelo primero y vuelve a ejecutar el
   comando.
 
