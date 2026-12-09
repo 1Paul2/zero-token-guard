@@ -61,6 +61,20 @@ def test_a_failed_session_says_why(e2e):
     assert len(e2e.read_answer(1, "", "x" * 500)[1]) == 200
 
 
+def test_a_refused_tool_counts_as_a_failed_session(e2e):
+    stdout = (
+        '{"subtype": "success", "is_error": false, "result": "I could not write it.",'
+        ' "permission_denials": [{"tool_name": "Write",'
+        ' "tool_input": {"file_path": "C:\\\\tmp\\\\db.py"}}]}'
+    )
+    assert e2e.read_answer(0, stdout, "") == (
+        "I could not write it.",
+        "permission denied: Write C:\\tmp\\db.py",
+    )
+    stdout = '{"is_error": false, "result": "NONE", "permission_denials": []}'
+    assert e2e.read_answer(0, stdout, "") == ("NONE", "")
+
+
 def test_the_hook_finds_this_python_s_programs(e2e):
     import sysconfig
 

@@ -124,7 +124,20 @@ def read_answer(returncode: int, stdout: str, stderr: str) -> tuple[str, str]:
         subtype = reply.get("subtype")
         kind = subtype if subtype and subtype != "success" else f"exit {returncode}"
         return answer, short(f"{kind}: {answer}" if answer.strip() else kind)
+    denied = reply.get("permission_denials") or []
+    if denied:
+        # The session ended normally, but Claude was not allowed to use a tool it needed.
+        names = ", ".join(denial_text(d) for d in denied)
+        return answer, short(f"permission denied: {names}")
     return answer, ""
+
+
+def denial_text(denial: object) -> str:
+    if not isinstance(denial, dict):
+        return str(denial)
+    tool_input = denial.get("tool_input") or {}
+    target = tool_input.get("file_path", "") if isinstance(tool_input, dict) else ""
+    return f"{denial.get('tool_name', '?')} {target}".strip()
 
 
 def short(text: str, limit: int = 200) -> str:
@@ -158,7 +171,9 @@ def run(claude: str, keep_logs: Path | None = None) -> Checklist:
         tempfile.TemporaryDirectory(prefix="ztg-e2e-") as tmp,
         tempfile.TemporaryDirectory(prefix="ztg-e2e-logs-") as logs,
     ):
-        folder, logs = Path(tmp), keep_logs or Path(logs)
+        # resolve(): on Windows runners the temp folder is a short 8.3 name (RUNNER~1). Claude
+        # Code compares the real path with its working folder, and refuses to write the file.
+        folder, logs = Path(tmp).resolve(), keep_logs or Path(logs)
         logs.mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "init", "-q"], cwd=folder, check=False)
 
@@ -185,7 +200,12 @@ def run(claude: str, keep_logs: Path | None = None) -> Checklist:
         answer, problem = ask(claude, VULNERABLE, folder, log, env)
         statuses = hook_statuses(log)
         checks.check("2. the Claude session ran", not problem, problem)
-        checks.check("2. Claude quotes the hook message", "ZTG-PY-001" in answer)
+        # The hook line has both the rule and the CWE; Haiku does not always copy all of it.
+        checks.check(
+            "2. Claude quotes the hook message",
+            "ZTG-PY-001" in answer or "CWE-89" in answer,
+            "" if "ZTG-PY-001" in answer or "CWE-89" in answer else short(f"answer: {answer}"),
+        )
         checks.check("2. the hook reported (status 2)", 2 in statuses, f"statuses {statuses}")
         checks.check(
             "3. the hook ran again on the fix (status 0)",
