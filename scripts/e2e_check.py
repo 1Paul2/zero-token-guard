@@ -2,6 +2,7 @@
 
     python scripts/e2e_check.py                  # uses `claude` from PATH
     python scripts/e2e_check.py --claude PATH    # another Claude Code program
+    python scripts/e2e_check.py --logs DIR       # keep the hook debug logs in DIR
 
 It follows the five steps of the checklist in a new temporary folder, with real Claude Code
 sessions (`claude -p`, Haiku): install, a vulnerable edit is reported, Claude fixes it, a
@@ -23,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 from datetime import date
 from pathlib import Path
@@ -54,7 +56,8 @@ FLAGS = [
     "--setting-sources", "project,local",
     "--strict-mcp-config",
     "--no-session-persistence",
-    "--output-format", "json",
+    "--output-format", "stream-json",
+    "--verbose",
 ]  # fmt: skip
 
 HOOK_RUN = re.compile(r"\[zero-token-guard hook\] finished with status (\d+)")
@@ -80,16 +83,76 @@ def tool(*args: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProc
     return subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
 
 
-def ask(claude: str, prompt: str, folder: Path, log: Path, env: dict[str, str]) -> str:
-    """One `claude -p` session; returns Claude's final answer ("" if it failed)."""
-    command = [claude, "-p", prompt, *FLAGS, "--debug=hooks", "--debug-file", str(log)]
-    done = subprocess.run(
-        command, cwd=folder, env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=600
-    )
+def ask(
+    claude: str, prompt: str, folder: Path, log: Path, env: dict[str, str]
+) -> tuple[str, str, str]:
+    """One `claude -p` session. Returns Claude's final answer, why the session failed ("" when
+    it worked, so a failed session is reported instead of looking like a silent hook), and the
+    whole conversation as stream-json lines, hook messages included."""
+    # The prompt goes through stdin: on Windows `claude` from npm is a .cmd file, and cmd.exe
+    # cuts an argument at its first line break.
+    command = [claude, "-p", *FLAGS, "--debug=hooks", "--debug-file", str(log)]
     try:
-        return str(json.loads(done.stdout.decode("utf-8", "replace")).get("result", ""))
-    except ValueError:
-        return ""
+        done = subprocess.run(
+            command,
+            cwd=folder,
+            env=env,
+            capture_output=True,
+            input=prompt.encode("utf-8"),
+            timeout=600,
+        )
+    except subprocess.TimeoutExpired:
+        return "", "timed out after 600 s", ""
+    except OSError as error:
+        return "", f"could not start {claude}: {error}", ""
+    stdout = done.stdout.decode("utf-8", "replace")
+    answer, problem = read_answer(done.returncode, stdout, done.stderr.decode("utf-8", "replace"))
+    return answer, problem, stdout
+
+
+def read_answer(returncode: int, stdout: str, stderr: str) -> tuple[str, str]:
+    """Claude's answer and the session's problem, from the final `result` message of the
+    stream-json output (or from a single JSON object)."""
+    reply = last_result(stdout)
+    if reply is None:
+        output = (stderr.strip() or stdout.strip() or "no output").splitlines()[-1]
+        return "", short(f"exit {returncode}: {output}")
+    answer = str(reply.get("result", ""))
+    if reply.get("is_error") or returncode != 0:
+        # The subtype says "success" even for an API error, so only a real one is shown.
+        subtype = reply.get("subtype")
+        kind = subtype if subtype and subtype != "success" else f"exit {returncode}"
+        return answer, short(f"{kind}: {answer}" if answer.strip() else kind)
+    denied = reply.get("permission_denials") or []
+    if denied:
+        # The session ended normally, but Claude was not allowed to use a tool it needed.
+        names = ", ".join(denial_text(d) for d in denied)
+        return answer, short(f"permission denied: {names}")
+    return answer, ""
+
+
+def last_result(stdout: str) -> dict | None:
+    for line in reversed([stdout, *stdout.splitlines()]):
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(message, dict) and message.get("type", "result") == "result":
+            return message
+    return None
+
+
+def denial_text(denial: object) -> str:
+    if not isinstance(denial, dict):
+        return str(denial)
+    tool_input = denial.get("tool_input") or {}
+    target = tool_input.get("file_path", "") if isinstance(tool_input, dict) else ""
+    return f"{denial.get('tool_name', '?')} {target}".strip()
+
+
+def short(text: str, limit: int = 200) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
 def hook_statuses(log: Path) -> list[int]:
@@ -104,18 +167,24 @@ def child_env() -> dict[str, str]:
     env = {
         k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_PROJECT", "CLAUDECODE"))
     }
-    env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
+    # On Windows the programs are in Scripts\, not next to python.exe.
+    folders = dict.fromkeys([sysconfig.get_path("scripts"), str(Path(sys.executable).parent)])
+    env["PATH"] = os.pathsep.join([*folders, env.get("PATH", "")])
     return env
 
 
-def run(claude: str) -> Checklist:
+def run(claude: str, keep_logs: Path | None = None) -> Checklist:
+    """The five steps. The hook debug logs go to keep_logs when given, else they are deleted."""
     checks = Checklist()
     env = child_env()
     with (
         tempfile.TemporaryDirectory(prefix="ztg-e2e-") as tmp,
         tempfile.TemporaryDirectory(prefix="ztg-e2e-logs-") as logs,
     ):
-        folder, logs = Path(tmp), Path(logs)
+        # resolve(): on Windows runners the temp folder is a short 8.3 name (RUNNER~1). Claude
+        # Code compares the real path with its working folder, and refuses to write the file.
+        folder, logs = Path(tmp).resolve(), keep_logs or Path(logs)
+        logs.mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "init", "-q"], cwd=folder, check=False)
 
         # 1. Install
@@ -138,9 +207,18 @@ def run(claude: str) -> Checklist:
 
         # 2 and 3. A vulnerable edit is reported, and Claude fixes it
         log = logs / "step2.log"
-        answer = ask(claude, VULNERABLE, folder, log, env)
+        answer, problem, conversation = ask(claude, VULNERABLE, folder, log, env)
         statuses = hook_statuses(log)
-        checks.check("2. Claude quotes the hook message", "ZTG-PY-001" in answer)
+        checks.check("2. the Claude session ran", not problem, problem)
+        # Only the hook can put the rule id in the conversation: neither the prompt nor the
+        # CLAUDE.md rules have it. Claude's own answer is a fallback, as Haiku often only
+        # paraphrases the message.
+        reached = "ZTG-PY-001" in conversation or "CWE-89" in answer
+        checks.check(
+            "2. the hook message reached Claude",
+            reached,
+            "" if reached else short(f"answer: {answer}"),
+        )
         checks.check("2. the hook reported (status 2)", 2 in statuses, f"statuses {statuses}")
         checks.check(
             "3. the hook ran again on the fix (status 0)",
@@ -151,8 +229,10 @@ def run(claude: str) -> Checklist:
 
         # 4. A clean edit produces no message
         log = logs / "step4.log"
-        answer = ask(claude, CLEAN, folder, log, env)
+        answer, problem, _ = ask(claude, CLEAN, folder, log, env)
         statuses = hook_statuses(log)
+        checks.check("4. the Claude session ran", not problem, problem)
+        checks.check("4. Claude wrote util.py", (folder / "util.py").exists())
         checks.check("4. the hook ran on the clean edit", bool(statuses), f"statuses {statuses}")
         checks.check(
             "4. and stayed silent (status 0 only)", bool(statuses) and set(statuses) == {0}
@@ -166,7 +246,9 @@ def run(claude: str) -> Checklist:
             not settings.exists() and not claude_md.exists(),
         )
         log = logs / "step5.log"
-        ask(claude, AFTER_UNINSTALL, folder, log, env)
+        _, problem, _ = ask(claude, AFTER_UNINSTALL, folder, log, env)
+        # Without a working session, "no hook runs" would pass without proving anything.
+        checks.check("5. the Claude session ran", not problem, problem)
         checks.check("5. no hook runs any more", hook_statuses(log) == [])
     return checks
 
@@ -188,8 +270,9 @@ def describe(claude: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--claude", default=shutil.which("claude") or "claude")
+    parser.add_argument("--logs", type=Path, help="keep the hook debug logs in this folder")
     args = parser.parse_args(argv)
-    checks = run(args.claude)
+    checks = run(args.claude, args.logs.resolve() if args.logs else None)
     print()
     print(describe(args.claude) + (" All 5 steps pass |" if checks.passed else " FAILED |"))
     return 0 if checks.passed else 1
