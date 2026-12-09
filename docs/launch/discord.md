@@ -10,7 +10,7 @@ Gemini CLI) that checks every edit for security problems: SQL injection, `shell=
 secrets, hallucinated packages and 50 more rules. It runs locally with fixed rules, so a
 clean edit costs **0 tokens**; a problem becomes one short line that Claude fixes.
 
-In 72 real sessions, when the hook found nothing the session cost the same as with no guard.
+In 72 real sessions, when the hook found nothing the session cost about the same as with no guard.
 
 `pip install zero-token-guard` → `zero-token-guard install`
 https://github.com/1Paul2/zero-token-guard

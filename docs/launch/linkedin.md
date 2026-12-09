@@ -15,9 +15,9 @@ zero-token-guard runs locally after every edit and checks only the file that cha
 53 fixed rules mapped to CWE and the OWASP Top 10. When the code is clean it stays silent
 and costs nothing; when there is a problem, the agent gets one short line and fixes it.
 
-I measured it in 72 real coding sessions: when the hook found nothing, the session cost the
-same as with no guard. With its default setup, no vulnerability was left in 18 runs, while
-asking the model to review its own code cost more and still missed one.
+I measured it in 72 real coding sessions: when the hook found nothing, the session cost
+about the same as with no guard. With the hook, no vulnerability was left in 18 runs (3 of
+18 without it), for 14% more cost; asking the model to review its own code cost 72% more.
 
 Free, private (your code never leaves your machine) and built with the Python standard
 library. Feedback welcome:
@@ -40,9 +40,9 @@ limpio no dice nada y no cuesta nada; cuando hay un problema, el agente recibe u
 corta y lo corrige.
 
 Lo medí en 72 sesiones reales de programación: cuando el hook no encontró nada, la sesión
-costó lo mismo que sin protección. Con su configuración por defecto no quedó ninguna
-vulnerabilidad en 18 ejecuciones, mientras que pedirle al modelo que revisara su propio
-código costó más y aun así se le escapó una.
+costó casi lo mismo que sin protección. Con el hook no quedó ninguna vulnerabilidad en 18
+ejecuciones (3 de 18 sin él), con un 14% más de costo; pedirle al modelo que revisara su
+propio código costó un 72% más.
 
 Gratis, privado (tu código nunca sale de tu máquina) y hecho solo con la biblioteca estándar
 de Python. Se agradece cualquier comentario:

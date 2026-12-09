@@ -55,12 +55,12 @@ in all ([method and full results](docs/benchmark.md)):
 | Setup | Cost per task, compared with no guard | Runs with a vulnerability left |
 |---|---|---|
 | No guard | - | 3 of 18 |
-| zero-token-guard hook only | +10% | 3 of 18 (Flask `debug=True`, reported since [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
+| zero-token-guard hook only | +14% | **0 of 18** |
 | zero-token-guard hook + `CLAUDE.md` rules (default) | +41% | **0 of 18** |
-| AI security review (prompt) | +59% | 1 of 18 |
+| AI security review (prompt) | +72% | 0 of 18 |
 
-When the hook found nothing (14 of 18 runs), the session cost the same as with no guard.
-Tokens are spent only to fix a real problem. Most of the extra cost of the default install
+When the hook found nothing (15 of 18 runs), the session cost about the same as with no
+guard. Tokens are spent only to fix a real problem. Most of the extra cost of the default install
 comes from the `CLAUDE.md` rules, which make Claude write more careful code; `install
 --no-claude-md` installs the hook alone.
 

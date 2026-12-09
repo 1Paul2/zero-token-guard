@@ -59,12 +59,12 @@ inglés):
 | Configuración | Costo por tarea, comparado con no usar nada | Ejecuciones con una vulnerabilidad sin corregir |
 |---|---|---|
 | Sin protección | - | 3 de 18 |
-| Solo el hook de zero-token-guard | +10% | 3 de 18 (Flask `debug=True`, se reporta desde [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
+| Solo el hook de zero-token-guard | +14% | **0 de 18** |
 | Hook de zero-token-guard + reglas en `CLAUDE.md` (por defecto) | +41% | **0 de 18** |
-| Revisión de seguridad con IA (prompt) | +59% | 1 de 18 |
+| Revisión de seguridad con IA (prompt) | +72% | 0 de 18 |
 
-Cuando el hook no encontró nada (14 de 18 ejecuciones), la sesión costó lo mismo que sin
-protección. Los tokens se gastan solo para corregir un problema real. La mayor parte del costo
+Cuando el hook no encontró nada (15 de 18 ejecuciones), la sesión costó casi lo mismo que
+sin protección. Los tokens se gastan solo para corregir un problema real. La mayor parte del costo
 extra de la instalación por defecto viene de las reglas en `CLAUDE.md`, que hacen que Claude
 escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
 
