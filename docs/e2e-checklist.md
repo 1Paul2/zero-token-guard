@@ -111,7 +111,9 @@ Delete the test folder when you are done.
 |---|---|---|---|---|---|---|
 | 2026-12-07 | Windows 11 Pro (hooks run in Git Bash) | 2.1.337 | Haiku | 0.1.0.dev0 (`feat/35-e2e`) | 3.15.2 | All 5 steps pass |
 | 2026-12-08 | Windows 11 (automated, `scripts/e2e_check.py`) | 2.1.337 | Haiku | 0.1.0 | 3.15.2 | All 5 steps pass (12 checks) |
-| - | macOS or Linux | - | - | - | - | **Not run yet**: run the End-to-end check workflow |
+| 2026-12-09 | Linux (GitHub Actions `ubuntu-latest`, kernel 7.0.0 azure) | 2.1.337 | Haiku | 0.1.0 | 3.15.2 | All 5 steps pass (16 checks) |
+| 2026-12-09 | macOS (GitHub Actions `macos-latest`, Darwin 25.6.0) | 2.1.337 | Haiku | 0.1.0 | 3.15.2 | All 5 steps pass (16 checks) |
+| 2026-12-09 | Windows Server 2025 (GitHub Actions `windows-latest`) | 2.1.337 | Haiku | 0.1.0 | 3.15.2 | All 5 steps pass (16 checks) |
 
 Notes from the Windows run:
 
@@ -125,6 +127,23 @@ Notes from the Windows run:
   without the guard.
 - Running the hook in PowerShell instead of Git Bash was checked separately in
   [windows-checklist.md](windows-checklist.md).
+
+Notes from the first workflow runs (run
+[48413552282](https://github.com/1Paul2/zero-token-guard/actions/runs/48413552282)):
+
+- The hook itself worked on every system from the first run. The failures before that were in
+  the test script, and are fixed in it:
+  - On Windows, `claude` from npm is a `.cmd` file, and cmd.exe cut the prompt at its first
+    line break. The prompts now go through stdin.
+  - The Windows runner's temp folder is a short 8.3 name (`RUNNER~1`), so Claude Code saw the
+    files as outside its working folder and would not write them. The folder is now resolved
+    to its real path.
+  - Haiku sometimes retells the hook message instead of quoting it. Step 2 now looks for the
+    rule id in the whole conversation (`--output-format stream-json`): only the hook can put it
+    there.
+- A session that fails (for example `Credit balance is too low` on the API key) is now its own
+  failed check with the error, and the workflow keeps the hook debug logs of a failed system as
+  a run artifact for 7 days.
 
 To add a result: run the steps on your system, and open a pull request that adds a row to the
 table (and notes if anything differed). Do not attach the debug logs: they can contain paths
