@@ -61,23 +61,25 @@ each given 3 times to Claude Code (Haiku) in four setups: 72 sessions.
 | Setup | Cost vs no guard | Runs with a vulnerability left |
 |---|---|---|
 | No guard | - | 3 of 18 |
-| Hook only | +10% | 3 of 18 |
+| Hook only | +14% | 0 of 18 |
 | Hook + its CLAUDE.md rules (default install) | +41% | 0 of 18 |
-| AI security review (a prompt) | +59% | 1 of 18 |
+| AI security review (a prompt) | +72% | 0 of 18 |
 
 What I learned:
 
-- **The hook is free when it stays silent.** In the 14 runs where it found nothing, the
-  sessions cost the same as with no guard ($0.0021 vs $0.0022 at API prices).
-- **Fixing costs tokens, but only when there is something to fix.** In the other 4 runs
-  the hook reported a problem and Claude fixed it.
+- **The hook is free when it stays silent.** In the 15 runs where it found nothing, the
+  sessions cost about the same as with no guard ($0.0022 vs $0.0021 at API prices).
+- **Fixing costs tokens, but only when there is something to fix.** In the other 3 runs
+  the hook reported a problem and Claude fixed it. With no guard, the same tasks left
+  error stacks sent to the client and a Flask app in debug mode in the code.
 - **The CLAUDE.md rules cost more than the hook.** With them Claude writes more careful
   code and more explanation (+41%), and nothing was left. You can install the hook alone
   with `--no-claude-md`.
-- **Asking the model to review its own code cost the most and still missed one** path
-  traversal.
-- **The benchmark found a gap:** the 3 problems left with the hook alone were Flask apps
-  started with `debug=True`, which the hook did not check yet. It does now.
+- **Asking the model to review its own code cost the most:** +72%, five times the extra
+  cost of the hook. In an earlier run it also missed a path traversal.
+- **The benchmark found a gap, and it is fixed:** in the first run, the hook alone left 3
+  Flask apps started with `debug=True`, which it did not check yet. It does now, and this
+  run left none.
 
 These are small one-file tasks with one model, so treat them as a first measurement. The
 script and the raw data are in the repository if you want to repeat it with your model.

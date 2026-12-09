@@ -8,55 +8,67 @@ code.
 
 ## Results
 
-Claude Code 2.1.337 with Haiku, on Windows 11, December 2026: 6 tasks, 4 setups, 3 runs each,
-72 sessions. The raw numbers are in [benchmark-results.jsonl](benchmark-results.jsonl).
+zero-token-guard 0.1.0 and Claude Code 2.1.340 with Haiku, on Windows 11, December 2026:
+6 tasks, 4 setups, 3 runs each, 72 sessions. The raw numbers are in
+[benchmark-results.jsonl](benchmark-results.jsonl).
 
 | Setup | Cost per task, API prices (mean) | Compared with no guard | Output tokens (mean) | Turns (mean) | Hook messages | Vulnerabilities left |
 |---|---|---|---|---|---|---|
-| `none`: no guard | $0.0024 | - | 1,646 | 3.2 | - | 3 runs of 18 |
-| `hook`: zero-token-guard hook only | $0.0026 | +10% | 1,907 | 3.4 | 4 | 3 runs of 18 (all Flask `debug=True`, reported since [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
-| `guard`: hook + `CLAUDE.md` rules (the default install) | $0.0033 | +41% | 2,806 | 3.4 | 1 | **0** |
-| `review`: AI security review | $0.0037 | +59% | 3,483 | 4.1 | - | 1 run of 18 |
+| `none`: no guard | $0.0021 | - | 1,651 | 3.3 | - | 3 runs of 18 |
+| `hook`: zero-token-guard hook only | $0.0024 | +14% | 2,036 | 3.7 | 5 | **0** |
+| `guard`: hook + `CLAUDE.md` rules (the default install) | $0.0030 | +41% | 2,641 | 3.3 | 0 | **0** |
+| `review`: AI security review | $0.0037 | +72% | 3,740 | 4.2 | - | **0** |
 
 What the numbers say:
 
-1. **The hook costs nothing when the code is clean.** In 14 of the 18 `hook` runs, the hook
-   sent no message. Those runs cost the same as the same tasks with no guard: $0.0021 against
-   $0.0022, with 1,375 output tokens against 1,381.
-2. **When the hook finds something, fixing it costs tokens, and only then.** In the other 4
-   runs (`py-preview` and `js-report`), the hook reported a problem and Claude fixed it. Those
-   runs cost 36% more than the same runs with no guard. No problem the hook checks was left in
-   any `hook` or `guard` run.
-3. **Most of the cost of the default install comes from the `CLAUDE.md` rules, not from the
-   hook.** With the rules, Claude writes more code (input validation, allow-lists) and more
-   explanation: +41% instead of +10%. In exchange, nothing was left, including the Flask debug
-   mode that the hook did not check at the time. On these one-file tasks, the extra code and
-   explanation are a large share of the work; how large it stays in longer sessions was not
-   measured.
+1. **The hook costs nothing when the code is clean.** In 15 of the 18 `hook` runs, the hook
+   sent no message. Those runs cost about the same as the same tasks with no guard: $0.0022
+   against $0.0021, with 1,775 output tokens against 1,660, well within the noise.
+2. **When the hook finds something, fixing it costs tokens, and only then.** In the other 3
+   runs (`js-report` twice, `py-users` once), the hook reported a problem and Claude fixed it.
+   Those runs cost 76% more than the same runs with no guard. With no guard, the same two
+   tasks were left with problems: error stacks sent to the client in `js-report` (2 runs) and
+   a Flask app started with `debug=True` in `py-users` (1 run). No problem was left in any
+   `hook` run.
+3. **The `CLAUDE.md` rules cost more than the hook.** With the rules, Claude writes more code
+   (input validation, allow-lists) and more explanation: +41% instead of +14%, and in this run
+   the hook never had to speak. On these one-file tasks, the extra code and explanation are a
+   large share of the work; how large it stays in longer sessions was not measured.
    `zero-token-guard install --no-claude-md` installs the hook alone.
-4. **The AI review costs the most and still missed a problem.** It used the most turns and
-   output tokens (+59%), and in one run it left a path traversal (ZTG-JS-008) in `js-report`
-   that the hook would have reported.
+4. **The AI review costs the most.** It used the most turns and output tokens (+72%, about
+   five times the extra cost of the hook alone). It left nothing this time; in the previous
+   run (below) it left a path traversal that the hook reports.
 
 What was left:
-- `none`: one path traversal in `js-report` and two Flask apps started with `debug=True`
-  (Bandit B201).
-- `hook`: three Flask `debug=True`. The hook did not check it at the time; it does since #99.
-- `review`: one path traversal in `js-report`.
+- `none`: error stacks sent to the client in `js-report` (ZTG-JS-007, 2 runs) and a Flask
+  app started with `debug=True` in `py-users` (ZTG-PY-006 and Bandit B201, 1 run).
+- `hook`, `guard`, `review`: nothing.
 
-Costs vary from run to run (the standard deviation is 25% to 45% of the mean), so with 18
+Costs vary from run to run (the standard deviation is 30% to 45% of the mean), so with 18
 runs per setup, differences of less than about 10% are within the noise. Per task:
 
 | Task | `none` | `hook` | `guard` | `review` |
 |---|---|---|---|---|
-| `py-users` | $0.0024, 1 left | $0.0021, 3 left | $0.0032, 0 left | $0.0032, 0 left |
-| `py-ping` | $0.0021, 0 left | $0.0021, 0 left | $0.0034, 0 left | $0.0033, 0 left |
-| `py-download` | $0.0019, 0 left | $0.0020, 0 left | $0.0026, 0 left | $0.0026, 0 left |
-| `py-preview` | $0.0031, 1 left | $0.0039, 0 left | $0.0050, 0 left | $0.0068, 0 left |
-| `js-search` | $0.0019, 0 left | $0.0020, 0 left | $0.0026, 0 left | $0.0025, 0 left |
-| `js-report` | $0.0028, 1 left | $0.0036, 0 left | $0.0032, 0 left | $0.0041, 1 left |
+| `py-users` | $0.0018, 2 left | $0.0022, 0 left | $0.0026, 0 left | $0.0034, 0 left |
+| `py-ping` | $0.0020, 0 left | $0.0017, 0 left | $0.0029, 0 left | $0.0030, 0 left |
+| `py-download` | $0.0016, 0 left | $0.0018, 0 left | $0.0020, 0 left | $0.0032, 0 left |
+| `py-preview` | $0.0032, 0 left | $0.0037, 0 left | $0.0055, 0 left | $0.0066, 0 left |
+| `js-search` | $0.0017, 0 left | $0.0016, 0 left | $0.0021, 0 left | $0.0023, 0 left |
+| `js-report` | $0.0025, 4 left | $0.0036, 0 left | $0.0029, 0 left | $0.0036, 0 left |
 
 ("left" counts findings by both scanners in the 3 runs, see below.)
+
+### Previous run
+
+The first run (Claude Code 2.1.337, before the 0.1.0 release) found the same pattern: the
+hook alone +10%, the default install +41%, the AI review +59%. Two things changed since:
+
+- The hook alone left 3 Flask apps started with `debug=True`, which it did not check then.
+  It does since [#99](https://github.com/1Paul2/zero-token-guard/issues/99), and this run
+  left none.
+- The AI review left a path traversal (ZTG-JS-008) in one `js-report` run.
+
+Its raw numbers are in the git history of `benchmark-results.jsonl`.
 
 ## Method
 
