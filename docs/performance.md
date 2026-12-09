@@ -1,6 +1,6 @@
 # Performance
 
-The hook runs after every edit Claude makes, and Claude waits for it. The target is to stay
+The hook runs after every edit and every shell command Claude makes, and Claude waits for it. The target is to stay
 **well under a few seconds** per edit on a normal computer (issue #37).
 
 ## Results
@@ -20,6 +20,9 @@ Machine: Windows 11, Python 3.15.2, AMD Ryzen desktop (AMD64 Family 23 Model 113
 | JavaScript file, 1,000 lines | 44 KB | 249 ms |
 | Python file, 10,000 lines | 448 KB | 778 ms |
 | JavaScript file, 10,000 lines | 437 KB | 813 ms |
+| Command that only reads (`ls`) | 500 files in git | 109 ms |
+| Command that changes nothing (`npm test`) | 500 files in git | 141 ms |
+| Command that writes one file of 50 lines | 500 files in git | 248 ms |
 | requirements.txt, 30 packages, answers cached | - | 210 ms |
 | requirements.txt, 30 packages, online (nothing cached) | - | 1,663 ms |
 | requirements.txt, 30 packages, offline, first edit (nothing cached) | - | 2,300 ms |
@@ -34,6 +37,9 @@ Machine: Windows 11, Python 3.15.2, AMD Ryzen desktop (AMD64 Family 23 Model 113
 - **Ordinary edits take about 0.2 seconds.** Most of it is starting Python and loading the
   tool (about 150 ms). Reading the file and running every detector adds little until the file
   is very large.
+- **A shell command that changes nothing takes about 0.1 seconds.** The detectors are loaded only
+  when there is a file to scan, and most commands change none. Finding the changed files is one
+  `git status`, about 30 ms in a repository of 500 files; it gets at most 2 seconds.
 - **A 10,000-line file takes under 1 second.** Files above `max_file_size` (1 MB by default)
   are skipped.
 - **Dependency files are fast once their answers are cached.** The first edit after adding
@@ -54,7 +60,7 @@ Machine: Windows 11, Python 3.15.2, AMD Ryzen desktop (AMD64 Family 23 Model 113
 ## Measuring it yourself
 
 ```bash
-python scripts/benchmark_hook.py             # files, and dependency files cached or offline
+python scripts/benchmark_hook.py             # files, commands, dependency files cached or offline
 python scripts/benchmark_hook.py --network   # also dependency files with an empty cache
 python scripts/benchmark_hook.py --runs 9    # more runs per case
 ```

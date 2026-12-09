@@ -5,6 +5,14 @@ Every version of zero-token-guard, newest first. The format follows
 [Semantic Versioning](https://semver.org/). Until 1.0, a minor version (0.2, 0.3...) can
 change settings or behaviour; the notes say how.
 
+## [Unreleased]
+
+### Added
+
+- Files changed by shell commands (`Bash` and `PowerShell`) are scanned too, not only those
+  Claude edits with its file tools. If you installed an earlier version, run
+  `zero-token-guard install` again; `zero-token-guard doctor` says when it is needed.
+
 ## [0.1.0] - 2026-12-08
 
 The first version people can install and use (`pip install zero-token-guard`).

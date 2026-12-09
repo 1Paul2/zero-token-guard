@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from zero_token_guard import cli
+from zero_token_guard.hook import FILE_EDIT_TOOLS
 from zero_token_guard.install import (
     HOOK_COMMAND,
     MATCHER,
@@ -21,6 +22,7 @@ from zero_token_guard.install import (
     project_settings,
     shell_path,
 )
+from zero_token_guard.shell_changes import SHELL_TOOLS
 
 OTHER_SETTINGS = {
     "permissions": {"allow": ["Bash(npm test)"]},
@@ -109,7 +111,7 @@ def test_no_settings_file(tmp_path):
     assert result.changed and result.backup is None
     assert read(path) == {"hooks": {"PostToolUse": [hook_entry(HOOK_COMMAND)]}}
     assert read(path)["hooks"]["PostToolUse"][0] == {
-        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell",
         "hooks": [{"type": "command", "command": "zero-token-guard hook", "timeout": 30}],
     }
     assert result.message.startswith("created ") and "zero-token-guard hook" in result.message
@@ -291,7 +293,7 @@ def test_real_short_names_on_windows(tmp_path):
 def test_a_long_command_comes_with_a_path_note(tmp_path):
     long = "C:/venv/Scripts/zero-token-guard.exe hook"
     message = install(project_settings(tmp_path), command=long).message
-    assert "is not on your PATH" in message and "PowerShell" not in message
+    assert "is not on your PATH" in message and "not in PowerShell" not in message
     quoted = '"C:/My Tools/zero-token-guard.exe" hook'
     message = install(project_settings(tmp_path / "q"), command=quoted).message
     assert "not in PowerShell" in message
@@ -299,8 +301,39 @@ def test_a_long_command_comes_with_a_path_note(tmp_path):
     assert "PATH" not in install(project_settings(other), command=HOOK_COMMAND).message
 
 
-def test_matcher_covers_every_file_editing_tool():
-    assert set(MATCHER.split("|")) == {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+def test_matcher_covers_every_tool_that_changes_files():
+    assert set(MATCHER.split("|")) == FILE_EDIT_TOOLS | SHELL_TOOLS
+
+
+# --- an entry from an earlier version (#115) --------------------------------------------------
+
+OLD_GROUP = hook_entry(HOOK_COMMAND) | {"matcher": "Write|Edit|MultiEdit|NotebookEdit"}
+
+
+def test_install_updates_the_entry_of_an_earlier_version(tmp_path):
+    path = project_settings(tmp_path)
+    other = OTHER_SETTINGS["hooks"]["PostToolUse"][0]
+    write(path, {"hooks": {"PostToolUse": [other, OLD_GROUP]}})
+    result = install(path, command=HOOK_COMMAND)
+    assert result.changed and "files changed by shell commands" in result.message
+    assert read(path)["hooks"]["PostToolUse"] == [other, hook_entry(HOOK_COMMAND)]
+    assert read(result.backup)["hooks"]["PostToolUse"] == [other, OLD_GROUP]
+    assert not install(path, command=HOOK_COMMAND).changed
+
+
+@pytest.mark.parametrize(
+    "group",
+    [
+        OLD_GROUP | {"matcher": "Write"},
+        OLD_GROUP | {"hooks": [*OLD_GROUP["hooks"], {"type": "command", "command": "prettier"}]},
+    ],
+    ids=["a matcher the user chose", "a group with another hook"],
+)
+def test_install_keeps_what_the_user_edited(tmp_path, group):
+    path = project_settings(tmp_path)
+    write(path, {"hooks": {"PostToolUse": [group]}})
+    assert not install(path, command=HOOK_COMMAND).changed
+    assert read(path)["hooks"]["PostToolUse"] == [group]
 
 
 # --- command line ---------------------------------------------------------------------------

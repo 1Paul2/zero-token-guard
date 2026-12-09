@@ -1,11 +1,14 @@
 """Claude Code hook entry point.
 
-After a file-editing tool runs, Claude Code starts `zero-token-guard hook` and sends a JSON
-payload on stdin (format documented in docs/hooks-notes.md). This module finds the edited
-files, scans them and reports the result through the exit code.
+After a file-editing tool or a shell command runs, Claude Code starts `zero-token-guard hook`
+and sends a JSON payload on stdin (format documented in docs/hooks-notes.md). This module finds
+the changed files, scans them and reports the result through the exit code.
 
 Nothing here may break the user's session: any input it does not understand, and any internal
 error, ends with exit 0 and no output.
+
+The detectors are imported only when there is a file to scan. Most shell commands change
+nothing, and loading the detectors is most of the time the hook takes.
 """
 
 from __future__ import annotations
@@ -17,16 +20,15 @@ import sys
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from zero_token_guard.agents import adapted_paths
-from zero_token_guard.config import Config, load_config
-from zero_token_guard.detectors import Detector
-from zero_token_guard.filters import FileFilter
-from zero_token_guard.findings import Severity, at_least
-from zero_token_guard.formatter import format_findings
-from zero_token_guard.runner import scan_files
-from zero_token_guard.session import SessionMemory
+from zero_token_guard.shell_changes import MAX_FILES, SHELL_TOOLS, changed_files
+
+if TYPE_CHECKING:
+    from zero_token_guard.config import Config
+    from zero_token_guard.detectors import Detector
+    from zero_token_guard.findings import Severity
 
 #: Marks a `main` argument that was not given, so its value comes from the config file.
 FROM_CONFIG: Any = object()
@@ -55,12 +57,14 @@ def parse_payload(raw: bytes) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+# Correccion - Poll: los archivos cambiados por un comando de terminal tambien se escanean
 def edited_paths(payload: Mapping[str, Any], env: Mapping[str, str] | None = None) -> list[Path]:
     """Return the file(s) edited by the tool call described in `payload`.
 
     Returns an empty list for other events, tools that do not edit files, or payloads
     without a usable path. Relative paths are resolved against the session's working
-    directory. Codex and Gemini CLI payloads are read by their adapters (`agents.py`).
+    directory. Codex and Gemini CLI payloads are read by their adapters (`agents.py`), and
+    the files a shell command changed are found by `shell_changes.py`.
     """
     adapted = adapted_paths(payload)
     if adapted is not None:
@@ -68,6 +72,8 @@ def edited_paths(payload: Mapping[str, Any], env: Mapping[str, str] | None = Non
     event = payload.get("hook_event_name")
     if event is not None and event != "PostToolUse":
         return []
+    if payload.get("tool_name") in SHELL_TOOLS:
+        return changed_files(payload, working_dir(payload, env))
     if payload.get("tool_name") not in FILE_EDIT_TOOLS:
         return []
     tool_input = payload.get("tool_input")
@@ -131,6 +137,16 @@ def main(
         payload = parse_payload(stream.read())
         if payload is None:
             return EXIT_OK
+        paths = edited_paths(payload, env)
+        if not paths:
+            return EXIT_OK
+
+        from zero_token_guard.config import load_config
+        from zero_token_guard.findings import at_least
+        from zero_token_guard.formatter import format_findings
+        from zero_token_guard.runner import scan_files
+        from zero_token_guard.session import SessionMemory
+
         if config is None:
             config = load_config(project_root(env), env)
         if time_budget is FROM_CONFIG:
@@ -140,8 +156,10 @@ def main(
         if min_severity is FROM_CONFIG:
             min_severity = config.min_severity
         active = config.detectors() if detectors is None else detectors
-        files = files_to_scan(payload, env, config)
-        result = scan_files(files, active, start + time_budget)
+        files = accepted(paths, env, config)
+        result = scan_files(files[:MAX_FILES], active, start + time_budget)
+        if len(files) > MAX_FILES:
+            result.errors.append(f"{len(files) - MAX_FILES} more changed files")
         # The threshold comes first, so findings below it never use up the repeat limit.
         findings = at_least(result.findings, min_severity)
         memory = None
@@ -193,10 +211,22 @@ def files_to_scan(
     env: Mapping[str, str] | None = None,
     config: Config | None = None,
 ) -> list[Path]:
-    """The edited files that pass the file filter (#7), with the config's ignore patterns
-    and size limit."""
+    """The edited files that pass the file filter."""
+    return accepted(edited_paths(payload, env), env, config)
+
+
+def accepted(
+    paths: Sequence[Path],
+    env: Mapping[str, str] | None = None,
+    config: Config | None = None,
+) -> list[Path]:
+    """The files that pass the file filter (#7), with the config's ignore patterns and size
+    limit."""
+    from zero_token_guard.config import Config
+    from zero_token_guard.filters import FileFilter
+
     config = config or Config()
     file_filter = FileFilter(
         root=project_root(env), ignore_patterns=config.ignore, max_bytes=config.max_file_size
     )
-    return [path for path in edited_paths(payload, env) if file_filter.should_scan(path)]
+    return [path for path in paths if file_filter.should_scan(path)]

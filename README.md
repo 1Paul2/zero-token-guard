@@ -14,8 +14,9 @@ AI coding agents such as Claude Code write code fast, but they also introduce vu
 (SQL injection, hardcoded API keys, `shell=True`, disabled TLS checks...) and sometimes invent
 packages that do not exist. Asking the AI to review its own code spends tokens on every check.
 
-zero-token-guard runs **locally**, right after the agent edits a file, and checks only that file
-with deterministic detectors. No AI is involved in the check, so a clean edit costs nothing.
+zero-token-guard runs **locally**, right after the agent edits a file or runs a command that
+changes files, and checks only those files with deterministic detectors. No AI is involved in
+the check, so a clean edit costs nothing.
 
 ## Install
 
@@ -30,13 +31,13 @@ zero-token-guard doctor          # check that everything is in place
 ## How it works
 
 ```
-Claude edits a file
+Claude edits a file, or runs a command that changes files
       |
       v
 Claude Code runs the zero-token-guard hook automatically
       |
       v
-Built-in detectors scan ONLY that file, locally
+Built-in detectors scan ONLY those files, locally
       |
       +-- clean    -> no output -> Claude never notices -> 0 tokens
       |
@@ -45,7 +46,8 @@ Built-in detectors scan ONLY that file, locally
                       -> Claude fixes it -> the hook checks again
 ```
 
-It is not a server or a background program: the hook runs for a moment after each edit and exits.
+It is not a server or a background program: the hook runs for a moment after each edit or
+command and exits.
 
 ## Benchmark
 
@@ -114,15 +116,15 @@ zero-token-guard install --global   # every project: ~/.claude/settings.json
 
 On Windows, `~` is your user folder (`C:\Users\<you>`). If you set `CLAUDE_CONFIG_DIR`,
 `--global` uses `settings.json` in that folder, as Claude Code does. Install it in only one
-of the two places: if it is in both, it runs twice after each edit, and the command warns
-you.
+of the two places: if it is in both, it runs twice each time, and the command warns you.
 
 The command adds the hook and leaves everything else in the settings file alone:
 
 - If the file does not exist, it is created.
 - If it already has settings or other hooks, they are kept as they are, and a backup of the
   old file is saved next to it (`settings.json.<date>-<time>.bak`).
-- If the hook is already there, nothing changes, so running the command twice is safe.
+- If the hook is already there, nothing changes, so running the command twice is safe. An
+  entry from an earlier version is updated, so files changed by shell commands are checked too.
 - A file that is not valid JSON is never touched. Fix it first, then run the command again.
 
 The hook runs as `zero-token-guard hook`. If `zero-token-guard` is not on your PATH (for
@@ -160,7 +162,7 @@ agent.
 
 ## Pre-commit check
 
-The Claude Code hook only sees the files Claude edits. To also check what you write or
+The Claude Code hook only sees the files Claude changes. To also check what you write or
 paste yourself, add the pre-commit check to a git repository:
 
 ```bash

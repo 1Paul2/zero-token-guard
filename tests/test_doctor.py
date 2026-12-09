@@ -84,6 +84,16 @@ def test_installed_but_the_program_is_gone(project, env):
     assert "uninstall" in hook.fix
 
 
+def test_installed_by_an_earlier_version(project, env):
+    path = project_settings(project)
+    install(path, command=HOOK_COMMAND)
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("|Bash|PowerShell", ""), encoding="utf-8")
+    hook = checks(project, env)["Claude Code hook"]
+    assert hook.status == WARN and "earlier version" in hook.detail
+    assert hook.fix == "zero-token-guard install"
+
+
 def test_a_broken_settings_file(project, env):
     path = project_settings(project)
     path.parent.mkdir()

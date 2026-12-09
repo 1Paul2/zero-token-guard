@@ -29,8 +29,9 @@ Quotes in "quotation marks" are verbatim from the docs. Anything the docs do not
 1. The flow in section 3 of `PROJECT_BRIEF.md` is correct: clean → exit 0 with no output;
    findings → exit 2 with the compact message on stderr. Claude reads it and fixes the file
    (seen in the experiment).
-2. The hook does **not** fire when a file is changed by a `Bash` command or outside Claude Code.
-   This confirms that the pre-commit check (#28) is needed as a second safety net.
+2. `Write` and `Edit` hooks do **not** fire when a file is changed by a `Bash` command, so the
+   hook is also registered for `Bash` and `PowerShell` (#115, section 10). Nothing fires for
+   changes made outside Claude Code: the pre-commit check (#28) is the second safety net.
 3. The payload already contains the **full file content** (and, for `Edit`, the full previous
    content). The detectors should still read the file from disk once (#8): the payload can be
    large, and the file on disk is what will actually be committed.
@@ -232,6 +233,46 @@ validate inputs, "Always quote shell variables", "Block path traversal", "Use ab
 "Skip sensitive files". For us this means: treat the stdin JSON as untrusted input, never pass
 its values to a shell, and never print file contents beyond the masked finding.
 
+## 10. Shell commands (#115)
+
+Docs: <https://code.claude.com/docs/en/hooks#posttooluse-input>, plus a capture of real
+sessions (Claude Code 2.1.339, Windows, `claude -p`, `acceptEdits`).
+
+A hook with the matcher `Bash|PowerShell` gets the command, not the files it changed:
+
+```json
+{
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": { "command": "cp template.txt app.py", "description": "Copy the template" },
+  "tool_response": {
+    "stdout": "",
+    "stderr": "",
+    "interrupted": false,
+    "isImage": false,
+    "noOutputExpected": false
+  },
+  "duration_ms": 412
+}
+```
+
+- `tool_response.bashEditDiff` (Claude Code 2.1.269 or newer) does list the files, in
+  `changedFiles`. It is **off by default**: it needs `bashEditDiffEnabled: true` in the user's
+  settings, or a permission mode in which Claude Code records it. The captured sessions did not
+  have it. `skipped` means a command such as `git checkout`, and `unavailable` that the list
+  could not be made.
+- `duration_ms` is in every payload. With it, the dates of the files say which ones were
+  written while the command ran.
+- A command that fails fires `PostToolUseFailure`, not `PostToolUse`.
+
+**Decision.** `shell_changes.py` uses `bashEditDiff` when it is there. Otherwise it takes the new
+and modified files of `git status` (or of a short walk, outside git) whose date is within the
+command. Commands that clearly only read (`ls`, `git status`) are skipped before that. The hook
+runs after every command, so the detectors are loaded only when there is a file to scan.
+
+**Not seen:** files ignored by git, files committed by the same command, commands that fail or run
+in the background, and everything after the 50 most recent files.
+
 ## Experiment: real payloads and the feedback loop
 
 **Setup.** An empty folder, Claude Code 2.1.337 in non-interactive mode (`claude -p`, model
@@ -362,7 +403,7 @@ a Python interpreter and script.
 
 - `MultiEdit` is no longer a documented tool. `Write` and `Edit` are the main tools, plus
   `NotebookEdit`.
-- The hook does not run when a file is changed through `Bash` or outside Claude Code (already
-  covered by the pre-commit check, #28).
+- The hook runs after shell commands too (#115, section 10), but not when a file is changed
+  outside Claude Code (covered by the pre-commit check, #28).
 - Otherwise the flow in section 3 is confirmed exactly: exit 0 silent, exit 2 + stderr shown to
   Claude, the tool cannot be undone by the hook.
