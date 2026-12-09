@@ -56,7 +56,8 @@ FLAGS = [
     "--setting-sources", "project,local",
     "--strict-mcp-config",
     "--no-session-persistence",
-    "--output-format", "json",
+    "--output-format", "stream-json",
+    "--verbose",
 ]  # fmt: skip
 
 HOOK_RUN = re.compile(r"\[zero-token-guard hook\] finished with status (\d+)")
@@ -82,10 +83,12 @@ def tool(*args: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProc
     return subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
 
 
-def ask(claude: str, prompt: str, folder: Path, log: Path, env: dict[str, str]) -> tuple[str, str]:
-    """One `claude -p` session; returns Claude's final answer and why the session failed
-    ("" when it worked), so a failed session is reported instead of looking like a silent
-    hook."""
+def ask(
+    claude: str, prompt: str, folder: Path, log: Path, env: dict[str, str]
+) -> tuple[str, str, str]:
+    """One `claude -p` session. Returns Claude's final answer, why the session failed ("" when
+    it worked, so a failed session is reported instead of looking like a silent hook), and the
+    whole conversation as stream-json lines, hook messages included."""
     # The prompt goes through stdin: on Windows `claude` from npm is a .cmd file, and cmd.exe
     # cuts an argument at its first line break.
     command = [claude, "-p", *FLAGS, "--debug=hooks", "--debug-file", str(log)]
@@ -99,23 +102,19 @@ def ask(claude: str, prompt: str, folder: Path, log: Path, env: dict[str, str]) 
             timeout=600,
         )
     except subprocess.TimeoutExpired:
-        return "", "timed out after 600 s"
+        return "", "timed out after 600 s", ""
     except OSError as error:
-        return "", f"could not start {claude}: {error}"
-    return read_answer(
-        done.returncode,
-        done.stdout.decode("utf-8", "replace"),
-        done.stderr.decode("utf-8", "replace"),
-    )
+        return "", f"could not start {claude}: {error}", ""
+    stdout = done.stdout.decode("utf-8", "replace")
+    answer, problem = read_answer(done.returncode, stdout, done.stderr.decode("utf-8", "replace"))
+    return answer, problem, stdout
 
 
 def read_answer(returncode: int, stdout: str, stderr: str) -> tuple[str, str]:
-    """Claude's answer and the session's problem, from the `--output-format json` output."""
-    try:
-        reply = json.loads(stdout)
-    except ValueError:
-        reply = None
-    if not isinstance(reply, dict):
+    """Claude's answer and the session's problem, from the final `result` message of the
+    stream-json output (or from a single JSON object)."""
+    reply = last_result(stdout)
+    if reply is None:
         output = (stderr.strip() or stdout.strip() or "no output").splitlines()[-1]
         return "", short(f"exit {returncode}: {output}")
     answer = str(reply.get("result", ""))
@@ -130,6 +129,17 @@ def read_answer(returncode: int, stdout: str, stderr: str) -> tuple[str, str]:
         names = ", ".join(denial_text(d) for d in denied)
         return answer, short(f"permission denied: {names}")
     return answer, ""
+
+
+def last_result(stdout: str) -> dict | None:
+    for line in reversed([stdout, *stdout.splitlines()]):
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(message, dict) and message.get("type", "result") == "result":
+            return message
+    return None
 
 
 def denial_text(denial: object) -> str:
@@ -197,14 +207,17 @@ def run(claude: str, keep_logs: Path | None = None) -> Checklist:
 
         # 2 and 3. A vulnerable edit is reported, and Claude fixes it
         log = logs / "step2.log"
-        answer, problem = ask(claude, VULNERABLE, folder, log, env)
+        answer, problem, conversation = ask(claude, VULNERABLE, folder, log, env)
         statuses = hook_statuses(log)
         checks.check("2. the Claude session ran", not problem, problem)
-        # The hook line has both the rule and the CWE; Haiku does not always copy all of it.
+        # Only the hook can put the rule id in the conversation: neither the prompt nor the
+        # CLAUDE.md rules have it. Claude's own answer is a fallback, as Haiku often only
+        # paraphrases the message.
+        reached = "ZTG-PY-001" in conversation or "CWE-89" in answer
         checks.check(
-            "2. Claude quotes the hook message",
-            "ZTG-PY-001" in answer or "CWE-89" in answer,
-            "" if "ZTG-PY-001" in answer or "CWE-89" in answer else short(f"answer: {answer}"),
+            "2. the hook message reached Claude",
+            reached,
+            "" if reached else short(f"answer: {answer}"),
         )
         checks.check("2. the hook reported (status 2)", 2 in statuses, f"statuses {statuses}")
         checks.check(
@@ -216,7 +229,7 @@ def run(claude: str, keep_logs: Path | None = None) -> Checklist:
 
         # 4. A clean edit produces no message
         log = logs / "step4.log"
-        answer, problem = ask(claude, CLEAN, folder, log, env)
+        answer, problem, _ = ask(claude, CLEAN, folder, log, env)
         statuses = hook_statuses(log)
         checks.check("4. the Claude session ran", not problem, problem)
         checks.check("4. Claude wrote util.py", (folder / "util.py").exists())
@@ -233,7 +246,7 @@ def run(claude: str, keep_logs: Path | None = None) -> Checklist:
             not settings.exists() and not claude_md.exists(),
         )
         log = logs / "step5.log"
-        _, problem = ask(claude, AFTER_UNINSTALL, folder, log, env)
+        _, problem, _ = ask(claude, AFTER_UNINSTALL, folder, log, env)
         # Without a working session, "no hook runs" would pass without proving anything.
         checks.check("5. the Claude session ran", not problem, problem)
         checks.check("5. no hook runs any more", hook_statuses(log) == [])

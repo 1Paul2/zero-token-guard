@@ -42,6 +42,18 @@ def test_a_working_session_returns_the_answer(e2e):
     assert e2e.read_answer(0, stdout, "") == ("NONE", "")
 
 
+def test_the_answer_comes_from_the_last_line_of_stream_json(e2e):
+    stdout = (
+        '{"type": "system", "subtype": "init"}\n'
+        '{"type": "user", "message": "db.py:2  ZTG-PY-001 SQL injection (CWE-89)"}\n'
+        "not json\n"
+        '{"type": "result", "subtype": "success", "is_error": false, "result": "Fixed it."}\n'
+    )
+    assert e2e.read_answer(0, stdout, "") == ("Fixed it.", "")
+    # The stream stopped before its result: the session failed.
+    assert e2e.read_answer(1, '{"type": "system"}\n', "Error: boom") == ("", "exit 1: Error: boom")
+
+
 def test_a_failed_session_says_why(e2e):
     # An API error still comes as JSON, with is_error and the message in result.
     # The subtype is "success" even then, so the exit code is shown instead.
