@@ -1,0 +1,88 @@
+[
+  {
+    "repository": "pallets/flask",
+    "version": "3.1.2",
+    "commit": "2c1b30d0503cfb064f1cb252e6614a06915a362a",
+    "reports": {
+      "ZTG-PY-002": 2,
+      "ZTG-SEC-020": 6
+    }
+  },
+  {
+    "repository": "psf/requests",
+    "version": "2.32.5",
+    "commit": "b25c87d7cb8d6a18a37fa12442b5f883f9e41741",
+    "reports": {
+      "ZTG-PII-001": 2,
+      "ZTG-PY-002": 1,
+      "ZTG-PY-004": 4,
+      "ZTG-PY-005": 7,
+      "ZTG-SEC-010": 4
+    }
+  },
+  {
+    "repository": "fastapi/fastapi",
+    "version": "0.121.0",
+    "commit": "4efae81a76b809998c12fc0f7e1c172f451cb304",
+    "reports": {
+      "ZTG-JS-002": 4,
+      "ZTG-PII-001": 4,
+      "ZTG-SEC-020": 39
+    }
+  },
+  {
+    "repository": "expressjs/express",
+    "version": "5.1.0",
+    "commit": "cd7d4397c398a3f3ecadeaf9ef6ac1377bd414c4",
+    "reports": {
+      "ZTG-PII-001": 13
+    }
+  },
+  {
+    "repository": "axios/axios",
+    "version": "1.13.2",
+    "commit": "08b84b52d5835d0c7b81049c365c3d271ade8bff",
+    "reports": {
+      "ZTG-JS-005": 7,
+      "ZTG-PII-001": 1,
+      "ZTG-SEC-010": 1,
+      "ZTG-SEC-020": 1
+    }
+  },
+  {
+    "repository": "fastify/fastify",
+    "version": "5.6.2",
+    "commit": "f15d4eaba03d86786bec2de7aed1236718c813f9",
+    "reports": {
+      "ZTG-JS-005": 8,
+      "ZTG-PII-001": 14
+    }
+  },
+  {
+    "repository": "honojs/hono",
+    "version": "4.10.6",
+    "commit": "4960c063938763a9344c554286e72dcd2545b751",
+    "reports": {
+      "ZTG-JS-001": 1,
+      "ZTG-JS-002": 4,
+      "ZTG-PII-001": 2
+    }
+  },
+  {
+    "repository": "vercel/commerce",
+    "version": "2026-12-09",
+    "commit": "f7521d57d29f0eb3d23c1399cf9bb299d61fcd21",
+    "reports": {
+      "ZTG-JS-002": 2
+    }
+  },
+  {
+    "repository": "fastapi/full-stack-fastapi-template",
+    "version": "2026-12-09",
+    "commit": "a79cf1cd4c4b3884b24a9361844726736ae423fb",
+    "reports": {
+      "ZTG-PII-001": 2,
+      "ZTG-SEC-020": 1
+    }
+  }
+]
