@@ -26,7 +26,9 @@ then publishes:
    environment name `testpypi`.
 3. **GitHub.** In the repository, open *Settings > Environments* and create two
    environments, `pypi` and `testpypi`. For `pypi`, add yourself under *Required reviewers*:
-   then a release waits for your approval before anything is published.
+   then a release waits for your approval before anything is published. Do not limit
+   `testpypi` to `main` under *Deployment branches*: pre-releases are published from a
+   `release/...` branch (allow `release/*` if you limit it).
 
 A pending publisher becomes a normal one after the first upload. Nothing else needs a secret.
 
@@ -35,8 +37,14 @@ A pending publisher becomes a normal one after the first upload. Nothing else ne
 TestPyPI, like PyPI, accepts each version only once. Use a pre-release version that has not
 been uploaded yet, such as `0.1.0rc1`.
 
-1. Set `__version__` in `src/zero_token_guard/__init__.py` and merge it to `main`.
-2. Run *Actions > Release > Run workflow* on `main`.
+The pre-release version lives only on a branch, so `main` and `dev` keep the real version.
+Trusted publishing checks the repository, the workflow file and the environment, not the
+branch, so a run from any branch can publish to TestPyPI.
+
+1. Make a branch `release/<version>` from `dev` that only sets `__version__` in
+   `src/zero_token_guard/__init__.py`, and push it. Do not merge it.
+   (`release/0.1.0rc1` is ready for the first release.)
+2. Run *Actions > Release > Run workflow*, with that branch under *Use workflow from*.
 3. Install it from TestPyPI on each system. The package has no dependencies, so TestPyPI is
    the only index needed:
 
