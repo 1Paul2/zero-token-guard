@@ -25,6 +25,8 @@ The first version people can install and use (`pip install zero-token-guard`).
   (`review_at_end = false` turns it off).
 - It never breaks the session: internal errors, broken config files and checks that run out
   of time end with exit 0, and the hook keeps within its time budget (5 seconds by default).
+- A Python file with a syntax error is checked except for the code around the error, and `scan`
+  says which files could not be checked completely.
 - The same finding is reported at most twice per session, findings below `high` are not
   reported by default, and `ztg-ignore: <rule or CWE>` comments accept a risk on one line.
 - Files that are binary or too large, and folders such as `node_modules`, `.venv` and

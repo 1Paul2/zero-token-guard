@@ -37,6 +37,9 @@ class ScanResult:
     #: Checks that did not complete, as "name: reason". Only names and error types are kept,
     #: never error messages, which could contain file content.
     errors: list[str] = field(default_factory=list)
+    #: Files with a line that Python cannot read, and the number of that line: the code around it
+    #: was not checked.
+    broken: list[tuple[Path, int]] = field(default_factory=list)
 
 
 def decode_source(data: bytes) -> str:
@@ -115,6 +118,8 @@ def _run(
         except Exception as exc:  # a broken detector must not stop the others
             result.errors.append(_describe(detector, type(exc).__name__))
     result.findings = finalize(result.findings, source.lines)
+    if source.broken_line is not None:
+        result.broken.append((source.path, source.broken_line))
     return result
 
 
@@ -126,6 +131,7 @@ def scan_files(
         result = scan_file(path, detectors, deadline)
         total.findings.extend(result.findings)
         total.errors.extend(result.errors)
+        total.broken.extend(result.broken)
     return total
 
 

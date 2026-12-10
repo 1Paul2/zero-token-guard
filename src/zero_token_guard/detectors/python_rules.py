@@ -741,10 +741,7 @@ class PythonRulesDetector(Detector):
     def scan(self, source: SourceFile) -> list[Finding]:
         tree = source.python_ast
         if tree is None:
-            return []  # not Python, or a syntax error: skipped silently
+            return []  # not Python, or not readable: `source.broken_line` says it
         visitor = _Visitor(source.path)
-        try:
-            visitor.visit(tree)
-        except RecursionError:
-            return []
+        visitor.visit(tree)  # a RecursionError is reported by the runner as a check that failed
         return sorted(visitor.findings, key=lambda f: (f.line, f.rule_id))
