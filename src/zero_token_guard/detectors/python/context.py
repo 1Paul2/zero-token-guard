@@ -1,7 +1,8 @@
 """What is known about the code around each node, and where each value comes from.
 
 Input from the request is followed through variables of the same function, f-strings,
-`os.path.join` and `/`; any other call (`secure_filename`, `basename`) counts as a check.
+`os.path.join` and `/`; any other call (`secure_filename`, `basename`) counts as a check, and
+so does a condition on the value (`checks.py`).
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import ast
 import re
 from pathlib import Path
 
+from zero_token_guard.detectors.python.checks import checked_names, dotted
 from zero_token_guard.detectors.python.nodes import is_constant, name_chain, name_of
 from zero_token_guard.findings import Finding
 from zero_token_guard.rules import Rule
@@ -67,23 +69,29 @@ def route_parameters(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
     return found & {a.arg for a in every if name_of(a.annotation) not in SAFE_TYPES}
 
 
-def _fixed_host(node: ast.AST) -> bool:
-    """`f"https://api.example.com/users/{user_id}"`: the input only changes the path."""
+def _pieces(node: ast.AST) -> list[ast.AST]:
+    """The parts of a text that is put together, in order: `"https://" + host + path`,
+    `f"{base}/{page}"`, `"{}/{}".format(base, page)`."""
     if isinstance(node, ast.JoinedStr):
-        first = node.values[0] if node.values else None
-    elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add | ast.Mod):
-        first = node.left
-        while isinstance(first, ast.BinOp) and isinstance(first.op, ast.Add):
-            first = first.left
-    elif isinstance(node, ast.Call) and name_of(node.func) == "format":
-        first = node.func.value if isinstance(node.func, ast.Attribute) else None
-    else:
-        return False
-    return (
-        isinstance(first, ast.Constant)
-        and isinstance(first.value, str)
-        and bool(FIXED_HOST.match(first.value))
-    )
+        return [p.value if isinstance(p, ast.FormattedValue) else p for p in node.values]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return [*_pieces(node.left), *_pieces(node.right)]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+        values = node.right.elts if isinstance(node.right, ast.Tuple) else [node.right]
+        return _filled(node.left, "%s", values)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        if node.func.attr == "format":
+            return _filled(node.func.value, "{}", node.args)
+    return [node]
+
+
+def _filled(template: ast.AST, mark: str, values: list[ast.expr]) -> list[ast.AST]:
+    if not isinstance(template, ast.Constant) or not isinstance(template.value, str):
+        return [template]
+    parts: list[ast.AST] = []
+    for index, text in enumerate(template.value.split(mark)):
+        parts += [ast.Constant(text), *values[index : index + 1]]
+    return parts
 
 
 class Scope:
@@ -93,6 +101,8 @@ class Scope:
         self.assigned: dict[str, list[ast.expr]] = {}
         #: The function itself, or None for the module.
         self.function = function
+        #: Names that the function checks (`checks.py`), or None when nobody asked yet.
+        self.checked: set[str] | None = None
         self.parameters = set()
         if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
             self.parameters = {a.arg for a in ast.walk(function.args) if isinstance(a, ast.arg)}
@@ -193,12 +203,22 @@ class Context:
 
     # --- input from the web request ---
 
+    def _is_checked(self, node: ast.AST) -> bool:
+        """The function compares the value with a list, or passes it to a function that checks
+        it, before it uses it."""
+        name = dotted(node) if isinstance(node, ast.Name | ast.Attribute) else ""
+        scope = self.scopes[-1]
+        if name and scope.checked is None:  # most functions never get here
+            scope.checked = checked_names(scope.function)
+        return bool(name) and name in (scope.checked or ())
+
+    # Correccion - Poll: un valor que la funcion ya reviso no cuenta como entrada
     def from_request(self, node: ast.AST | None, depth: int = 0) -> bool:
         """True if `node` carries a value the client controls: part of the request
         (`request.args["f"]`, `request.files["doc"].filename`), a route parameter, or a
         variable assigned from one. A path or URL built from it keeps it; any other call is
         taken to check it."""
-        if node is None or depth > MAX_DEPTH:
+        if node is None or depth > MAX_DEPTH or self._is_checked(node):
             return False
         if isinstance(node, ast.Name):
             scope = self.scopes[-1]
@@ -233,12 +253,23 @@ class Context:
             )
         return False
 
+    # Correccion - Poll: una direccion que empieza con un valor del programa tiene servidor fijo
     def fixed_url(self, node: ast.AST, depth: int = 0) -> bool:
-        """`_fixed_host`, also through variables: `url = f"https://api.example.com/{id}"`."""
-        if isinstance(node, ast.Name) and depth <= MAX_DEPTH:
-            values = self.scopes[-1].assigned.get(node.id)
+        """The input does not choose the server: `f"https://api.example.com/users/{id}"`,
+        `f"{settings.API_URL}/users/{id}"`, also through a variable."""
+        if depth > MAX_DEPTH:
+            return False
+        if isinstance(node, ast.Name):
+            values = self.values_of(node.id)
             return bool(values) and all(self.fixed_url(value, depth + 1) for value in values)
-        return _fixed_host(node)
+        pieces = _pieces(node)
+        for piece in pieces if len(pieces) > 1 else []:
+            if isinstance(piece, ast.Constant):
+                if FIXED_HOST.match(str(piece.value)):
+                    return True
+            else:
+                return not self.from_request(piece)
+        return False
 
     # --- the file and the findings ---
 

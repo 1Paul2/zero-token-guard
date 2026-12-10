@@ -423,6 +423,51 @@ def test_constant_of_the_module_in_a_query():
     assert ids(code.replace("find(db)", "find(db, TABLE)")) == ["ZTG-PY-001"]
 
 
+# --- input that the function checks (#130) --------------------------------------------------
+
+
+def fetch_view(*lines):
+    return flask_view("\n".join(["url = request.args['url']", *lines, "requests.get(url)"]))
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        fetch_view("if urlparse(url).hostname not in HOSTS:\n    abort(400)"),
+        fetch_view("host = urlparse(url).hostname", "if host not in HOSTS:\n    abort(400)"),
+        fetch_view("parts = urlparse(url)", "if parts.netloc != HOST:\n    abort(400)"),
+        fetch_view("if not is_safe_url(url):\n    abort(400)"),
+        fetch_view("validate_url(url)"),
+        fetch_view("if not url.startswith('https://api.example.com/'):\n    abort(400)"),
+        flask_view(
+            "path = (FOLDER / request.args['f']).resolve()\n"
+            "if not path.is_relative_to(FOLDER):\n    abort(400)\nreturn open(path).read()"
+        ),
+        flask_view("requests.get(f'{API_URL}/users/{name}')", "/u/<name>", "name"),
+        flask_view("requests.get(API_URL + '/users/' + name)", "/u/<name>", "name"),
+        flask_view("requests.get('%s/users/%s' % (API_URL, name))", "/u/<name>", "name"),
+        flask_view("requests.get('http://{}/u/{}'.format(HOST, name))", "/u/<name>", "name"),
+    ],
+)
+def test_checked_input_not_reported(code):
+    assert ids(code) == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        fetch_view("if not url:\n    abort(400)"),
+        fetch_view("if not url.startswith('https://'):\n    abort(400)"),
+        fetch_view("if len(url) > 100:\n    abort(400)"),
+        fetch_view("if user not in ALLOWED:\n    abort(400)"),
+        flask_view("requests.get(f'https://{name}/users')", "/u/<name>", "name"),
+        flask_view("requests.get(name + '/users')", "/u/<name>", "name"),
+    ],
+)
+def test_input_without_a_real_check(code):
+    assert ids(code) == ["ZTG-PY-010"]
+
+
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------
 
 
