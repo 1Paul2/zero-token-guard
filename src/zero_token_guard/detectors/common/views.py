@@ -9,7 +9,8 @@ With them, `Views` gives two texts with the same offsets as the file:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -34,15 +35,18 @@ class Views:
     text: str  # comments blanked
     code: str  # comments and string contents blanked
     tokens: list[Token]
+    path: Path = Path()
     _starts: dict[int, Token] | None = None
+    #: Answers that several rules need and that are the same for the whole file.
+    known: dict[str, set[str]] = field(default_factory=dict)
 
     @classmethod
-    def of(cls, source: str, tokens: list[Token]) -> Views:
+    def of(cls, source: str, tokens: list[Token], path: Path = Path()) -> Views:
         """The views of `source`, whose `tokens` were found by the lexer of its language."""
         comments = [(t.start, t.end) for t in tokens if t.kind == "comment"]
         text = blank(source, comments)
         inner = [(t.start + 1, t.end - 1) for t in tokens if t.kind != "comment"]
-        return cls(text, blank(text, inner), tokens)
+        return cls(text, blank(text, inner), tokens, path)
 
     def literal_at(self, position: int) -> Token | None:
         """The string/template token starting at `position`, if any."""
@@ -104,6 +108,19 @@ def first_argument_end(views: Views, start: int, end: int) -> int:
         elif char == "," and depth == 0:
             return j
     return end
+
+
+def split_values(views: Views, start: int, end: int) -> list[tuple[int, int]]:
+    """The span of each value separated by commas: the arguments of a call, or the items
+    between the brackets of an array."""
+    spans = []
+    while start < end:
+        stop = first_argument_end(views, start, end)
+        start = skip_space(views.text, start)
+        if start < stop:
+            spans.append((start, stop))
+        start = stop + 1
+    return spans
 
 
 def blank_brackets(code: str) -> str:

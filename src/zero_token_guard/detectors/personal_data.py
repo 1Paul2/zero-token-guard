@@ -80,8 +80,11 @@ PHONE_RULE = _register(
 
 # --- emails -----------------------------------------------------------------------------------
 
+# Correccion - Poll: la n de un salto de linea ya no se toma como parte de un correo
 EMAIL = re.compile(
-    r"(?<![\w.%+\-/:@])([A-Za-z0-9][A-Za-z0-9._%+\-]{0,63})@"
+    # It starts after another kind of character, or after the escape of a line break or tab.
+    r"(?:(?<![\w.%+\-/:@])(?!(?<=\\)[nrt])|(?<=\\[nrt]))"
+    r"([A-Za-z0-9][A-Za-z0-9._%+\-]{0,63})@"
     r"((?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.)+([A-Za-z]{2,24}))(?![\w\-@])"
 )
 

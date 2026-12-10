@@ -11,13 +11,23 @@ import re
 
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.detectors.common.views import Views
-from zero_token_guard.detectors.javascript import crypto, injection, leaks, sql, web
+from zero_token_guard.detectors.javascript import (
+    auth,
+    crypto,
+    injection,
+    leaks,
+    objects,
+    redirects,
+    sql,
+    system,
+    web,
+)
 from zero_token_guard.detectors.javascript.lexer import tokenize
 from zero_token_guard.detectors.javascript.rule import DETECTOR_NAME
 from zero_token_guard.findings import Finding
 
 JS_EXTENSIONS = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"})
-FAMILIES = (injection, sql, web, crypto, leaks)
+FAMILIES = (injection, sql, objects, web, redirects, auth, crypto, leaks, system)
 
 
 class JavaScriptRulesDetector(Detector):
@@ -25,7 +35,7 @@ class JavaScriptRulesDetector(Detector):
     extensions = JS_EXTENSIONS
 
     def scan(self, source: SourceFile) -> list[Finding]:
-        views = Views.of(source.text, tokenize(source.text))
+        views = Views.of(source.text, tokenize(source.text), source.path)
         line_starts = [0] + [m.end() for m in re.finditer("\n", source.text)]
         findings: list[Finding] = []
         for family in FAMILIES:

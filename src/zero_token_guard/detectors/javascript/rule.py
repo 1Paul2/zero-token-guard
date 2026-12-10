@@ -8,7 +8,7 @@ from zero_token_guard.rules import Rule, register
 DETECTOR_NAME = "javascript"
 
 
-def js_rule(rule_id, title, cwe, owasp, fix_hint, cheat_sheet) -> Rule:
+def js_rule(rule_id, title, cwe, owasp, fix_hint, cheat_sheet, severity=Severity.HIGH) -> Rule:
     return register(
-        Rule(rule_id, title, Severity.HIGH, cwe, owasp, fix_hint, cheat_sheet, DETECTOR_NAME)
+        Rule(rule_id, title, severity, cwe, owasp, fix_hint, cheat_sheet, DETECTOR_NAME)
     )

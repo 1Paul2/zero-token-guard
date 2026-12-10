@@ -317,27 +317,27 @@ pairs of vulnerable and safe programs.
 
 | Category | Status | Rules or reason |
 |---|---|---|
-| A01 Broken Access Control | Covered | [12 rules](docs/rules.md): ZTG-JS ×2, ZTG-PII ×7, ZTG-PY ×3 |
-| A02 Security Misconfiguration | Covered | [ZTG-PY-006](docs/rules.md#ztg-py-006-debug-mode-hardcoded-on) |
+| A01 Broken Access Control | Covered | [19 rules](docs/rules.md): ZTG-JS ×5, ZTG-PII ×7, ZTG-PY ×7 |
+| A02 Security Misconfiguration | Covered | [ZTG-JS-019](docs/rules.md#ztg-js-019-electron-window-that-can-run-programs), [ZTG-PY-006](docs/rules.md#ztg-py-006-debug-mode-hardcoded-on), [ZTG-PY-026](docs/rules.md#ztg-py-026-django-site-that-answers-to-any-name) |
 | A03 Software Supply Chain Failures | Covered | [ZTG-PKG-001](docs/rules.md#ztg-pkg-001-package-does-not-exist), [ZTG-PKG-002](docs/rules.md#ztg-pkg-002-package-is-very-new), [ZTG-PKG-003](docs/rules.md#ztg-pkg-003-name-close-to-a-popular-package), [ZTG-PKG-004](docs/rules.md#ztg-pkg-004-dependency-version-has-known-vulnerabilities) |
-| A04 Cryptographic Failures | Covered | [ZTG-SEC-010](docs/rules.md#ztg-sec-010-private-key) |
-| A05 Injection | Covered | [7 rules](docs/rules.md): ZTG-JS ×4, ZTG-PY ×3 |
+| A04 Cryptographic Failures | Covered | [5 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×2, ZTG-SEC ×1 |
+| A05 Injection | Covered | [12 rules](docs/rules.md): ZTG-JS ×6, ZTG-PY ×6 |
 | A06 Insecure Design | Out of scope | A flaw in the plan of the app (threat model, business limits), not in a line |
-| A07 Authentication Failures | Covered | [23 rules](docs/rules.md): ZTG-JS ×1, ZTG-PY ×1, ZTG-SEC ×21 |
-| A08 Software or Data Integrity Failures | Covered | [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization) |
+| A07 Authentication Failures | Covered | [28 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×3, ZTG-SEC ×23 |
+| A08 Software or Data Integrity Failures | Covered | [ZTG-JS-017](docs/rules.md#ztg-js-017-prototype-pollution), [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization), [ZTG-PY-019](docs/rules.md#ztg-py-019-ai-model-that-can-run-code-when-it-is-loaded), [ZTG-PY-020](docs/rules.md#ztg-py-020-ai-model-that-brings-its-own-program) |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
-| A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client) |
+| A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-JS-018](docs/rules.md#ztg-js-018-security-check-that-passes-when-it-fails), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client), [ZTG-PY-022](docs/rules.md#ztg-py-022-security-check-that-passes-when-it-fails) |
 
 **[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 10 of 25 covered; the other 15 cannot be found reliably by reading Python or JavaScript code (the reason is in the table).
 
 | # | Weakness | Status | Rules or reason |
 |---|---|---|---|
-| 1 | CWE-79 Cross-site scripting | Covered | [ZTG-JS-002](docs/rules.md#ztg-js-002-cross-site-scripting-html-from-variables) |
+| 1 | CWE-79 Cross-site scripting | Covered | [ZTG-JS-002](docs/rules.md#ztg-js-002-cross-site-scripting-html-from-variables), [ZTG-JS-010](docs/rules.md#ztg-js-010-link-to-an-address-written-by-a-user), [ZTG-PY-012](docs/rules.md#ztg-py-012-cross-site-scripting-html-with-request-data) |
 | 2 | CWE-89 SQL injection | Covered | [ZTG-JS-004](docs/rules.md#ztg-js-004-sql-injection), [ZTG-PY-001](docs/rules.md#ztg-py-001-sql-injection) |
 | 3 | CWE-352 Cross-site request forgery | Covered | [ZTG-PY-011](docs/rules.md#ztg-py-011-csrf-protection-turned-off) |
 | 4 | CWE-862 Missing authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 5 | CWE-787 Out-of-bounds write | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
-| 6 | CWE-22 Path traversal | Covered | [ZTG-JS-008](docs/rules.md#ztg-js-008-path-traversal), [ZTG-PY-009](docs/rules.md#ztg-py-009-path-traversal) |
+| 6 | CWE-22 Path traversal | Covered | [ZTG-JS-008](docs/rules.md#ztg-js-008-path-traversal), [ZTG-JS-015](docs/rules.md#ztg-js-015-archive-extracted-without-checking-its-paths), [ZTG-PY-009](docs/rules.md#ztg-py-009-path-traversal), [ZTG-PY-018](docs/rules.md#ztg-py-018-archive-extracted-without-checking-its-paths) |
 | 7 | CWE-416 Use after free | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 8 | CWE-125 Out-of-bounds read | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 9 | CWE-78 OS command injection | Covered | [ZTG-JS-003](docs/rules.md#ztg-js-003-os-command-injection), [ZTG-PY-003](docs/rules.md#ztg-py-003-os-command-injection) |
@@ -346,7 +346,7 @@ pairs of vulnerable and safe programs.
 | 12 | CWE-434 Unrestricted upload of dangerous files | Out of scope | Depends on how the server stores and serves the file; a client file name in a path is reported as CWE-22 |
 | 13 | CWE-476 NULL pointer dereference | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 14 | CWE-121 Stack-based buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
-| 15 | CWE-502 Deserialization of untrusted data | Covered | [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization) |
+| 15 | CWE-502 Deserialization of untrusted data | Covered | [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization), [ZTG-PY-019](docs/rules.md#ztg-py-019-ai-model-that-can-run-code-when-it-is-loaded) |
 | 16 | CWE-122 Heap-based buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 17 | CWE-863 Incorrect authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 18 | CWE-20 Improper input validation | Out of scope | A whole family of checks, not one line; its concrete cases (injection, path traversal, SSRF) have rules |

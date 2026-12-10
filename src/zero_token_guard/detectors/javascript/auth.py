@@ -1,0 +1,227 @@
+"""Rules for passwords, sessions and permissions.
+
+- ZTG-JS-011 A password stored with a fast hash (`createHash('md5').update(password)`, also
+  SHA-256 and SHA-512), bcrypt with few rounds, or PBKDF2 with few iterations.
+- ZTG-JS-012 A session token (JWT) of the request read without checking its signature
+  (`jwt.decode` instead of `jwt.verify`), or accepted with the algorithm `none`.
+- ZTG-JS-013 A session token that does not expire. Medium severity.
+- ZTG-JS-018 A check of permissions that passes when it throws an error: the `catch` around
+  `verifyToken(...)` is empty and the function goes on, or it calls `next()` or returns `true`.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+
+from zero_token_guard.detectors.common.files import for_development
+from zero_token_guard.detectors.common.names import (
+    PROTOCOL_NAME,
+    is_password_name,
+    is_security_check,
+)
+from zero_token_guard.detectors.common.views import Views, call_arguments, split_values
+from zero_token_guard.detectors.javascript.imports import module_calls
+from zero_token_guard.detectors.javascript.request import carries_input, input_names
+from zero_token_guard.detectors.javascript.rule import js_rule
+from zero_token_guard.detectors.javascript.values import CHAIN, with_templates
+from zero_token_guard.findings import Severity
+from zero_token_guard.rules import Rule
+
+PASSWORD_RULE = js_rule(
+    "ZTG-JS-011",
+    "Password stored with a fast hash",
+    "CWE-916",
+    "A04",
+    "use a slow hash made for passwords: argon2, bcrypt (12 rounds) or crypto.scrypt",
+    "Password_Storage_Cheat_Sheet",
+)
+
+SIGNATURE_RULE = js_rule(
+    "ZTG-JS-012",
+    "Session token accepted without checking its signature",
+    "CWE-347",
+    "A04",
+    "check the signature with a fixed algorithm: jwt.verify(token, key, { algorithms: ['HS256'] })",
+    "JSON_Web_Token_for_Java_Cheat_Sheet",
+)
+EXPIRY_RULE = js_rule(
+    "ZTG-JS-013",
+    "Session token that does not expire",
+    "CWE-613",
+    "A07",
+    "sign with { expiresIn: '15m' }, and do not use ignoreExpiration",
+    "Session_Management_Cheat_Sheet",
+    Severity.MEDIUM,
+)
+
+FAILS_OPEN_RULE = js_rule(
+    "ZTG-JS-018",
+    "Security check that passes when it fails",
+    "CWE-636",
+    "A10",
+    "deny the access in the catch: answer 401 or 403, return false, or throw the error again",
+    "Authorization_Cheat_Sheet",
+)
+
+TRY = re.compile(r"\btry\s*\{")
+CATCH = re.compile(r"\s*\}\s*catch\s*(?:\([^)]*\)\s*)?\{")
+CALLED = re.compile(r"([\w$]+)\s*\(")
+CALL = re.compile(r"(?P<before>[^;{}]*?)(?<![\w$])(?P<name>[\w$]+)\s*\(")
+#: `verify(user);` alone: it says no with an error. In `ok = verify(user)` the value decides.
+ALONE = re.compile(r"\s*(?:await\s+)?(?:[\w$]+\s*\.\s*)*")
+PASSES = re.compile(r"\breturn\s+true\b|(?<![\w$.])next\s*\(\s*\)")
+LOG_LINE = re.compile(r"\s*(?:console|[\w$]*[lL]og(?:ger)?)\s*\.\s*\w+\s*\([^;]*\)\s*;?\s*")
+DENIES = re.compile(r"\s*(?:\}|throw\b|return\s*(?:;|\n|false\b|null\b))")
+#: Where a session token arrives.
+TOKEN_INPUT = re.compile(
+    r"(?<![\w$.])(?:(?:req|request|ctx)\s*\.\s*(?:headers?|cookies|query|body|get)\b"
+    r"|(?:cookies|headers)\s*\(\s*\))"
+)
+NONE_ALGORITHM = re.compile(r"""\balgorithms?\s*:\s*(?:\[[^\]]*)?['"`]none['"`]""", re.IGNORECASE)
+IGNORED_EXPIRY = re.compile(r"\bignoreExpiration\s*:\s*true\b")
+HAS_EXPIRY = re.compile(r"\bexpiresIn\b|\bexp\b|\bsetExpirationTime\b")
+FAST_HASH = r"(?:md5|sha-?1|sha-?(?:224|256|384|512))"
+ANY_HASH = re.compile(FAST_HASH, re.IGNORECASE)
+#: `crypto.createHash('md5').update(`
+NODE_HASH = re.compile(
+    rf"""\bcreateHash\s*\(\s*['"`](?P<hash>{FAST_HASH})['"`]\s*\)\s*\.\s*update\s*\(""",
+    re.IGNORECASE,
+)
+#: `const hash = crypto.createHash('md5')`, and later `hash.update(password)`.
+HASH_VARIABLE = re.compile(
+    r"\b(?:const|let|var)\s+(?P<name>[\w$]+)\s*=\s*(?:[\w$]+\s*\.\s*)?createHash"
+    rf"""\s*\(\s*['"`](?P<hash>{FAST_HASH})['"`]\s*\)\s*(?:;|\n)""",
+    re.IGNORECASE,
+)
+#: `md5(password)`, `CryptoJS.SHA256(password)`; not `function md5(password) {`.
+HASH_FUNCTION = re.compile(
+    rf"(?<![\w$.])(?<!function )(?:CryptoJS\s*\.\s*)?(?P<hash>{FAST_HASH})\s*\(", re.IGNORECASE
+)
+#: `crypto.subtle.digest('SHA-256', new TextEncoder().encode(password))`
+WEB_HASH = re.compile(
+    rf"""\bsubtle\s*\.\s*digest\s*\(\s*['"`](?P<hash>{FAST_HASH})['"`]\s*,""", re.IGNORECASE
+)
+#: Libraries that store a password well. SHA-256 before bcrypt is a known way to accept long
+#: passwords, so it is not reported next to one of these.
+SLOW_HASH = re.compile(r"\b(?:bcrypt\w*|argon2\w*|scrypt(?:Sync)?|pbkdf2(?:Sync)?)\b")
+OLD_HASH = re.compile(r"md5|sha-?1$", re.IGNORECASE)
+#: Calls with a cost, where it is among the arguments, and the minimum accepted.
+COSTS = (
+    (re.compile(r"\bbcrypt(?:js)?\s*\.\s*(?:hash|hashSync)\s*\("), 1, 10),
+    (re.compile(r"\bbcrypt(?:js)?\s*\.\s*(?:genSalt|genSaltSync)\s*\("), 0, 10),
+    (re.compile(r"(?<![\w$])pbkdf2(?:Sync)?\s*\("), 2, 100_000),
+)
+
+
+def find(views: Views) -> Iterator[tuple[Rule, int]]:
+    yield from _fast_hashes(views)
+    yield from _session_tokens(views)
+    if not for_development(views.path):
+        yield from _failed_checks(views)
+    if re.search(r"bcrypt|pbkdf2", views.code) and not for_development(views.path):
+        for pattern, index, minimum in COSTS:
+            for match in pattern.finditer(views.code):
+                span = call_arguments(views, match.end())
+                arguments = split_values(views, *span) if span else []
+                if len(arguments) > index:
+                    cost = _number(views, views.code[slice(*arguments[index])].strip())
+                    if cost is not None and cost < minimum:
+                        yield PASSWORD_RULE, match.start()
+
+
+def _session_tokens(views: Views) -> Iterator[tuple[Rule, int]]:
+    reads = [
+        *module_calls(views, "jsonwebtoken", frozenset({"decode"})),
+        *module_calls(views, "jose", frozenset({"decodeJwt"})),
+    ]
+    checks = module_calls(views, "jsonwebtoken", frozenset({"verify"}))
+    checks += module_calls(views, "jose", frozenset({"jwtVerify"}))
+    signs = module_calls(views, "jsonwebtoken", frozenset({"sign"}))
+    if reads and not checks:  # some programs read a token to know which key checks it
+        names = input_names(views, TOKEN_INPUT)
+        for call in reads:
+            span = call_arguments(views, call.end())
+            if span and carries_input(views.code[slice(*span)], names, source=TOKEN_INPUT):
+                yield SIGNATURE_RULE, call.start()
+    for call in [*checks, *signs]:
+        span = call_arguments(views, call.end())
+        if span is None:
+            continue
+        if NONE_ALGORITHM.search(views.text, *span):
+            yield SIGNATURE_RULE, call.start()
+        elif IGNORED_EXPIRY.search(views.code, *span):
+            yield EXPIRY_RULE, call.start()
+        elif call in signs and not HAS_EXPIRY.search(views.code):
+            # Options in a variable may have an expiry that is written in another file.
+            options = split_values(views, *span)[2:]
+            if all(views.code.startswith("{", start) for start, _ in options):
+                yield EXPIRY_RULE, call.start()
+
+
+def _failed_checks(views: Views) -> Iterator[tuple[Rule, int]]:
+    if not any(map(is_security_check, set(CALLED.findall(views.code)))):
+        return
+    for match in TRY.finditer(views.code):
+        tried = call_arguments(views, match.end())
+        caught = CATCH.match(views.code, tried[1]) if tried else None
+        handled = call_arguments(views, caught.end()) if caught else None
+        if tried is None or handled is None:
+            continue
+        calls = [
+            call for call in CALL.finditer(views.code, *tried) if is_security_check(call["name"])
+        ]
+        if not calls:
+            continue
+        handler = views.code[slice(*handled)]
+        # `req.user = null; next()` is a page that also works without a session.
+        passes = PASSES.search(handler) and not re.search(r"[\w$\]]\s*=(?![=>])", handler)
+        ignored = not handler.strip() or LOG_LINE.fullmatch(handler)
+        alone = any(ALONE.fullmatch(call["before"]) for call in calls)
+        if passes or (ignored and alone and not DENIES.match(views.code, handled[1] + 1)):
+            yield FAILS_OPEN_RULE, tried[1] + views.code[tried[1] :].index("catch")
+
+
+def _fast_hashes(views: Views) -> Iterator[tuple[Rule, int]]:
+    if not ANY_HASH.search(views.text) or PROTOCOL_NAME.search(views.code):
+        return
+    found = [
+        *NODE_HASH.finditer(views.text),
+        *WEB_HASH.finditer(views.text),
+        *HASH_FUNCTION.finditer(views.code),
+    ]
+    calls = [(match.group("hash"), match) for match in found]
+    for variable in HASH_VARIABLE.finditer(views.text):
+        update = re.compile(rf"(?<![\w$.]){re.escape(variable.group('name'))}\s*\.\s*update\s*\(")
+        calls += [(variable.group("hash"), m) for m in update.finditer(views.code, variable.end())]
+    for name, match in calls:
+        span = call_arguments(views, match.end())
+        if span is None or not _mentions_password(with_templates(views, *span)):
+            continue
+        if OLD_HASH.match(name):
+            # The service that looks for leaked passwords asks for SHA-1.
+            accepted = "1" in name and "pwned" in views.text.casefold()
+        else:
+            accepted = SLOW_HASH.search(views.code)
+        if not accepted:
+            yield PASSWORD_RULE, match.start()
+
+
+def _mentions_password(code: str) -> bool:
+    """`password`, `req.body.password`, `salt + user.pwd`; not `hashPassword(...)`."""
+    for match in CHAIN.finditer(code):
+        after = code[match.end() :].lstrip()
+        names = re.split(r"\s*\??\.\s*", match.group(0))
+        if after.startswith("("):
+            names = names[:-1]  # the last one is a function: `password.trim()`
+        if names and is_password_name(names[-1]):
+            return True
+    return False
+
+
+def _number(views: Views, code: str) -> int | None:
+    """A number written in the code, or a constant that keeps one: `const ROUNDS = 5`."""
+    if re.fullmatch(r"[A-Za-z_$][\w$]*", code):
+        declared = re.search(rf"\bconst\s+{re.escape(code)}\s*=\s*([\d_]+)\s*(?:;|\n)", views.code)
+        code = declared.group(1) if declared else ""
+    return int(code.replace("_", "")) if re.fullmatch(r"\d[\d_]*", code) else None
