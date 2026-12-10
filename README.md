@@ -324,7 +324,7 @@ pairs of vulnerable and safe programs.
 | A05 Injection | Covered | [7 rules](docs/rules.md): ZTG-JS ×4, ZTG-PY ×3 |
 | A06 Insecure Design | Out of scope | A flaw in the plan of the app (threat model, business limits), not in a line |
 | A07 Authentication Failures | Covered | [23 rules](docs/rules.md): ZTG-JS ×1, ZTG-PY ×1, ZTG-SEC ×21 |
-| A08 Software or Data Integrity Failures | Covered | [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization) |
+| A08 Software or Data Integrity Failures | Covered | [5 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×3 |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client) |
 

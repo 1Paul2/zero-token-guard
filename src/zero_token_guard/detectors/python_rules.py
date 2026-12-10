@@ -23,6 +23,12 @@ Rules:
   `httpx`, `urlopen`), unless the scheme and host are written in the code.
 - ZTG-PY-011 CSRF protection turned off: Django's `@csrf_exempt`, Flask-WTF's
   `WTF_CSRF_ENABLED = False`. Test and development settings are not reported.
+- ZTG-PY-012 A webhook handler that trusts the provider's event without checking its
+  signature (CWE-345, #208), at high severity for a known payment provider (Stripe,
+  PayPal). ZTG-PY-013 is the same at medium severity for other webhook handlers.
+  `constructEvent`, `hmac.new` with a constant-time comparison (`compare_digest`),
+  the `svix` library, or any function with `signature` or `verify` in its name counts
+  as checked.
 
 Input from the request is followed through variables of the same function, f-strings,
 `os.path.join` and `/`; any other call (`secure_filename`, `basename`) counts as a check.
@@ -137,6 +143,27 @@ CSRF_RULE = _register(
     "keep CSRF protection on; an API that does not use cookies can send its token in a header",
     "Cross-Site_Request_Forgery_Prevention_Cheat_Sheet",
 )
+WEBHOOK_RULE = _register(
+    "ZTG-PY-012",
+    "Webhook accepted without checking the provider signature",
+    "CWE-345",
+    "A08",
+    "verify the signature before trusting the event: stripe.Webhook.construct_event, "
+    "hmac.compare_digest, or your provider's verify helper",
+    "Input_Validation_Cheat_Sheet",
+)
+#: The same rule at medium severity, for webhook handlers that are not a known
+#: payment provider's (see the JS twin, ZTG-JS-011).
+WEBHOOK_RULE_MEDIUM = _register(
+    "ZTG-PY-013",
+    "Webhook accepted without checking the provider signature",
+    "CWE-345",
+    "A08",
+    "verify the signature before trusting the event (HMAC comparison, "
+    "constant-time, against the provider's secret)",
+    "Input_Validation_Cheat_Sheet",
+    severity=Severity.MEDIUM,
+)
 
 SQL_METHODS = frozenset(
     {"execute", "executemany", "executescript", "mogrify", "raw", "read_sql", "read_sql_query"}
@@ -223,6 +250,95 @@ NON_PRODUCTION_WORDS = ("test", "dev", "local", "debug", "example", "sample")
 OTHER_RUNNERS = frozenset({"asyncio", "uvicorn", "subprocess", "trio", "anyio"})
 #: A URL whose scheme and host are written in the code: only the path can change.
 FIXED_HOST = re.compile(r"^[a-z][a-z0-9+.\-]*://[^/{}]+/", re.IGNORECASE)
+
+# --- webhooks without a signature check (ZTG-PY-012/013, CWE-345, #208) -----------------------
+# A webhook address is public: anyone can POST "the payment was completed". The handler is
+# recognized by its route or file (webhook/stripe/github/paypal/clerk) together with provider
+# event fields, and reported when nothing in the file checks the signature.
+
+#: Route/path or file-name words that make a handler a webhook handler.
+WEBHOOK_WORD = re.compile(r"webhook|stripe|github|paypal|clerk", re.IGNORECASE)
+#: Known payment providers: their events move money, so they are high severity.
+PAYMENT_PROVIDER = re.compile(r"stripe|paypal", re.IGNORECASE)
+#: Provider event shapes: `event["type"]`/`event.type` next to a known payment event,
+#: the `X-GitHub-Event` header, svix/stripe signature headers.
+WEBHOOK_EVENT = re.compile(
+    r"(?:event|payload|data|body)[\"']?\s*(?:\[|\.|\.get\()\s*[\"']?type[\"']?[^;\n]{0,80}"
+    r"(?:checkout\.session\.completed|payment_intent|invoice\.|charge\.)"
+    r"|x-github-event|svix-id|stripe-signature",
+    re.IGNORECASE,
+)
+#: What counts as checking the signature: the provider's verifier, an HMAC compared in
+#: constant time, the svix library, or any function whose name carries `signature`/`verify`.
+SIGNATURE_CHECK = re.compile(
+    r"construct_event|constructEvent|compare_digest|from\s+svix|import\s+svix"
+    r"|[A-Za-z_][\w]*(?:signature|verify)[\w]*\s*\(",
+    re.IGNORECASE,
+)
+
+
+def _webhook_handler(tree: ast.Module, path: Path) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
+    """The module's webhook handler: a function whose name or route mentions a provider
+    (webhook/stripe/github/paypal/clerk). Recognition also counts when the file itself is
+    the provider's route file and it exports any handler."""
+    in_webhook_file = WEBHOOK_WORD.search(str(path)) is not None
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        if WEBHOOK_WORD.search(node.name):
+            return node
+        for dec in node.decorator_list:
+            args = dec.args if isinstance(dec, ast.Call) else []
+            for arg in args:
+                if (
+                    isinstance(arg, ast.Constant)
+                    and isinstance(arg.value, str)
+                    and WEBHOOK_WORD.search(arg.value)
+                ):
+                    return node
+        if in_webhook_file:
+            return node
+    return None
+
+
+def _checks_signature(tree: ast.Module) -> bool:
+    """True when anything in the module verifies a signature: a provider verifier
+    (`construct_event`), a constant-time comparison (`compare_digest`), the svix
+    library, or any called/defined name carrying `signature` or `verify`."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and (
+            "signature" in _name(node.func).casefold() or "verify" in _name(node.func).casefold()
+        ):
+            return True
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and (
+            "signature" in node.name.casefold() or "verify" in node.name.casefold()
+        ):
+            return True
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "svix":
+            return True
+        if isinstance(node, ast.Import) and any(
+            alias.name.split(".")[0] == "svix" for alias in node.names
+        ):
+            return True
+        if isinstance(node, ast.Attribute) and node.attr in {"construct_event", "compare_digest"}:
+            return True
+        if isinstance(node, ast.Name) and node.id in {"compare_digest"}:
+            return True
+    return False
+
+
+def _webhook_rule(
+    tree: ast.Module, path: Path
+) -> tuple[Rule, ast.FunctionDef | ast.AsyncFunctionDef] | None:
+    """(rule, handler) — high for a known payment provider, medium otherwise — when the
+    module is a webhook handler trusting an event without a signature check."""
+    handler = _webhook_handler(tree, path)
+    if handler is None or _checks_signature(tree):
+        return None
+    probe = str(path) + " " + handler.name
+    if PAYMENT_PROVIDER.search(probe):
+        return WEBHOOK_RULE, handler
+    return WEBHOOK_RULE_MEDIUM, handler
 
 #: Settings files where DEBUG = True is fine.
 DEV_SETTINGS_WORDS = ("dev", "local", "test", "debug", "example", "sample")
@@ -707,6 +823,10 @@ class _Visitor(ast.NodeVisitor):
 
     def visit_Module(self, node: ast.Module) -> None:
         self.uses_flask = _imports_flask(node)
+        webhook = _webhook_rule(node, self.path)
+        if webhook is not None:
+            rule, handler = webhook
+            self._report(rule, handler)
         self.generic_visit(node)
         if not _is_production_settings(self.path):
             return

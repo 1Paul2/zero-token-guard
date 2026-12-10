@@ -990,3 +990,79 @@ from flask import request
 def search(text):
     return re.search(re.escape(request.args["q"]), text)
 '''
+
+# --- webhooks without a signature check (CWE-345, #208) --------------------------------------
+
+[[case]]
+cwe = 'CWE-345'
+name = 'Stripe webhook trusted without verification'
+path = 'app/webhooks/stripe.py'
+vulnerable = '''
+from flask import Flask, request
+
+app = Flask(__name__)
+
+
+@app.route('/webhook/stripe', methods=['POST'])
+def stripe_webhook():
+    event = request.get_json(force=True)
+    if event['type'] == 'checkout.session.completed':
+        activate_plan(event['data']['object']['client_reference_id'])
+    return {'received': True}
+'''
+safe = '''
+import stripe
+from flask import Flask, request
+
+app = Flask(__name__)
+
+
+@app.route('/webhook/stripe', methods=['POST'])
+def stripe_webhook():
+    event = stripe.Webhook.construct_event(
+        request.get_data(as_text=True),
+        request.headers.get('Stripe-Signature'),
+        SECRET,
+    )
+    if event['type'] == 'checkout.session.completed':
+        activate_plan(event['data']['object']['client_reference_id'])
+    return {'received': True}
+'''
+
+[[case]]
+cwe = 'CWE-345'
+name = 'GitHub webhook trusted without verification'
+# Medium severity sits below the default reporting threshold until measured (#208).
+gap = 208
+path = 'app/webhooks/github.py'
+vulnerable = '''
+from flask import Flask, request
+
+app = Flask(__name__)
+
+
+@app.route('/webhook/github', methods=['POST'])
+def github_webhook():
+    if request.headers.get('X-GitHub-Event') == 'push':
+        on_push(request.get_json(force=True))
+    return {'received': True}
+'''
+safe = '''
+import hashlib
+import hmac
+
+from flask import Flask, request
+
+app = Flask(__name__)
+
+
+@app.route('/webhook/github', methods=['POST'])
+def github_webhook():
+    expected = 'sha256=' + hmac.new(SECRET, request.get_data(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(request.headers.get('X-Hub-Signature-256', ''), expected):
+        return {'error': 'bad signature'}, 401
+    if request.headers.get('X-GitHub-Event') == 'push':
+        on_push(request.get_json(force=True))
+    return {'received': True}
+'''
+

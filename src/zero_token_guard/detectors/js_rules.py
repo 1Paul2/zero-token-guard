@@ -26,6 +26,13 @@ Rules (`.js .jsx .ts .tsx .mjs .cjs`):
   through a variable declared from it. `{ root: folder }` and `path.basename` count as checks.
 - ZTG-JS-009 A URL taken from the request fetched by the server (`fetch`, `axios`, `got`,
   `http.get`), unless the scheme and host are written in the code.
+- ZTG-JS-010 A webhook handler that trusts the provider's event without checking its
+  signature (CWE-345, #208): recognized by its route or file (`webhook`, `stripe`,
+  `github`, `paypal`, `clerk`) together with provider event fields (`event.type` with
+  `checkout.session.completed`, the `x-github-event` header). `constructEvent`, `verify`,
+  `createHmac`, `timingSafeEqual`, the `svix` library, or any function with `signature` or
+  `verify` in its name counts as checked. Known payment providers are high; other webhook
+  handlers are medium.
 
 Known limits of the approach:
 - Values are not followed through variables: `const q = \\`SELECT ${id}\\`; db.query(q)` is
@@ -129,6 +136,35 @@ STACK_RULE = _register(
     "A10",
     "log err.stack on the server and answer with a generic message and an error ID",
     "Error_Handling_Cheat_Sheet",
+)
+WEBHOOK_RULE = register(
+    Rule(
+        "ZTG-JS-010",
+        "Webhook accepted without checking the provider signature",
+        Severity.HIGH,
+        "CWE-345",
+        "A08",
+        "verify the signature before trusting the event: constructEvent (Stripe), "
+        "createHmac + timingSafeEqual, or your provider's verify helper",
+        "Input_Validation_Cheat_Sheet",
+        DETECTOR_NAME,
+    )
+)
+#: The same rule at medium severity, for webhook handlers that are not a known
+#: payment provider's (registered separately so severities stay per-result
+#: without forking the registry; the corpus and docs group by CWE).
+WEBHOOK_RULE_MEDIUM = register(
+    Rule(
+        "ZTG-JS-011",
+        "Webhook accepted without checking the provider signature",
+        Severity.MEDIUM,
+        "CWE-345",
+        "A08",
+        "verify the signature before trusting the event (HMAC comparison, "
+        "timing-safe, against the provider's secret)",
+        "Input_Validation_Cheat_Sheet",
+        DETECTOR_NAME,
+    )
 )
 
 
@@ -517,6 +553,69 @@ FETCH_CALL = re.compile(
 #: A URL whose scheme and host are written in the code: only the path can change.
 FIXED_HOST = re.compile(r"""^\s*['"`][a-z][a-z0-9+.\-]*://[^/'"`$]+/""", re.IGNORECASE)
 
+# --- webhooks without a signature check (ZTG-JS-010/011, CWE-345, #208) -----------------------
+# A webhook address is public: anyone can POST "the payment was completed". The handler is
+# recognized by its route or file (webhook/stripe/github/paypal/clerk) together with provider
+# event fields, and reported when nothing in the file checks the signature.
+
+#: Route/path or file-name words that make a handler a webhook handler.
+WEBHOOK_WORD = re.compile(r"webhook|stripe|github|paypal|clerk", re.IGNORECASE)
+#: Known payment providers: their events move money, so they are high severity.
+PAYMENT_PROVIDER = re.compile(r"stripe|paypal", re.IGNORECASE)
+#: Provider event shapes: `event.type` next to a known payment event, `x-github-event`.
+WEBHOOK_EVENT = re.compile(
+    r"\.type\b[^;\n]{0,80}(?:checkout\.session\.completed|payment_intent|invoice\.|charge\.)"
+    r"|x-github-event|svix-id|stripe-signature",
+    re.IGNORECASE,
+)
+#: Only a known payment provider's event: acting on it needs no route word to recognize.
+PAYMENT_EVENT = re.compile(
+    r"\.type\b[^;\n]{0,80}(?:checkout\.session\.completed|payment_intent|invoice\.|charge\.)",
+    re.IGNORECASE,
+)
+#: A handler: an exported POST, an app/router post/use, or a route file convention.
+WEBHOOK_HANDLER = re.compile(
+    r"(?:export\s+(?:async\s+)?function\s+(?:POST|post)"
+    r"|(?:app|router|server)\s*\.\s*(?:post|use|all)\s*\("
+    r"|(?:async\s+)?function\s+(?:handleWebhook|webhookHandler|stripeWebhook)\b"
+    r"|\.on\s*\(\s*['\"]request['\"])",
+    re.IGNORECASE,
+)
+#: What counts as checking the signature: the provider's verifier, an HMAC computed and
+#: compared in timing-safe fashion, the svix library, or any call whose name carries
+#: `signature` or `verify` (read in `text`, where names are visible).
+SIGNATURE_CHECK = re.compile(
+    r"constructEvent|createHmac|timingSafeEqual"
+    r"|from\s+['\"]svix|require\s*\(\s*['\"]svix"
+    r"|[A-Za-z_$][\w$]*(?:signature|verify)[\w$]*\s*\(",
+    re.IGNORECASE,
+)
+
+
+def _webhook_rule(views: Views, source: SourceFile) -> Rule | None:
+    """The webhook rule (high for a known payment provider, medium otherwise) when the
+    file is a webhook handler trusting an event without a signature check; else None.
+
+    Recognition (#208): a webhook route/file word together with provider event fields,
+    or a handler acting on a known payment event (`event.type` with
+    `checkout.session.completed`) — the latter needs no route word, since that event
+    shape only exists in a provider webhook."""
+    text = views.text
+    path_text = str(source.path)
+    handler = WEBHOOK_HANDLER.search(text)
+    if handler is None:
+        return None
+    route_word = WEBHOOK_WORD.search(path_text) or WEBHOOK_WORD.search(text)
+    payment_event = PAYMENT_EVENT.search(text)
+    if route_word is None and payment_event is None:
+        return None
+    if SIGNATURE_CHECK.search(text):
+        return None
+    if PAYMENT_PROVIDER.search(path_text) or PAYMENT_PROVIDER.search(text) or payment_event:
+        return WEBHOOK_RULE
+    return WEBHOOK_RULE_MEDIUM
+
+
 
 def _first_argument(views: Views, start: int, end: int) -> int:
     """Where the first argument of a call ends (its top-level comma, or `end`)."""
@@ -714,6 +813,12 @@ class JavaScriptRulesDetector(Detector):
             inputs = _input_names(views) if inputs is None else inputs
             if _carries_input(_with_templates(views, start, end), inputs):
                 report(SSRF_RULE, match.start())
+
+        webhook_rule = _webhook_rule(views, source)
+        if webhook_rule is not None:
+            match = WEBHOOK_HANDLER.search(text)
+            if match is not None:
+                report(webhook_rule, match.start())
 
         findings.sort(key=lambda f: (f.line, f.rule_id))
         return findings
