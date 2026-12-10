@@ -133,7 +133,6 @@ def show(request):
 [[case]]
 cwe = "CWE-1336"
 name = "Flask render_template_string()"
-gap = 129
 vulnerable = '''
 from flask import Flask, request, render_template_string
 

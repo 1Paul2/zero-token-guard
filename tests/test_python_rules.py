@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 13)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 14)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -374,6 +374,53 @@ def test_html_with_request_data(code):
 )
 def test_safe_html_not_reported(code):
     assert ids(code) == []
+
+
+# --- ZTG-PY-013 template injection (#129) ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def hi(name):\n    return render_template_string('<h1>Hi ' + name + '</h1>')\n",
+        "def hi(name):\n    page = f'<h1>Hi {name}</h1>'\n"
+        "    return render_template_string(page)\n",
+        "def hi():\n    return render_template_string(request.form['page'])\n",
+        "import jinja2\ndef hi(name):\n    return jinja2.Template(f'Hi {name}').render()\n",
+        "from jinja2 import Template\ndef hi(name):\n"
+        "    return Template('Hi %s' % name).render()\n",
+        "from mako.template import Template\ndef hi(name):\n"
+        "    return Template(text='Hi ' + name)\n",
+        "from jinja2 import Environment\ndef hi(name):\n"
+        "    return Environment().from_string('Hi ' + name).render()\n",
+        # A parameter with the name of a constant of the module is not the constant.
+        "NAME = 'Ana'\ndef hi(NAME):\n    return render_template_string('Hi ' + NAME)\n",
+    ],
+)
+def test_template_injection(code):
+    assert ids(code) == ["ZTG-PY-013"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def hi(name):\n    return render_template_string('<h1>Hi {{ name }}</h1>', name=name)\n",
+        "PAGE = '<h1>{{ name }}</h1>'\ndef hi(name):\n"
+        "    return render_template_string('<html>' + PAGE, name=name)\n",
+        "from jinja2 import Template\ndef hi(path):\n    return Template(path.read_text())\n",
+        "from string import Template\ndef hi(name):\n    return Template('Hi ' + name)\n",
+        "def hi(name):\n    return Template('Hi ' + name)\n",  # a class of the project
+        "def color(code):\n    return Color.from_string('#' + code)\n",
+    ],
+)
+def test_safe_templates_not_reported(code):
+    assert ids(code) == []
+
+
+def test_constant_of_the_module_in_a_query():
+    code = "TABLE = 'users'\ndef find(db):\n    db.execute(f'SELECT * FROM {TABLE}')\n"
+    assert ids(code) == []
+    assert ids(code.replace("find(db)", "find(db, TABLE)")) == ["ZTG-PY-001"]
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

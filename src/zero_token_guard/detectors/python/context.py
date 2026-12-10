@@ -93,6 +93,9 @@ class Scope:
         self.assigned: dict[str, list[ast.expr]] = {}
         #: The function itself, or None for the module.
         self.function = function
+        self.parameters = set()
+        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            self.parameters = {a.arg for a in ast.walk(function.args) if isinstance(a, ast.arg)}
         #: Parameters that come from the request (route parameters).
         self.inputs = inputs or set()
 
@@ -112,8 +115,17 @@ class Context:
         #: Names of the classes around the current node (`class TestingConfig`).
         self.classes: list[str] = []
 
+    def values_of(self, name: str) -> list[ast.expr]:
+        """Every value assigned to `name`: in this function or, if it is not a name of the
+        function, in the module (`TABLE = "users"`)."""
+        scope = self.scopes[-1]
+        if name in scope.assigned or name in scope.parameters:
+            return scope.assigned.get(name, [])
+        return self.scopes[0].assigned.get(name, [])
+
     # --- string building ---
 
+    # Correccion - Poll: una constante del modulo ya no cuenta como un valor desconocido
     def is_static(self, node: ast.AST, depth: int = 0) -> bool:
         """True if `node` is made only of constants, so it cannot carry input."""
         if depth > MAX_DEPTH:
@@ -133,7 +145,7 @@ class Context:
         if isinstance(node, ast.IfExp):  # "AND active = 1" if only_active else ""
             return self.is_static(node.body, depth + 1) and self.is_static(node.orelse, depth + 1)
         if isinstance(node, ast.Name):
-            values = self.scopes[-1].assigned.get(node.id)
+            values = self.values_of(node.id)
             return bool(values) and all(self.is_static(v, depth + 1) for v in values)
         return False
 
