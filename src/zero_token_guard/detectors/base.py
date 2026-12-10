@@ -39,7 +39,7 @@ class SourceFile:
         """The parsed Python module, or None if this is not Python or cannot be read at all.
 
         With a syntax error it is the module without the statements that fail, and `broken_line`
-        says where the first one is (partial_python.py)."""
+        says where the first one is (python/partial.py)."""
         if self.path.suffix.casefold() not in PYTHON_EXTENSIONS:
             return None
         try:
@@ -50,7 +50,7 @@ class SourceFile:
                 try:
                     return ast.parse(self.text, filename=str(self.path))
                 except SyntaxError as error:
-                    from zero_token_guard.detectors.partial_python import parse_rest
+                    from zero_token_guard.detectors.python.partial import parse_rest
 
                     self.broken_line = error.lineno or 1
                     return parse_rest(self.text, error)

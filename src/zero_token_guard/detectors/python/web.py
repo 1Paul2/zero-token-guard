@@ -1,0 +1,184 @@
+"""Rules for web applications: what they open, what they fetch and how they are configured.
+
+- ZTG-PY-006 `DEBUG = True` hardcoded in a settings file that is not a dev/test one, or a
+  Flask app started with `app.run(debug=True)`, which turns on the interactive debugger.
+- ZTG-PY-009 A file opened, sent, saved or deleted at a path taken from the request
+  (`open(request.args["f"])`, `send_file(name)` for a route parameter, an upload saved under
+  the client's file name).
+- ZTG-PY-010 A URL taken from the request fetched by the server (`requests.get(url)`,
+  `httpx`, `urlopen`), unless the scheme and host are written in the code.
+- ZTG-PY-011 CSRF protection turned off: Django's `@csrf_exempt`, Flask-WTF's
+  `WTF_CSRF_ENABLED = False`. Test and development settings are not reported.
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+from zero_token_guard.detectors.python.context import Context
+from zero_token_guard.detectors.python.nodes import is_constant, is_on, keyword_value, name_of
+from zero_token_guard.detectors.python.rule import python_rule
+
+DEBUG_RULE = python_rule(
+    "ZTG-PY-006",
+    "Debug mode hardcoded on",
+    "CWE-489",
+    "A02",
+    "read DEBUG from an environment variable and keep it False in production",
+    "Django_Security_Cheat_Sheet",
+)
+PATH_RULE = python_rule(
+    "ZTG-PY-009",
+    "Path traversal",
+    "CWE-22",
+    "A01",
+    "keep only the file name (secure_filename, os.path.basename) and serve it from a fixed "
+    "folder, e.g. send_from_directory(folder, name)",
+    "Input_Validation_Cheat_Sheet",
+)
+SSRF_RULE = python_rule(
+    "ZTG-PY-010",
+    "Server-side request forgery",
+    "CWE-918",
+    "A01",
+    "never fetch a URL taken from the request; keep a fixed base URL or check the host "
+    "against a list of allowed hosts",
+    "Server_Side_Request_Forgery_Prevention_Cheat_Sheet",
+)
+CSRF_RULE = python_rule(
+    "ZTG-PY-011",
+    "CSRF protection turned off",
+    "CWE-352",
+    "A01",
+    "keep CSRF protection on; an API that does not use cookies can send its token in a header",
+    "Cross-Site_Request_Forgery_Prevention_Cheat_Sheet",
+)
+
+#: Functions that read, write or delete the file at the path they get (first argument).
+FILE_FUNCTIONS = {
+    "": frozenset({"open", "send_file", "FileResponse"}),
+    "io": frozenset({"open"}),
+    "flask": frozenset({"send_file"}),
+    "os": frozenset({"remove", "unlink", "rmdir", "listdir", "scandir", "rename"}),
+    "shutil": frozenset({"rmtree", "copy", "copyfile", "copy2", "move"}),
+    "responses": frozenset({"FileResponse"}),
+}
+#: Methods of a path object (`(folder / name).read_text()`) and of an uploaded file
+#: (`upload.save(path)`).
+PATH_METHODS = frozenset(
+    {"read_text", "read_bytes", "write_text", "write_bytes", "unlink", "rmdir", "open"}
+)
+#: HTTP clients that fetch the URL they get: `requests.get(url)`, `httpx.post(url)`.
+HTTP_CLIENTS = frozenset({"requests", "httpx"})
+HTTP_CLIENT_METHODS = frozenset(
+    {"get", "post", "put", "patch", "delete", "head", "options", "request", "stream"}
+)
+#: Settings that turn CSRF protection off when set to False (Flask-WTF).
+CSRF_SETTINGS = frozenset({"WTF_CSRF_ENABLED", "WTF_CSRF_CHECK_DEFAULT"})
+#: `run(debug=True)` of these is not Flask's debugger (`asyncio.run(main(), debug=True)`).
+OTHER_RUNNERS = frozenset({"asyncio", "uvicorn", "subprocess", "trio", "anyio"})
+#: Settings files where DEBUG = True is fine.
+DEV_SETTINGS_WORDS = ("dev", "local", "test", "debug", "example", "sample")
+
+
+def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
+    if _opens_input_path(node, name, owner, context):
+        context.report(PATH_RULE, node)
+
+    # `app.config.update(WTF_CSRF_ENABLED=False)`
+    if any(k.arg in CSRF_SETTINGS and is_constant(k.value, False) for k in node.keywords):
+        _report_csrf_off(node, context)
+
+    url = _url_argument(node, name, owner)
+    if url is not None and not context.fixed_url(url) and context.from_request(url):
+        context.report(SSRF_RULE, node)
+
+    if (
+        name == "run"
+        and context.uses_flask
+        and owner not in OTHER_RUNNERS
+        and is_on(keyword_value(node, "debug"))
+    ):
+        if not context.in_non_production_file():
+            context.report(DEBUG_RULE, node)
+
+
+def check_definition(
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef, context: Context
+) -> None:
+    for decorator in node.decorator_list:
+        names = [decorator]
+        if isinstance(decorator, ast.Call):  # `@method_decorator(csrf_exempt, ...)`
+            names = [decorator.func, *decorator.args]
+        if any(name_of(name) == "csrf_exempt" for name in names):
+            _report_csrf_off(decorator, context)
+
+
+def check_assignment(node: ast.Assign, target: ast.expr, context: Context) -> None:
+    if _names_csrf_setting(target) and is_constant(node.value, False):
+        _report_csrf_off(node, context)
+
+
+def check_module(node: ast.Module, context: Context) -> None:
+    if not _is_production_settings(context.path):
+        return
+    for statement in node.body:
+        if isinstance(statement, ast.Assign) and is_constant(statement.value, True):
+            if any(isinstance(t, ast.Name) and t.id == "DEBUG" for t in statement.targets):
+                context.report(DEBUG_RULE, statement)
+
+
+def _report_csrf_off(node: ast.AST, context: Context) -> None:
+    """Turning CSRF off for tests or local development is normal: those are skipped."""
+    if not context.in_non_production_file():
+        context.report(CSRF_RULE, node)
+
+
+def _opens_input_path(node: ast.Call, name: str, owner: str, context: Context) -> bool:
+    first = node.args[0] if node.args else keyword_value(node, "path")
+    if name in FILE_FUNCTIONS.get(owner, ()) and (owner or isinstance(node.func, ast.Name)):
+        return context.from_request(first)
+    if isinstance(node.func, ast.Attribute):
+        if name in PATH_METHODS:  # `(UPLOADS / name).read_text()`
+            receiver = node.func.value
+            return isinstance(receiver, ast.BinOp | ast.Call) and context.from_request(receiver)
+        if name == "save":  # `upload.save(os.path.join(UPLOADS, upload.filename))`
+            return context.from_request(node.func.value) and context.from_request(first)
+    return False
+
+
+def _names_csrf_setting(target: ast.AST) -> bool:
+    """`WTF_CSRF_ENABLED = ...`, `app.config["WTF_CSRF_ENABLED"] = ...`, `self.WTF_...`."""
+    if isinstance(target, ast.Name | ast.Attribute):
+        return name_of(target) in CSRF_SETTINGS
+    if isinstance(target, ast.Subscript):
+        key = target.slice
+        return isinstance(key, ast.Constant) and key.value in CSRF_SETTINGS
+    return False
+
+
+def _url_argument(node: ast.Call, name: str, owner: str) -> ast.expr | None:
+    """The URL fetched by `requests.get(url)`, `httpx.request("GET", url)` or
+    `urllib.request.urlopen(url)`; None for any other call."""
+    if name == "urlopen":
+        index = 0
+    elif owner in HTTP_CLIENTS and name in HTTP_CLIENT_METHODS:
+        index = 1 if name == "request" else 0
+    else:
+        return None
+    if len(node.args) > index:
+        return node.args[index]
+    return keyword_value(node, "url")
+
+
+def _is_production_settings(path: Path) -> bool:
+    """`settings.py`, `prod.py`, `config/production.py`... but not dev or test settings."""
+    parts = [part.casefold() for part in path.parts[-3:]]
+    name = path.stem.casefold()
+    looks_like_settings = any(
+        word in name for word in ("settings", "config", "prod", "production", "base")
+    ) or any(part in {"settings", "config"} for part in parts[:-1])
+    if not looks_like_settings:
+        return False
+    return not any(word in part for part in parts for word in DEV_SETTINGS_WORDS)
