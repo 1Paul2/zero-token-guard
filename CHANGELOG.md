@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (53 rules)
+### Checks (54 rules)
 
 - **Secrets** (22 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, `.env` files. Values are
@@ -50,9 +50,10 @@ The first version people can install and use (`pip install zero-token-guard`).
   TLS verification turned off, unsafe deserialization, debug mode left on (Django settings
   and Flask `app.run(debug=True)`), secrets in logs, tracebacks sent to the client, path
   traversal, server-side request forgery and CSRF protection turned off.
-- **JavaScript and TypeScript** (9 rules): code injection, cross-site scripting, OS command
+- **JavaScript and TypeScript** (10 rules): code injection, cross-site scripting, OS command
   injection, SQL injection (template strings and `+`), TLS verification turned off, secrets in logs, error stacks sent
-  to the client, path traversal and server-side request forgery.
+  to the client, path traversal, server-side request forgery and, with medium severity, links to
+  addresses written by users.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
   measured with 132 pairs of programs in [docs/detection.md](docs/detection.md). Together they cover 9 of the

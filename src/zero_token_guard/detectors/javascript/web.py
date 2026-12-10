@@ -1,13 +1,17 @@
 """Rules for web applications: what they show, what they open and what they fetch.
 
-- ZTG-JS-002 HTML built from variables: `innerHTML`/`outerHTML` assignments,
-  `insertAdjacentHTML`, `document.write`, React `dangerouslySetInnerHTML`. Values passed
-  through a sanitizer (`DOMPurify.sanitize(...)`) are not reported.
+- ZTG-JS-002 HTML built from variables: `innerHTML`/`outerHTML`/`srcdoc` assignments,
+  `insertAdjacentHTML`, `document.write`, React `dangerouslySetInnerHTML`, jQuery `html()` and
+  the jQuery calls that read HTML (`append`...), and an HTML answer with request data
+  (``res.send(`<h1>${req.query.name}</h1>`)``). Values passed through a sanitizer
+  (`DOMPurify.sanitize(...)`, `escapeHtml(...)`) are not reported.
 - ZTG-JS-008 A file sent, read, written or deleted at a path taken from the request
   (`res.sendFile(req.query.file)`, `fs.readFile(path.join(dir, req.params.name))`), also
   through a variable declared from it. `{ root: folder }` and `path.basename` count as checks.
 - ZTG-JS-009 A URL taken from the request fetched by the server (`fetch`, `axios`, `got`,
   `http.get`), unless the scheme and host are written in the code.
+- ZTG-JS-010 A link to an address that a user wrote (`<a href={user.website}>`), where
+  `javascript:...` runs code. Medium severity: React 19 and later block it.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ from zero_token_guard.detectors.common.views import (
     call_arguments,
     first_argument_end,
 )
+from zero_token_guard.detectors.javascript.leaks import RESPONSE_CALL
 from zero_token_guard.detectors.javascript.request import (
     FIXED_HOST,
     PATH_CHECK,
@@ -29,7 +34,13 @@ from zero_token_guard.detectors.javascript.request import (
     input_names,
 )
 from zero_token_guard.detectors.javascript.rule import js_rule
-from zero_token_guard.detectors.javascript.values import is_constant_value, with_templates
+from zero_token_guard.detectors.javascript.values import (
+    built_string,
+    is_constant_value,
+    top_level_code,
+    with_templates,
+)
+from zero_token_guard.findings import Severity
 from zero_token_guard.rules import Rule
 
 XSS_RULE = js_rule(
@@ -59,10 +70,37 @@ SSRF_RULE = js_rule(
     "Server_Side_Request_Forgery_Prevention_Cheat_Sheet",
 )
 
-HTML_ASSIGN = re.compile(r"\.(?:innerHTML|outerHTML)\s*\+?=(?!=)")
+LINK_RULE = js_rule(
+    "ZTG-JS-010",
+    "Link to an address written by a user",
+    "CWE-79",
+    "A05",
+    "accept only http: and https: addresses, e.g. check new URL(value).protocol first",
+    "Cross_Site_Scripting_Prevention_Cheat_Sheet",
+    Severity.MEDIUM,
+)
+
+HTML_ASSIGN = re.compile(r"\.(?:innerHTML|outerHTML|srcdoc)\s*\+?=(?!=)")
 HTML_CALL = re.compile(r"(?:\bdocument\s*\.\s*write(?:ln)?|\.insertAdjacentHTML)\s*\(")
 DANGEROUS_HTML = re.compile(r"dangerouslySetInnerHTML\s*=\s*\{\s*\{\s*__html\s*:")
-SANITIZED = re.compile(r"^\s*(?:[\w$.]*\.)?sanitize\w*\s*\(|^\s*DOMPurify\b", re.IGNORECASE)
+SANITIZED = re.compile(
+    r"^\s*(?:[\w$.]*\.)?(?:sanitize\w*|escape\w*|he\.encode)\s*\(|^\s*DOMPurify\b", re.IGNORECASE
+)
+#: jQuery calls that read their text as HTML, on `$(...)`, `jQuery(...)` or a variable named
+#: like `$box`, after any other calls: `$('#a').empty().html(`.
+JQUERY_CALL = re.compile(
+    r"(?<![\w$.])(?:(?:\$|jQuery)\s*\([^()]*\)|\$[\w$]+)(?:\s*\.\s*\w+\s*\([^()]*\))*"
+    r"\s*\.\s*(?P<name>html|append|prepend|before|after|replaceWith)\s*\("
+)
+#: A function that gives the HTML, or the HTML of another element.
+NOT_A_VALUE = re.compile(r"^\s*(?:\)|(?:async\s+)?function\b|\([^()]*\)\s*=>|[\w$]+\s*=>)")
+HTML_TAG = re.compile(r"<[a-zA-Z!/]")
+#: `<a href={user.website}>`: a field with an address that a person wrote.
+LINK = re.compile(
+    r"\bhref\s*=\s*\{\s*(?:[\w$]+\s*\??\.\s*)+(?:website|homepage|webpage|personal(?:Url|Site))"
+    r"\s*\}",
+    re.IGNORECASE,
+)
 #: Express and `fs` functions that send, read, write or delete the file at the path they get.
 FILE_CALL = re.compile(
     r"(?<![\w$.])(?:(?:res|response)\s*\.\s*(?:sendFile|download)"
@@ -79,6 +117,7 @@ FETCH_CALL = re.compile(
 )
 
 
+# Correccion - Poll: se agregan jQuery, srcdoc, las respuestas con HTML y los enlaces
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
     code, text = views.code, views.text
     for match in HTML_ASSIGN.finditer(code):
@@ -96,6 +135,24 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
     for match in DANGEROUS_HTML.finditer(code):
         if not is_constant_value(views, match.end(), "}") and not _sanitized(text, match.end()):
             yield XSS_RULE, match.start()
+    for match in JQUERY_CALL.finditer(code):
+        value = match.end()
+        if is_constant_value(views, value, "),") or _sanitized(text, value):
+            continue
+        if match.group("name") == "html":
+            if not NOT_A_VALUE.match(code[value:]):
+                yield XSS_RULE, match.start("name")
+        elif built_string(views, value):
+            # `append(element)` moves an element: only a text with tags is read as HTML.
+            span = call_arguments(views, value)
+            if span and HTML_TAG.search(text[span[0] : span[1]]):
+                yield XSS_RULE, match.start("name")
+    for match in RESPONSE_CALL.finditer(code):
+        span = call_arguments(views, match.end())
+        if span and _answers_html_with_input(views, match, *span):
+            yield XSS_RULE, match.start()
+    for match in LINK.finditer(code):
+        yield LINK_RULE, match.start()
 
     inputs: set[str] | None = None
     checked: set[str] | None = None
@@ -125,3 +182,24 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
 
 def _sanitized(text: str, i: int) -> bool:
     return bool(SANITIZED.match(text[i : i + 200]))
+
+
+def _answers_html_with_input(views: Views, call: re.Match[str], start: int, end: int) -> bool:
+    """``res.send(`<h1>${req.query.name}</h1>`)``, also through a variable that holds the text.
+    A value passed through another function (`escapeHtml(name)`) is taken to be safe."""
+    if call.group(0).rstrip("( \n").endswith(("json", "jsonp")):
+        return False
+    if "text/plain" in views.text[call.start() : call.end()]:
+        return False
+    name = views.code[start:end].strip()
+    if re.fullmatch(r"[A-Za-z_$][\w$]*", name):
+        declared = re.search(
+            rf"\b(?:const|let|var)\s+{re.escape(name)}\s*=\s*(?=['\"`])", views.code[:start]
+        )
+        token = declared and views.literal_at(declared.end())
+        if not token:
+            return False
+        start, end = token.start, token.end
+    if not HTML_TAG.search(views.text, start, end):
+        return False
+    return carries_input(top_level_code(views, start, end), input_names(views))

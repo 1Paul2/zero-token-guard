@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 10)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 11)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -105,6 +105,17 @@ def test_eval_lookalikes(code):
         "el.insertAdjacentHTML('beforeend', row);",
         "document.write(message);",
         "<div dangerouslySetInnerHTML={{ __html: body }} />",
+        "frame.srcdoc = page;",
+        "$('#a').html(name);",
+        "jQuery('#a').empty().html(`<b>${name}</b>`);",
+        "$box.html(comment.text);",
+        "$.getJSON('/c', (c) => $('#c').html(c.text));",
+        "$('ul').append('<li>' + name + '</li>');",
+        "$(list).prepend(`<li>${item.name}</li>`);",
+        "app.get('/', (req, res) => { res.send(`<h1>Hi ${req.query.name}</h1>`); });",
+        "app.get('/', (req, res) => { res.status(404).send('<p>No ' + req.params.id + '</p>'); });",
+        "const { name } = req.body;\nres.send(`<h1>Hi ${name}</h1>`);",
+        "const page = `<h1>Hi ${req.query.name}</h1>`;\nres.end(page);",
     ],
 )
 def test_html_from_variables(code):
@@ -123,10 +134,50 @@ def test_html_from_variables(code):
         "el.textContent = html;",
         "el.insertAdjacentHTML('beforeend', '<hr>');",
         "<div dangerouslySetInnerHTML={{ __html: '<br>' }} />",
+        "frame.srcdoc = '<p>Loading</p>';",
+        "$('#a').text(name);",
+        "$('#a').html('');",
+        "$('#a').html('<p>Loading</p>');",
+        "const old = $('#a').html();",
+        "$('#a').html(DOMPurify.sanitize(name));",
+        "$('#a').html(escapeHtml(name));",
+        "$('#a').html(function (i, old) { return old; });",
+        "$('ul').append(item);",  # an element, not a text
+        "$('ul').append('<li>one</li>');",
+        "$('#a').before('total: ' + total);",  # no tags: plain text
+        "c.html(page);",  # not jQuery
+        "res.send(`Hi ${req.query.name}`.length);",
+        "res.send(`<h1>Hi ${escapeHtml(req.query.name)}</h1>`);",
+        "res.send(`<h1>${title}</h1>`);",  # not from the request
+        "res.type('text/plain').send(`<b> ${req.query.name}`);",
+        "res.json({ html: `<b>${req.query.name}</b>` });",
+        "const page = `<h1>${title}</h1>`;\nres.send(page);",
+        "res.send(page);",
     ],
 )
 def test_safe_html(code):
     assert ids(code, "app.jsx") == []
+
+
+def test_link_to_an_address_written_by_a_user():
+    found = JavaScriptRulesDetector().scan(
+        SourceFile(Path("a.jsx"), "<a href={user.website}>Site</a>")
+    )
+    # Medium, so it is not reported by default: React 19 blocks `javascript:` addresses.
+    assert [(f.rule_id, f.severity.name) for f in found] == [("ZTG-JS-010", "MEDIUM")]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "<a href='/home'>Home</a>",
+        "<a href={item.url}>Item</a>",  # too common to say who wrote it
+        "<a href={safeUrl(user.website)}>Site</a>",
+        "<a href={`/users/${user.id}`}>User</a>",
+    ],
+)
+def test_other_links(code):
+    assert ids(code, "a.jsx") == []
 
 
 # --- ZTG-JS-003 -----------------------------------------------------------------------------

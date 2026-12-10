@@ -114,7 +114,6 @@ window.addEventListener('message', (event) => {
 [[case]]
 cwe = "CWE-79"
 name = "jQuery html()"
-gap = 127
 vulnerable = '''
 $.getJSON('/comments/1', (comment) => $('#comment').html(comment.text));
 '''
@@ -125,7 +124,6 @@ $.getJSON('/comments/1', (comment) => $('#comment').text(comment.text));
 [[case]]
 cwe = "CWE-79"
 name = "Express answer with HTML"
-gap = 127
 vulnerable = '''
 app.get('/hi', (req, res) => {
   res.send(`<h1>Hi ${req.query.name}</h1>`);
