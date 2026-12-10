@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePath
 
+from zero_token_guard.text import is_binary
+
 #: Folder names that never contain the user's own source code (compared case-insensitively).
 SKIP_DIRS = frozenset(
     {
@@ -65,6 +67,7 @@ class FileFilter:
     def should_scan(self, path: Path) -> bool:
         return self.skip_reason(path) is None
 
+    # Correccion - Poll: un archivo de texto en UTF-16 ya no se toma por binario
     def skip_reason(self, path: Path) -> str | None:
         """Why `path` is skipped, or None if it should be scanned."""
         rel = self._relative(path)
@@ -85,12 +88,13 @@ class FileFilter:
             if self._inside_virtualenv(path, len(folders)):
                 return "virtual environment"
             with path.open("rb") as stream:
-                if b"\x00" in stream.read(SNIFF_BYTES):
+                if is_binary(stream.read(SNIFF_BYTES)):
                     return "binary content"
         except OSError:
             return "unreadable"
         return None
 
+    # Correccion - Poll: lo mismo para un archivo preparado en git
     def skip_reason_for_content(self, path: Path, data: bytes) -> str | None:
         """Like `skip_reason`, for content that is not on disk (a file staged in git)."""
         rel = self._relative(path)
@@ -102,7 +106,7 @@ class FileFilter:
             return "ignored by config"
         if len(data) > self.max_bytes:
             return "file too large"
-        if b"\x00" in data[:SNIFF_BYTES]:
+        if is_binary(data[:SNIFF_BYTES]):
             return "binary content"
         return None
 

@@ -17,6 +17,7 @@ from typing import TypeVar
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.findings import Finding
 from zero_token_guard.suppress import finalize
+from zero_token_guard.text import decode_source
 
 T = TypeVar("T")
 
@@ -40,12 +41,6 @@ class ScanResult:
     #: Files with a line that Python cannot read, and the number of that line: the code around it
     #: was not checked.
     broken: list[tuple[Path, int]] = field(default_factory=list)
-
-
-def decode_source(data: bytes) -> str:
-    """The text of a file. A UTF-8 byte order mark at the start (added by some Windows
-    editors) is removed: left in, the Python rules could not parse the file and skipped it."""
-    return data.decode("utf-8-sig", errors="replace")
 
 
 # Correccion - Poll: a file that starts with a byte order mark is scanned like any other
