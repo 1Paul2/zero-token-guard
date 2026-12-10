@@ -108,7 +108,8 @@ zero-token-guard is built so that it can never leak what it protects:
   repeated) and the paths, inside the project, of the files changed in it, the registry
   answers for package names (exists or not, first release date) and the OSV answers for pinned
   versions (advisory IDs), and for 5 minutes after a failed lookup, the time until which the
-  network checks are skipped. They never store code or secrets.
+  network checks are skipped. A short record of the checks that failed has the date, the check
+  and the type of error, for `doctor`. They never store code or secrets.
 
 ## Installing the hook
 

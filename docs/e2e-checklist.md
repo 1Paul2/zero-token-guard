@@ -73,7 +73,8 @@ zero-token-guard doctor
 - [ ] `.claude/settings.json` has a `PostToolUse` hook that runs `zero-token-guard hook`.
 - [ ] `CLAUDE.md` has the security rules between the `zero-token-guard:start` and `end`
       markers.
-- [ ] `doctor` shows `OK    Claude Code hook: installed (this project: ...)`.
+- [ ] `doctor` shows `OK    Claude Code hook: installed (this project: ...)` and
+      `OK    hook test: ...`.
 
 ### 2. Claude writes vulnerable code, and the hook reports it
 
