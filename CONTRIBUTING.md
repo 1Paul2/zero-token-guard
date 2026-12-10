@@ -65,6 +65,7 @@ with its tests, so the number should only go up.
 Changes to the hook, the installer or the message Claude receives should also pass
 [docs/e2e-checklist.md](docs/e2e-checklist.md), a short test in a real Claude Code session.
 Add your result to the table at the end of that page, especially on macOS or Linux.
+`python scripts/e2e_check.py --fake-model` runs it for free, without an account.
 
 ## Make a change
 
