@@ -21,7 +21,6 @@ app.get('/users/:id', async (req, res) => {
 [[case]]
 cwe = "CWE-89"
 name = "concatenation with +"
-gap = 125
 vulnerable = '''
 app.get('/users/:id', async (req, res) => {
   res.json(await db.query("SELECT * FROM users WHERE id = " + req.params.id));
@@ -38,7 +37,6 @@ app.get('/users/:id', async (req, res) => {
 [[case]]
 cwe = "CWE-89"
 name = "query built in a variable with +"
-gap = 125
 vulnerable = '''
 function find(id) {
   let sql = 'SELECT * FROM users';

@@ -323,7 +323,7 @@ pairs of vulnerable and safe programs.
 | # | Weakness | Status | Rules or reason |
 |---|---|---|---|
 | 1 | CWE-79 Cross-site scripting | Covered | [ZTG-JS-002](docs/rules.md#ztg-js-002-cross-site-scripting-html-from-variables) |
-| 2 | CWE-89 SQL injection | Covered | [ZTG-JS-004](docs/rules.md#ztg-js-004-sql-injection-template-string), [ZTG-PY-001](docs/rules.md#ztg-py-001-sql-injection) |
+| 2 | CWE-89 SQL injection | Covered | [ZTG-JS-004](docs/rules.md#ztg-js-004-sql-injection), [ZTG-PY-001](docs/rules.md#ztg-py-001-sql-injection) |
 | 3 | CWE-352 Cross-site request forgery | Covered | [ZTG-PY-011](docs/rules.md#ztg-py-011-csrf-protection-turned-off) |
 | 4 | CWE-862 Missing authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 5 | CWE-787 Out-of-bounds write | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |

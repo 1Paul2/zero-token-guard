@@ -192,6 +192,78 @@ def test_safe_sql(code):
     assert ids(code, "db.ts") == []
 
 
+@pytest.mark.parametrize(
+    "code",
+    [
+        'db.query("SELECT * FROM users WHERE id = " + req.params.id);',
+        """pool.query("SELECT * FROM users WHERE name = '" + name + "'")""",
+        "db.query('SELECT ' + columns + ' FROM users')",
+        "db.query('SELECT * FROM users ' +\n  'WHERE id = ' + id)",
+        "db.query('SELECT * FROM users ' +\n  `WHERE id = ${id}`)",
+        "const sql = 'DELETE FROM users WHERE id = ' + id;\ndb.query(sql);",
+        "const q = { text: 'SELECT * FROM users WHERE id = ' + id };",
+        "db.query('SELECT * FROM users WHERE name = ' + name.trim())",
+        "db.query('select * from users where id = ' + id)",
+    ],
+)
+def test_sql_joined_with_plus(code):
+    assert ids(code, "db.ts") == ["ZTG-JS-004"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "let sql = 'SELECT * FROM users';\nsql += ' WHERE id = ' + id;",
+        "let sql = 'SELECT * FROM users';\nsql += ` WHERE id = ${id}`;",
+        "let sql = 'SELECT * FROM users';\nsql = sql + ' WHERE id = ' + id;",
+        "let sql: string = 'SELECT * FROM users';\nif (id) {\n  sql += ' WHERE id = ' + id;\n}",
+    ],
+)
+def test_sql_added_later(code):
+    assert ids(code, "db.ts") == ["ZTG-JS-004"]
+
+
+def test_added_sql_is_reported_on_its_own_line():
+    code = "let sql = 'SELECT * FROM t';\nsql += ' WHERE a = 1';\nsql += ' AND b = ' + b;\n"
+    (finding,) = JavaScriptRulesDetector().scan(SourceFile(Path("db.ts"), code))
+    assert finding.line == 3
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        # constant texts, joined to fit the line
+        "db.query('SELECT id, name ' +\n  'FROM users WHERE id = ?', [id])",
+        "db.query('SELECT * FROM users WHERE id = ?' + ' LIMIT 10', [id])",
+        # constants and numbers
+        "db.query('SELECT * FROM ' + USERS_TABLE + ' WHERE id = ?', [id])",
+        "db.query('SELECT * FROM ' + tables.USERS + ' WHERE id = ?', [id])",
+        "db.query('SELECT * FROM users LIMIT ' + Number(limit))",
+        "db.query('SELECT * FROM users ORDER BY id ' + (desc ? 'DESC' : 'ASC'))",
+        # placeholders, numbered or repeated
+        "db.query('SELECT * FROM users WHERE id = $' + values.length, values)",
+        "db.query(`SELECT * FROM users WHERE id = $${values.length}`, values)",
+        "db.query('SELECT * FROM users WHERE id IN (' + ids.map(() => '?').join(',') + ')', ids)",
+        "db.query('SELECT * FROM users WHERE id IN (' + placeholders + ')', ids)",
+        "db.query('INSERT INTO users VALUES (' + '?, '.repeat(n) + '?)', row)",
+        "let sql = 'SELECT * FROM users';\nsql += ' WHERE id = ?';",
+        "let sql = 'SELECT * FROM users';\nsql += ` AND id = $${values.length}`;",
+        # escaped by the driver
+        "db.query('SELECT * FROM users WHERE id = ' + mysql.escape(id))",
+        "db.query('SELECT * FROM users ORDER BY ' + pool.escapeId(column))",
+        # text for people
+        "throw new Error('DELETE FROM users failed: ' + reason);",
+        "console.log('SELECT * FROM users took ' + ms);",
+        "label.textContent = 'Update the settings of ' + name;",
+        "label.textContent = 'Select an option from ' + list;",
+        # other variables with the same ending
+        "let sql = 'SELECT * FROM users';\nlog.sql += 'id = ' + id;\nmysql += 'a' + b;",
+    ],
+)
+def test_safe_sql_joined_with_plus(code):
+    assert ids(code, "db.ts") == []
+
+
 # --- ZTG-JS-005 -----------------------------------------------------------------------------
 
 
@@ -431,7 +503,5 @@ def test_hook_end_to_end(tmp_path):
         stderr.getvalue()
         .decode()
         .splitlines()[1]
-        .startswith(
-            "api.ts:1  ZTG-JS-004 SQL injection (template string) (CWE-89)  use placeholders"
-        )
+        .startswith("api.ts:1  ZTG-JS-004 SQL injection (CWE-89)  use placeholders")
     )

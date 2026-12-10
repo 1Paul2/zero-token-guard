@@ -16,7 +16,7 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 | [ZTG-JS-001](#ztg-js-001-code-injection-with-evalfunction) | Code injection with eval/Function | high | CWE-95 | A05:2025 Injection |
 | [ZTG-JS-002](#ztg-js-002-cross-site-scripting-html-from-variables) | Cross-site scripting (HTML from variables) | high | CWE-79 | A05:2025 Injection |
 | [ZTG-JS-003](#ztg-js-003-os-command-injection) | OS command injection | high | CWE-78 | A05:2025 Injection |
-| [ZTG-JS-004](#ztg-js-004-sql-injection-template-string) | SQL injection (template string) | high | CWE-89 | A05:2025 Injection |
+| [ZTG-JS-004](#ztg-js-004-sql-injection) | SQL injection | high | CWE-89 | A05:2025 Injection |
 | [ZTG-JS-005](#ztg-js-005-tls-certificate-verification-disabled) | TLS certificate verification disabled | high | CWE-295 | A07:2025 Authentication Failures |
 | [ZTG-JS-006](#ztg-js-006-secret-written-to-a-log) | Secret written to a log | high | CWE-532 | A09:2025 Security Logging and Alerting Failures |
 | [ZTG-JS-007](#ztg-js-007-error-details-sent-to-the-client) | Error details sent to the client | high | CWE-209 | A10:2025 Mishandling of Exceptional Conditions |
@@ -695,15 +695,15 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 
 - **How to fix:** use execFile or spawn with an array of arguments instead of exec with a built string. See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html).
 
-### ZTG-JS-004 SQL injection (template string)
+### ZTG-JS-004 SQL injection
 
 - **Severity:** high
 - **CWE:** [CWE-89](https://cwe.mitre.org/data/definitions/89.html)
 - **OWASP Top 10:2025:** [A05:2025 Injection](https://owasp.org/Top10/2025/A05_2025-Injection/)
-- **Vulnerable example** ([`tests/rules/ZTG-JS-004/vulnerable.ts`](../tests/rules/ZTG-JS-004/vulnerable.ts)):
+- **Vulnerable example** ([`tests/rules/ZTG-JS-004/vulnerable-concat.js`](../tests/rules/ZTG-JS-004/vulnerable-concat.js)):
 
-  ```typescript
-  return db.query(`SELECT * FROM users WHERE id = '${id}'`);
+  ```javascript
+  const user = await db.query("SELECT * FROM users WHERE id = " + req.params.id);
   ```
 
 - **How to fix:** use placeholders, e.g. db.query('... WHERE id = $1', [id]), or the driver's sql`` tag. See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html).
