@@ -237,6 +237,8 @@ class Context:
             return self.from_request(node.body, depth + 1) or self.from_request(
                 node.orelse, depth + 1
             )
+        if isinstance(node, ast.BoolOp):  # `request.args.get("next") or "/"`
+            return any(self.from_request(value, depth + 1) for value in node.values)
         return False
 
     # Correccion - Poll: una direccion que empieza con un valor del programa tiene servidor fijo
@@ -256,6 +258,18 @@ class Context:
             else:
                 return not self.from_request(piece)
         return False
+
+    def stays_in_site(self, node: ast.AST, depth: int = 0) -> bool:
+        """An address that starts with a path of the site or with a fixed host:
+        `"/users/" + name`, `url_for("login") + "?next=" + name`."""
+        if isinstance(node, ast.Name) and depth <= MAX_DEPTH:
+            values = self.values_of(node.id)
+            return bool(values) and all(self.stays_in_site(v, depth + 1) for v in values)
+        pieces = [p for p in _pieces(node) if not is_constant(p, "")]
+        first = pieces[0] if len(pieces) > 1 else None
+        if isinstance(first, ast.Constant) and not str(first.value).startswith("http"):
+            return True
+        return self.fixed_url(node)
 
     # --- the file and the findings ---
 

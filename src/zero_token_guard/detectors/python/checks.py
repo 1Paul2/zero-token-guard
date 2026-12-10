@@ -14,7 +14,7 @@ from __future__ import annotations
 import ast
 import re
 
-from zero_token_guard.detectors.python.nodes import name_chain, name_of
+from zero_token_guard.detectors.python.nodes import name_of
 
 #: Names of functions and of lists that decide if a value is accepted.
 CHECK_WORDS = re.compile(
@@ -73,8 +73,8 @@ def _names_in_test(test: ast.AST) -> set[str]:
         if isinstance(node, ast.Compare):
             if isinstance(node.ops[0], ast.In | ast.NotIn):
                 found |= _mentioned(node.left)
-            elif HOST_PARTS & set(name_chain(node.left)):
-                found |= _mentioned(node.left)
+        elif isinstance(node, ast.Attribute) and node.attr in HOST_PARTS:
+            found |= _mentioned(node.value)  # `if urlparse(url).netloc:`
         elif isinstance(node, ast.Call):
             if CHECK_WORDS.search(name_of(node.func)) or _known_start(node):
                 found |= _mentioned(node)

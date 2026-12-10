@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 14)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 15)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -686,6 +686,83 @@ def test_safe_tokens(code):
 )
 def test_token_that_does_not_expire(code):
     assert ids(code + "\n") == ["ZTG-JS-013"]
+
+
+# --- ZTG-JS-014 open redirect (#138) --------------------------------------------------------
+
+NEXT = "import { redirect } from 'next/navigation';\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "res.redirect(req.query.next);",
+        "res.redirect(302, req.body.url);",
+        "res.redirect(req.query.next || '/');",
+        "const { next } = req.query;\nres.redirect(next);",
+        "res.redirect(decodeURIComponent(req.query.next));",
+        "res.redirect(`https://${req.query.host}/home`);",
+        "const next = request.nextUrl.searchParams.get('next');\n"
+        "return NextResponse.redirect(next);",
+        "return NextResponse.redirect(new URL(searchParams.get('next'), request.url));",
+        NEXT
+        + "export default function Page({ searchParams }) {\n  redirect(searchParams.next);\n}",
+        "window.location = new URLSearchParams(location.search).get('next');",
+        "const params = new URLSearchParams(location.search);\nconst next = params.get('next');\n"
+        "window.location.href = next;",
+        "const params = new URLSearchParams(location.search);\n"
+        "location.assign(params.get('next'));",
+        "const { next } = req.query;\nif (!next) return;\nres.redirect(next);",
+    ],
+)
+def test_open_redirect(code):
+    assert ids(code + "\n") == ["ZTG-JS-014"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "res.redirect('/home');",
+        "res.redirect('/users/' + req.params.id);",
+        "res.redirect(`/login?next=${req.query.next}`);",
+        "res.redirect(`${APP_URL}/users/${req.params.id}`);",
+        "res.redirect(APP_URL + req.query.path);",
+        "res.redirect(`https://example.com/users/${req.params.id}`);",
+        "res.redirect(PAGES[req.query.page]);",
+        "res.redirect(safePath(req.query.next));",
+        "const { next } = req.query;\nif (!PAGES.includes(next)) return;\nres.redirect(next);",
+        "const next = req.query.next;\nres.redirect(next.startsWith('/') ? next : '/');",
+        "const next = isSafe(req.query.next) ? req.query.next : '/';\nres.redirect(next);",
+        "const url = new URL(req.query.next);\nif (url.host !== HOST) return;\n"
+        "res.redirect(req.query.next);",
+        "return NextResponse.redirect(new URL('/login', request.url));",
+        "const location = req.query.city;",
+        "window.location.href = '/home';",
+        "window.location = `/search?q=${params.get('q')}`;",
+        "const answer = redirect(req.query.next);",  # a function of the project
+    ],
+)
+def test_safe_redirects(code):
+    assert ids(code + "\n") == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const target = new URL(req.query.url);\n"
+        "if (!HOSTS.includes(target.hostname)) return;\nfetch(target);",
+        "const { url } = req.body;\nif (!isAllowedUrl(url)) return;\nfetch(url);",
+        "const { url } = req.body;\nvalidateUrl(url);\nfetch(url);",
+    ],
+)
+def test_checked_address_can_be_fetched(code):
+    assert ids(code + "\n") == []
+
+
+@pytest.mark.parametrize("check", ["!url", "!url.startsWith( 'https://')", "url.length > 100"])
+def test_condition_that_does_not_check_the_server(check):
+    code = f"const {{ url }} = req.body;\nif ({check}) return;\nfetch(url);\n"
+    assert ids(code) == ["ZTG-JS-009"]
 
 
 def test_hook_end_to_end(tmp_path):

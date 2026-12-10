@@ -755,7 +755,6 @@ client.set_missing_host_key_policy(paramiko.RejectPolicy())
 [[case]]
 cwe = "CWE-601"
 name = "Flask redirect to a given address"
-gap = 138
 vulnerable = '''
 from flask import Flask, request, redirect
 

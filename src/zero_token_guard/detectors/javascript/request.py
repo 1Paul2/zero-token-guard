@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from zero_token_guard.detectors.common.views import Views, blank_brackets, call_arguments
+from zero_token_guard.detectors.javascript.checks import is_check
 from zero_token_guard.detectors.javascript.values import with_templates
 
 #: Parts of an Express-style request that the client controls.
@@ -36,8 +37,11 @@ def input_names(views: Views, source: re.Pattern[str] = REQUEST_INPUT) -> set[st
         value = blank_brackets(match.group("value"))
         if not source.search(value) or PATH_CHECK.search(value):
             continue
-        if FIXED_HOST.match(views.text[match.start("value") : match.end("value")]):
+        text = views.text[match.start("value") : match.end("value")]
+        if FIXED_HOST.match(text):
             continue  # `https://api.example.com/users/${req.params.id}`: only the path changes
+        if is_check(text):
+            continue  # `ALLOWED.includes(req.query.url) ? req.query.url : HOME`
         if match.group("name"):
             names.add(match.group("name"))
         for part in (match.group("names") or "").split(","):

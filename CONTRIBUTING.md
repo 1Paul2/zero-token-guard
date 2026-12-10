@@ -108,6 +108,8 @@ each family of weaknesses:
 - `injection.py`: input that runs as code, as a query or as a command (`sql.py` in JavaScript).
 - `html.py`: HTML written by a Python program (in JavaScript it is in `web.py`).
 - `web.py`: what a web application shows, opens and fetches, and how it is configured.
+- `redirects.py`: addresses that a JavaScript page sends the visitor to (in Python it is in
+  `web.py`).
 - `auth.py`: passwords, sessions and permissions.
 - `crypto.py`: encryption and certificates.
 - `leaks.py`: secrets and error details that end up in logs or answers.

@@ -9,6 +9,8 @@
   `httpx`, `urlopen`), unless the scheme and host are written in the code.
 - ZTG-PY-011 CSRF protection turned off: Django's `@csrf_exempt`, Flask-WTF's
   `WTF_CSRF_ENABLED = False`. Test and development settings are not reported.
+- ZTG-PY-017 A redirect to an address taken from the request
+  (`redirect(request.args.get("next"))`), unless it is a path of the site or it is checked.
 """
 
 from __future__ import annotations
@@ -56,6 +58,19 @@ CSRF_RULE = python_rule(
     "Cross-Site_Request_Forgery_Prevention_Cheat_Sheet",
 )
 
+REDIRECT_RULE = python_rule(
+    "ZTG-PY-017",
+    "Redirect to an address chosen by the user",
+    "CWE-601",
+    "A01",
+    "redirect only to paths of your site (url_for), or check the host of the address; in "
+    "Django use url_has_allowed_host_and_scheme",
+    "Unvalidated_Redirects_and_Forwards_Cheat_Sheet",
+)
+
+REDIRECT_CALLS = frozenset(
+    {"redirect", "HttpResponseRedirect", "HttpResponsePermanentRedirect", "RedirectResponse"}
+)
 #: Functions that read, write or delete the file at the path they get (first argument).
 FILE_FUNCTIONS = {
     "": frozenset({"open", "send_file", "FileResponse"}),
@@ -99,6 +114,12 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
     url = _url_argument(node, name, owner, context)
     if url is not None and not context.fixed_url(url) and context.from_request(url):
         context.report(SSRF_RULE, node)
+
+    if name in REDIRECT_CALLS:
+        address = node.args[0] if node.args else keyword_value(node, "url")
+        address = address or keyword_value(node, "location")
+        if context.from_request(address) and not context.stays_in_site(address):
+            context.report(REDIRECT_RULE, node)
 
     if (
         name == "run"

@@ -25,6 +25,7 @@ from zero_token_guard.detectors.common.views import (
     call_arguments,
     first_argument_end,
 )
+from zero_token_guard.detectors.javascript.checks import guarded_values
 from zero_token_guard.detectors.javascript.leaks import RESPONSE_CALL
 from zero_token_guard.detectors.javascript.request import (
     FIXED_HOST,
@@ -176,7 +177,7 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
         if FIXED_HOST.match(text[start:end]):
             continue
         inputs = input_names(views) if inputs is None else inputs
-        if carries_input(with_templates(views, start, end), inputs):
+        if carries_input(with_templates(views, start, end), inputs, guarded_values(views)):
             yield SSRF_RULE, match.start()
 
 

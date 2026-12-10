@@ -476,7 +476,6 @@ const answer = await fetch('/api/chat', { method: 'POST', body: JSON.stringify({
 [[case]]
 cwe = "CWE-601"
 name = "Express redirect to a given address"
-gap = 138
 vulnerable = '''
 app.get('/go', (req, res) => {
   res.redirect(req.query.next);

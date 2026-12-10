@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 17)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 18)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -687,6 +687,51 @@ def test_safe_tokens(code):
 )
 def test_token_that_does_not_expire(code):
     assert ids(f"import jwt\n{code}\n") == ["ZTG-PY-016"]
+
+
+# --- ZTG-PY-017 open redirect (#138) --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        flask_view("return redirect(request.args.get('next'))"),
+        flask_view("return redirect(request.args.get('next') or url_for('home'))"),
+        flask_view("url = request.form['next']\nreturn redirect(url, code=302)"),
+        flask_view("return redirect('https://' + request.args['host'])"),
+        flask_view("return redirect(f'https://example.com{name}')", "/go/<path:name>", "name"),
+        flask_view("url = request.args['next']\nif not url:\n    abort(400)\nreturn redirect(url)"),
+        django_view("return HttpResponseRedirect(request.GET['next'])"),
+        fastapi_view("next: str", "return RedirectResponse(url=next)"),
+    ],
+)
+def test_open_redirect(code):
+    assert ids(code) == ["ZTG-PY-017"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        flask_view("return redirect(url_for('home'))"),
+        flask_view("return redirect(url_for('login', next=request.args['next']))"),
+        flask_view("return redirect(url_for('login') + '?next=' + request.args['next'])"),
+        flask_view("return redirect(f'/users/{name}')", "/u/<name>", "name"),
+        flask_view("return redirect(f'https://example.com/users/{name}')", "/u/<name>", "name"),
+        flask_view("return redirect(request.url)"),
+        flask_view(
+            "url = request.args['next']\nif urlparse(url).netloc:\n    abort(400)\n"
+            "return redirect(url)"
+        ),
+        django_view(
+            "url = request.GET['next']\n"
+            "    if not url_has_allowed_host_and_scheme(url, HOSTS):\n        url = '/'\n"
+            "    return redirect(url)"
+        ),
+        fastapi_view("item: int", "return RedirectResponse(f'/items/{item}')"),
+    ],
+)
+def test_safe_redirects(code):
+    assert ids(code) == []
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

@@ -11,13 +11,21 @@ import re
 
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.detectors.common.views import Views
-from zero_token_guard.detectors.javascript import auth, crypto, injection, leaks, sql, web
+from zero_token_guard.detectors.javascript import (
+    auth,
+    crypto,
+    injection,
+    leaks,
+    redirects,
+    sql,
+    web,
+)
 from zero_token_guard.detectors.javascript.lexer import tokenize
 from zero_token_guard.detectors.javascript.rule import DETECTOR_NAME
 from zero_token_guard.findings import Finding
 
 JS_EXTENSIONS = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"})
-FAMILIES = (injection, sql, web, auth, crypto, leaks)
+FAMILIES = (injection, sql, web, redirects, auth, crypto, leaks)
 
 
 class JavaScriptRulesDetector(Detector):
