@@ -262,6 +262,11 @@ The hook only reports what it should, so silence usually has a reason:
 - **The file was skipped.** Files are not scanned when they are in an excluded folder
   (`node_modules`, `.venv`, `dist`, `build`, `.git` and similar), match `ignore` in the config,
   are larger than `max_file_size` (1 MB by default), or are binary.
+- The line has a Python syntax error, or syntax that is newer than the Python that runs the hook.
+  The code around that line is not checked, and the rest of the file is. `zero-token-guard scan`
+  says which line it is. The hook does not mention it to Claude, since a half-written file is
+  normal. If the broken line is the one that makes the code safe, such as the one that gives a
+  fixed value to a variable, the next lines may be reported until it is fixed.
 - **A `ztg-ignore` comment** on the line or the line above names that rule.
 - **There is no rule for it.** The hook checks common, well-known mistakes, not everything.
   [rules.md](rules.md) lists what is checked.

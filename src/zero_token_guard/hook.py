@@ -186,6 +186,9 @@ def main(
         warnings = [config.warning()] if config.problems else []
         if result.errors:
             warnings.append(f"some checks did not run ({', '.join(result.errors)})")
+        if result.broken:
+            # Normal while a file is half written, so Claude is not told: it costs no tokens.
+            warnings.append(f"syntax error in {len(result.broken)} file(s), checked in part")
         if warnings:
             _warn(out, "; ".join(warnings))
         return EXIT_OK
