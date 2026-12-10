@@ -533,7 +533,6 @@ app.use(cors({ origin: 'https://app.example.com', credentials: true }));
 [[case]]
 cwe = "CWE-1321"
 name = "deep merge of the body"
-gap = 147
 vulnerable = '''
 function merge(target, source) {
   for (const key in source) {
@@ -557,7 +556,6 @@ app.post('/settings', (req, res) => {
 [[case]]
 cwe = "CWE-1333"
 name = "regular expression written by the user"
-gap = 147
 vulnerable = '''
 app.get('/search', (req, res) => {
   const pattern = new RegExp(req.query.q);

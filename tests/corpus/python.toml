@@ -958,7 +958,6 @@ def login(user, password):
 [[case]]
 cwe = "CWE-1333"
 name = "regular expression written by the user"
-gap = 147
 vulnerable = '''
 import re
 from flask import request

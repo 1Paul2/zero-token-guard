@@ -8,6 +8,8 @@
 - ZTG-PY-005 `pickle` / `marshal` / `dill` loads, and `yaml.load` without a safe loader.
 - ZTG-PY-013 A template whose text has input (`render_template_string("<h1>" + name)`):
   Jinja2 and Mako run what is between `{{ }}`. The input must be a variable of the template.
+- ZTG-PY-021 A regular expression written by the user (`re.search(request.args["q"], text)`): a
+  short text can keep the server busy for minutes.
 """
 
 from __future__ import annotations
@@ -62,6 +64,18 @@ TEMPLATE_RULE = python_rule(
     "Injection_Prevention_Cheat_Sheet",
 )
 
+REGEX_RULE = python_rule(
+    "ZTG-PY-021",
+    "Regular expression written by the user",
+    "CWE-1333",
+    "A05",
+    "search the text with the operator in, or escape the value with re.escape first",
+    "Denial_of_Service_Cheat_Sheet",
+)
+
+REGEX_FUNCTIONS = frozenset(
+    {"compile", "search", "match", "fullmatch", "findall", "finditer", "split", "sub", "subn"}
+)
 SQL_METHODS = frozenset(
     {"execute", "executemany", "executescript", "mogrify", "raw", "read_sql", "read_sql_query"}
 )
@@ -120,6 +134,10 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
     elif name in SHELL_FUNCTIONS.get(owner, ()) and first is not None:
         if not _is_constant_command(first):
             context.report(SHELL_RULE, node)
+
+    if name in REGEX_FUNCTIONS and owner in {"re", "regex"}:
+        if context.from_request(first or keyword_value(node, "pattern")):
+            context.report(REGEX_RULE, node)
 
     text = _template_text(node, name, owner, context)
     if text is not None and (context.builds_string(text) or context.from_request(text)):

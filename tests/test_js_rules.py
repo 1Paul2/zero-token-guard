@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 16)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 18)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -798,6 +798,58 @@ def test_archive_entry_written_anywhere(code):
 )
 def test_safe_archives(code):
     assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-016 regular expression written by the user (#147) -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("const pattern = new RegExp(req.query.q);", ["ZTG-JS-016"]),
+        ("const { q } = req.query;\nconst pattern = new RegExp(q, 'i');", ["ZTG-JS-016"]),
+        ("const pattern = RegExp(`^${req.params.name}`);", ["ZTG-JS-016"]),
+        ("const pattern = new RegExp(escapeRegExp(req.query.q), 'i');", []),
+        ("const q = escapeRegExp(req.query.q);\nconst pattern = new RegExp(q);", []),
+        ("new RegExp(req.query.q.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'));", []),
+        ("const pattern = new RegExp('^[a-z]+$');\npattern.test(req.query.q);", []),
+        ("const pattern = new RegExp(options.pattern);", []),
+    ],
+)
+def test_regular_expression_from_input(code, expected):
+    assert ids(code + "\n") == expected
+
+
+# --- ZTG-JS-017 prototype pollution (#147) --------------------------------------------------
+
+MERGE = (
+    "function merge(target, source) {\n  for (const key in source) {\n    CHECK\n"
+    "    if (typeof source[key] === 'object') merge(target[key], source[key]);\n"
+    "    else target[key] = source[key];\n  }\n}\n"
+)
+ARROW = (
+    "const extend = (a, b) => {\n  Object.keys(b).forEach((k) => {\n"
+    "    a[k] = isObject(b[k]) ? extend(a[k], b[k]) : b[k];\n  });\n  return a;\n};\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        (MERGE + "merge(settings, req.body);", ["ZTG-JS-017"]),
+        (ARROW + "const { data } = req.body;\nextend(settings, data);", ["ZTG-JS-017"]),
+        ("const { a, b } = req.body;\ndata[a][b] = 1;", ["ZTG-JS-017"]),
+        ("data[req.params.a][req.params.b] = req.body.value;", ["ZTG-JS-017"]),
+        (MERGE.replace("CHECK", "if (key === '__proto__') continue;") + "merge(s, req.body);", []),
+        (MERGE + "merge(settings, defaults);", []),
+        ("data[user.id][req.params.b] = 1;", []),
+        ("const { a, b } = req.body;\nif (!FIELDS.includes(a)) return;\ndata[a][b] = 1;", []),
+        ("const { a, b } = req.body;\nconst same = data[a][b] === 1;", []),
+        ("Object.assign(settings, req.body);", []),
+    ],
+)
+def test_prototype_pollution(code, expected):
+    assert ids(code + "\n") == expected
 
 
 def test_hook_end_to_end(tmp_path):

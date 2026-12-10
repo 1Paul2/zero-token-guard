@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 21)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 22)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -807,6 +807,26 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 )
 def test_ai_models(code, expected):
     assert ids(f"{code}\n") == expected
+
+
+# --- ZTG-PY-021 regular expression written by the user (#147) -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        (flask_view("re.search(request.args['q'], text)"), ["ZTG-PY-021"]),
+        (flask_view("q = request.args['q']\nre.compile(f'.*{q}.*')"), ["ZTG-PY-021"]),
+        (fastapi_view("q: str", "return re.findall(q, text)"), ["ZTG-PY-021"]),
+        (flask_view("re.search(re.escape(request.args['q']), text)"), []),
+        (flask_view("q = re.escape(request.args['q'])\nre.compile(f'.*{q}.*')"), []),
+        (flask_view("re.search('[a-z]+', request.args['q'])"), []),
+        (flask_view("index.search(request.args['q'])"), []),
+        ("def find(pattern, text):\n    return re.search(pattern, text)\n", []),
+    ],
+)
+def test_regular_expression_from_input(code, expected):
+    assert ids(code) == expected
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------
