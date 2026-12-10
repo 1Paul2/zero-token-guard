@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 11)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 12)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -585,6 +585,55 @@ def test_ssrf_reported(code):
 )
 def test_ssrf_not_reported(code):
     assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-011 passwords with a fast hash (#133) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "crypto.createHash('md5').update(password).digest('hex');",
+        "createHash('sha256').update(salt + req.body.password).digest('hex');",
+        "crypto.createHash('sha512').update(`${salt}${user.password}`).digest('hex');",
+        "const hash = crypto.createHash('sha1');\nhash.update(password);",
+        "const stored = md5(password);",
+        "const stored = CryptoJS.SHA256(password).toString();",
+        "await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password));",
+        "const stored = await bcrypt.hash(password, 5);",
+        "const ROUNDS = 4;\nconst stored = bcrypt.hashSync(password, ROUNDS);",
+        "const salt = await bcrypt.genSalt(8);",
+        "crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512');",
+    ],
+)
+def test_password_with_a_fast_hash(code):
+    assert ids(code + "\n") == ["ZTG-JS-011"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "crypto.createHash('md5').update(body).digest('hex');",
+        "crypto.createHash('sha256').update(token).digest('hex');",  # a long random value
+        "crypto.createHash('sha256').update(user.passwordHash).digest('hex');",
+        "function md5(password) {\n  return slow(password);\n}",
+        "const stored = await bcrypt.hash(password, 12);",
+        "const stored = await bcrypt.hash(password, rounds);",
+        "bcrypt.hash(createHash('sha256').update(password).digest('base64'), 12);",
+        "crypto.pbkdf2Sync(password, salt, 600000, 64, 'sha512');",
+        "crypto.scryptSync(password, salt, 64);",
+        "const digest = createHash('sha1').update(password).digest('hex');\n"
+        "fetch(`https://api.pwnedpasswords.com/range/${digest.slice(0, 5)}`);",
+        "// crypto.createHash('md5').update(password)",
+        "function token(password, scramble) {\n  return xor(sha1(password), scramble);\n}",
+    ],
+)
+def test_safe_password_hashes(code):
+    assert ids(code + "\n") == []
+
+
+def test_few_rounds_are_normal_in_tests():
+    assert ids("const stored = bcrypt.hashSync(password, 1);\n", "tests/login.js") == []
 
 
 def test_hook_end_to_end(tmp_path):

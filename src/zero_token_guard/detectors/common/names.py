@@ -11,6 +11,12 @@ SECRET_WORDS = frozenset(
 )  # fmt: skip
 #: Two-word endings that hold a secret: `api_key`, `SECRET_KEY`, `privateKey`.
 SECRET_PAIRS = frozenset({("api", "key"), ("secret", "key"), ("private", "key"), ("access", "key")})
+PASSWORD_WORDS = frozenset({"password", "passwd", "pwd", "passphrase", "passcode"})
+#: `password_bytes` is still the password.
+FORMAT_WORDS = frozenset({"bytes", "str", "string", "text", "encoded", "raw", "plain"})
+#: Names in the code of a protocol that fixes the hash, such as the login of MySQL or HTTP Digest:
+#: the password is hashed to answer a server, not to store it.
+PROTOCOL_NAME = re.compile(r"scramble|nonce|challenge|realm", re.IGNORECASE)
 WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 
 
@@ -21,3 +27,11 @@ def is_secret_name(name: str) -> bool:
     if not words:
         return False
     return words[-1] in SECRET_WORDS or tuple(words[-2:]) in SECRET_PAIRS
+
+
+def is_password_name(name: str) -> bool:
+    """`password`, `user_password`, `passwordBytes`: yes. `password_hash`, `token`: no."""
+    words = [w.casefold() for w in WORD.findall(name)]
+    while len(words) > 1 and words[-1] in FORMAT_WORDS:
+        words.pop()
+    return bool(words) and words[-1] in PASSWORD_WORDS

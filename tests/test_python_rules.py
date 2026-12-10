@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 14)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 15)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -579,6 +579,64 @@ def test_upload_saved_with_the_name_of_the_client():
 )
 def test_async_drivers_and_commands(code, expected):
     assert ids(f"async def run(conn, name):\n    {code}\n") == expected
+
+
+# --- ZTG-PY-014 passwords with a fast hash (#133) -------------------------------------------
+
+
+def store(*lines, before="import hashlib, bcrypt"):
+    return f"{before}\n\ndef store(user, password, salt):\n" + "".join(f"    {x}\n" for x in lines)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        store("return hashlib.md5(password.encode()).hexdigest()"),
+        store("return hashlib.sha512(f'{salt}{password}'.encode()).hexdigest()"),
+        store("return hashlib.new('sha256', user.password.encode()).hexdigest()"),
+        store("h = hashlib.sha1()", "h.update(password.encode())", "return h.hexdigest()"),
+        store("return md5(password.encode())", before="from hashlib import md5"),
+        store("return bcrypt.hashpw(password, bcrypt.gensalt(4))"),
+        store("return hashlib.pbkdf2_hmac('sha256', password, salt, 1000)"),
+        store(
+            "return hashlib.pbkdf2_hmac('sha256', password, salt, N)",
+            before="import hashlib\nN = 99",
+        ),
+        # bcrypt in the same file does not make MD5 good.
+        store("bcrypt.hashpw(password, salt)", "return hashlib.md5(password).hexdigest()"),
+    ],
+)
+def test_password_with_a_fast_hash(code):
+    assert ids(code, "app.py") == ["ZTG-PY-014"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        store("return hashlib.md5(user.avatar).hexdigest()"),
+        store("return hashlib.sha256(user.token.encode()).hexdigest()"),  # a long random value
+        store("return hashlib.sha256(user.password_hash.encode()).hexdigest()"),
+        store("return hashlib.md5(password, usedforsecurity=False).hexdigest()"),
+        store("return hashlib.scrypt(password, salt=salt, n=2**14, r=8, p=1)"),
+        store("return hashlib.pbkdf2_hmac('sha256', password, salt, 600_000)"),
+        store("return bcrypt.hashpw(password, bcrypt.gensalt())"),
+        store("return bcrypt.hashpw(hashlib.sha256(password).digest(), bcrypt.gensalt(12))"),
+        store(
+            "digest = hashlib.sha1(password.encode()).hexdigest()",
+            "return requests.get('https://api.pwnedpasswords.com/range/' + digest[:5])",
+        ),
+        store("return md5(password)", before="from project.tools import md5"),
+        "import hashlib\ndef digest(user, realm, password):\n"
+        "    return hashlib.md5(f'{user}:{realm}:{password}'.encode()).hexdigest()\n",
+    ],
+)
+def test_safe_password_hashes(code):
+    assert ids(code, "app.py") == []
+
+
+def test_few_rounds_are_normal_in_tests():
+    code = store("return bcrypt.hashpw(password, bcrypt.gensalt(4))")
+    assert ids(code, "tests/conftest.py") == []
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

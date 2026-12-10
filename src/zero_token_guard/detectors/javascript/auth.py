@@ -1,0 +1,115 @@
+"""Rules for passwords, sessions and permissions.
+
+- ZTG-JS-011 A password stored with a fast hash (`createHash('md5').update(password)`, also
+  SHA-256 and SHA-512), bcrypt with few rounds, or PBKDF2 with few iterations.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+
+from zero_token_guard.detectors.common.files import for_development
+from zero_token_guard.detectors.common.names import PROTOCOL_NAME, is_password_name
+from zero_token_guard.detectors.common.views import Views, call_arguments, split_values
+from zero_token_guard.detectors.javascript.rule import js_rule
+from zero_token_guard.detectors.javascript.values import CHAIN, with_templates
+from zero_token_guard.rules import Rule
+
+PASSWORD_RULE = js_rule(
+    "ZTG-JS-011",
+    "Password stored with a fast hash",
+    "CWE-916",
+    "A04",
+    "use a slow hash made for passwords: argon2, bcrypt (12 rounds) or crypto.scrypt",
+    "Password_Storage_Cheat_Sheet",
+)
+
+FAST_HASH = r"(?:md5|sha-?1|sha-?(?:224|256|384|512))"
+#: `crypto.createHash('md5').update(`
+NODE_HASH = re.compile(
+    rf"""\bcreateHash\s*\(\s*['"`](?P<hash>{FAST_HASH})['"`]\s*\)\s*\.\s*update\s*\(""",
+    re.IGNORECASE,
+)
+#: `const hash = crypto.createHash('md5')`, and later `hash.update(password)`.
+HASH_VARIABLE = re.compile(
+    r"\b(?:const|let|var)\s+(?P<name>[\w$]+)\s*=\s*(?:[\w$]+\s*\.\s*)?createHash"
+    rf"""\s*\(\s*['"`](?P<hash>{FAST_HASH})['"`]\s*\)\s*(?:;|\n)""",
+    re.IGNORECASE,
+)
+#: `md5(password)`, `CryptoJS.SHA256(password)`; not `function md5(password) {`.
+HASH_FUNCTION = re.compile(
+    rf"(?<![\w$.])(?<!function )(?:CryptoJS\s*\.\s*)?(?P<hash>{FAST_HASH})\s*\(", re.IGNORECASE
+)
+#: `crypto.subtle.digest('SHA-256', new TextEncoder().encode(password))`
+WEB_HASH = re.compile(
+    rf"""\bsubtle\s*\.\s*digest\s*\(\s*['"`](?P<hash>{FAST_HASH})['"`]\s*,""", re.IGNORECASE
+)
+#: Libraries that store a password well. SHA-256 before bcrypt is a known way to accept long
+#: passwords, so it is not reported next to one of these.
+SLOW_HASH = re.compile(r"\b(?:bcrypt\w*|argon2\w*|scrypt(?:Sync)?|pbkdf2(?:Sync)?)\b")
+OLD_HASH = re.compile(r"md5|sha-?1$", re.IGNORECASE)
+#: Calls with a cost, where it is among the arguments, and the minimum accepted.
+COSTS = (
+    (re.compile(r"\bbcrypt(?:js)?\s*\.\s*(?:hash|hashSync)\s*\("), 1, 10),
+    (re.compile(r"\bbcrypt(?:js)?\s*\.\s*(?:genSalt|genSaltSync)\s*\("), 0, 10),
+    (re.compile(r"(?<![\w$])pbkdf2(?:Sync)?\s*\("), 2, 100_000),
+)
+
+
+def find(views: Views) -> Iterator[tuple[Rule, int]]:
+    yield from _fast_hashes(views)
+    if not for_development(views.path):
+        for pattern, index, minimum in COSTS:
+            for match in pattern.finditer(views.code):
+                span = call_arguments(views, match.end())
+                arguments = split_values(views, *span) if span else []
+                if len(arguments) > index:
+                    cost = _number(views, views.code[slice(*arguments[index])].strip())
+                    if cost is not None and cost < minimum:
+                        yield PASSWORD_RULE, match.start()
+
+
+def _fast_hashes(views: Views) -> Iterator[tuple[Rule, int]]:
+    if PROTOCOL_NAME.search(views.code):
+        return
+    found = [
+        *NODE_HASH.finditer(views.text),
+        *WEB_HASH.finditer(views.text),
+        *HASH_FUNCTION.finditer(views.code),
+    ]
+    calls = [(match.group("hash"), match) for match in found]
+    for variable in HASH_VARIABLE.finditer(views.text):
+        update = re.compile(rf"(?<![\w$.]){re.escape(variable.group('name'))}\s*\.\s*update\s*\(")
+        calls += [(variable.group("hash"), m) for m in update.finditer(views.code, variable.end())]
+    for name, match in calls:
+        span = call_arguments(views, match.end())
+        if span is None or not _mentions_password(with_templates(views, *span)):
+            continue
+        if OLD_HASH.match(name):
+            # The service that looks for leaked passwords asks for SHA-1.
+            accepted = "1" in name and "pwned" in views.text.casefold()
+        else:
+            accepted = SLOW_HASH.search(views.code)
+        if not accepted:
+            yield PASSWORD_RULE, match.start()
+
+
+def _mentions_password(code: str) -> bool:
+    """`password`, `req.body.password`, `salt + user.pwd`; not `hashPassword(...)`."""
+    for match in CHAIN.finditer(code):
+        after = code[match.end() :].lstrip()
+        names = re.split(r"\s*\??\.\s*", match.group(0))
+        if after.startswith("("):
+            names = names[:-1]  # the last one is a function: `password.trim()`
+        if names and is_password_name(names[-1]):
+            return True
+    return False
+
+
+def _number(views: Views, code: str) -> int | None:
+    """A number written in the code, or a constant that keeps one: `const ROUNDS = 5`."""
+    if re.fullmatch(r"[A-Za-z_$][\w$]*", code):
+        declared = re.search(rf"\bconst\s+{re.escape(code)}\s*=\s*([\d_]+)\s*(?:;|\n)", views.code)
+        code = declared.group(1) if declared else ""
+    return int(code.replace("_", "")) if re.fullmatch(r"\d[\d_]*", code) else None

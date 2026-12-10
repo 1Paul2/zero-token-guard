@@ -368,7 +368,6 @@ for (const entry of zip.getEntries()) {
 [[case]]
 cwe = "CWE-916"
 name = "password stored with MD5"
-gap = 133
 vulnerable = '''
 const crypto = require('crypto');
 

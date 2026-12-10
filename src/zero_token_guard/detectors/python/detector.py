@@ -9,14 +9,14 @@ from __future__ import annotations
 import ast
 
 from zero_token_guard.detectors.base import PYTHON_EXTENSIONS, Detector, SourceFile
-from zero_token_guard.detectors.python import crypto, html, injection, leaks, web
+from zero_token_guard.detectors.python import auth, crypto, html, injection, leaks, web
 from zero_token_guard.detectors.python.context import Context, Scope
 from zero_token_guard.detectors.python.nodes import imported_modules, name_of, owner_of
 from zero_token_guard.detectors.python.routes import request_parameters, safe_fields
 from zero_token_guard.detectors.python.rule import DETECTOR_NAME
 from zero_token_guard.findings import Finding
 
-FAMILIES = (injection, html, web, crypto, leaks)
+FAMILIES = (injection, html, web, auth, crypto, leaks)
 
 
 def _checks(moment: str) -> list:
@@ -97,6 +97,7 @@ class _Visitor(ast.NodeVisitor):
             check(node, self.context)
 
     def visit_Module(self, node: ast.Module) -> None:
+        self.context.tree = node
         self.context.modules = imported_modules(node)
         self.context.class_definitions = {
             statement.name: statement

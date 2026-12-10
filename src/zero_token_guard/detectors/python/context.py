@@ -11,6 +11,7 @@ import ast
 import re
 from pathlib import Path
 
+from zero_token_guard.detectors.common.files import for_development
 from zero_token_guard.detectors.python.checks import checked_names, dotted
 from zero_token_guard.detectors.python.nodes import is_constant, name_chain, name_of
 from zero_token_guard.findings import Finding
@@ -33,8 +34,6 @@ KEEPING_CALLS = frozenset(
         "get_json", "strip", "lower", "urljoin", "with_name", "with_suffix",
     }
 )  # fmt: skip
-#: Files and config classes for tests or local development, where CSRF may be off.
-NON_PRODUCTION_WORDS = ("test", "dev", "local", "debug", "example", "sample")
 #: A URL whose scheme and host are written in the code: only the path can change.
 FIXED_HOST = re.compile(r"^[a-z][a-z0-9+.\-]*://[^/{}]+/", re.IGNORECASE)
 #: How deep `name = <expr>` assignments are followed when looking for string building.
@@ -103,6 +102,8 @@ class Context:
         self.path = path
         self.findings: list[Finding] = []
         self.scopes = [Scope()]
+        self.tree = ast.Module([], [])
+        self._called: set[str] | None = None
         #: Names of the modules that the file imports (`flask`, `jinja2`).
         self.modules: set[str] = set()
         #: Classes that the file defines (`class Body(BaseModel)`).
@@ -258,10 +259,33 @@ class Context:
 
     # --- the file and the findings ---
 
+    def called_names(self) -> set[str]:
+        """The functions that the file calls: `bcrypt.hashpw(...)` -> "hashpw"."""
+        if self._called is None:
+            calls = [node for node in ast.walk(self.tree) if isinstance(node, ast.Call)]
+            self._called = {name_of(call.func) for call in calls}
+        return self._called
+
+    def has_name(self, pattern: re.Pattern[str]) -> bool:
+        """A variable or a parameter of the file has a name like this."""
+        return any(
+            pattern.search(node.arg if isinstance(node, ast.arg) else node.id)
+            for node in ast.walk(self.tree)
+            if isinstance(node, ast.arg | ast.Name)
+        )
+
+    def mentions(self, word: str) -> bool:
+        """A text of the file has this word (in lower case)."""
+        return any(
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and word in node.value.casefold()
+            for node in ast.walk(self.tree)
+        )
+
     def in_non_production_file(self) -> bool:
         """The file or the class around the node is for tests or local development."""
-        places = [*(p.casefold() for p in self.path.parts[-3:]), *map(str.casefold, self.classes)]
-        return any(word in place for place in places for word in NON_PRODUCTION_WORDS)
+        return for_development(self.path, self.classes)
 
     def report(self, rule: Rule, node: ast.AST) -> None:
         line = getattr(node, "lineno", 1)

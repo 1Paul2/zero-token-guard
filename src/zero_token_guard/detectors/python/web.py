@@ -16,6 +16,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from zero_token_guard.detectors.common.files import NON_PRODUCTION_WORDS
 from zero_token_guard.detectors.python.context import Context
 from zero_token_guard.detectors.python.nodes import is_constant, is_on, keyword_value, name_of
 from zero_token_guard.detectors.python.rule import python_rule
@@ -85,8 +86,6 @@ HTTP_CLIENT_METHODS = frozenset(
 CSRF_SETTINGS = frozenset({"WTF_CSRF_ENABLED", "WTF_CSRF_CHECK_DEFAULT"})
 #: `run(debug=True)` of these is not Flask's debugger (`asyncio.run(main(), debug=True)`).
 OTHER_RUNNERS = frozenset({"asyncio", "uvicorn", "subprocess", "trio", "anyio"})
-#: Settings files where DEBUG = True is fine.
-DEV_SETTINGS_WORDS = ("dev", "local", "test", "debug", "example", "sample")
 
 
 def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
@@ -216,4 +215,4 @@ def _is_production_settings(path: Path) -> bool:
     ) or any(part in {"settings", "config"} for part in parts[:-1])
     if not looks_like_settings:
         return False
-    return not any(word in part for part in parts for word in DEV_SETTINGS_WORDS)
+    return not any(word in part for part in parts for word in NON_PRODUCTION_WORDS)

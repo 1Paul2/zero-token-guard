@@ -603,7 +603,6 @@ def share(path):
 [[case]]
 cwe = "CWE-916"
 name = "password stored with MD5"
-gap = 133
 vulnerable = '''
 import hashlib
 
@@ -620,7 +619,6 @@ def checksum(data):
 [[case]]
 cwe = "CWE-916"
 name = "password stored with SHA-256"
-gap = 133
 vulnerable = '''
 import hashlib
 
