@@ -289,7 +289,6 @@ def load(data):
 [[case]]
 cwe = "CWE-502"
 name = "torch.load() without weights_only"
-gap = 145
 vulnerable = '''
 import torch
 
@@ -306,7 +305,6 @@ def load(path):
 [[case]]
 cwe = "CWE-829"
 name = "Hugging Face model that runs its own code"
-gap = 145
 vulnerable = '''
 from transformers import AutoModel
 

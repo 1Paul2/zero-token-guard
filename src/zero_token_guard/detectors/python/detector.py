@@ -9,14 +9,14 @@ from __future__ import annotations
 import ast
 
 from zero_token_guard.detectors.base import PYTHON_EXTENSIONS, Detector, SourceFile
-from zero_token_guard.detectors.python import auth, crypto, html, injection, leaks, web
+from zero_token_guard.detectors.python import auth, crypto, html, injection, leaks, models, web
 from zero_token_guard.detectors.python.context import Context, Scope
 from zero_token_guard.detectors.python.nodes import imported_modules, name_of, owner_of
 from zero_token_guard.detectors.python.routes import request_parameters, safe_fields
 from zero_token_guard.detectors.python.rule import DETECTOR_NAME
 from zero_token_guard.findings import Finding
 
-FAMILIES = (injection, html, web, auth, crypto, leaks)
+FAMILIES = (injection, html, web, auth, crypto, leaks, models)
 
 
 def _checks(moment: str) -> list:

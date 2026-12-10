@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (68 rules)
+### Checks (70 rules)
 
 - **Secrets** (24 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, `.env` files, secrets with a
@@ -46,13 +46,14 @@ The first version people can install and use (`pip install zero-token-guard`).
 - **Dependencies** (4 rules): packages that do not exist (hallucinated), very new packages,
   names one typo away from a popular package, and pinned versions with known
   vulnerabilities from the public OSV database.
-- **Python** (18 rules, using `ast`): SQL injection, code injection, OS command injection,
+- **Python** (20 rules, using `ast`): SQL injection, code injection, OS command injection,
   TLS verification turned off, unsafe deserialization, debug mode left on (Django settings
   and Flask `app.run(debug=True)`), secrets in logs, tracebacks sent to the client, path
   traversal, server-side request forgery, open redirects, CSRF protection turned off, HTML
   with request data, template injection, passwords stored with a fast hash, session tokens
-  (JWT) without a checked signature, tar archives extracted without a filter and, with
-  medium severity, session tokens without an expiry.
+  (JWT) without a checked signature, tar archives extracted without a filter, AI models that
+  can run code when they are loaded and, with medium severity, session tokens without an
+  expiry.
 - **JavaScript and TypeScript** (15 rules): code injection, cross-site scripting, OS command
   injection, SQL injection (template strings and `+`), TLS verification turned off, secrets
   in logs, error stacks sent to the client, path traversal, server-side request forgery,

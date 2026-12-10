@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 19)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 21)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -778,6 +778,35 @@ def test_archive_without_a_filter(code):
 )
 def test_safe_archives(code):
     assert ids(code) == []
+
+
+# --- ZTG-PY-019 and ZTG-PY-020 AI models (#145) ---------------------------------------------
+
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("torch.load(path, weights_only=False)", ["ZTG-PY-019"]),
+        ("np.load(path, allow_pickle=True)", ["ZTG-PY-019"]),
+        ("joblib.load(path)", ["ZTG-PY-019"]),
+        ("keras.models.load_model(path, safe_mode=False)", ["ZTG-PY-019"]),
+        ("keras.config.enable_unsafe_deserialization()", ["ZTG-PY-019"]),
+        ("AutoModel.from_pretrained(name, trust_remote_code=True)", ["ZTG-PY-020"]),
+        ("pipeline(model=name, trust_remote_code=True, revision='main')", ["ZTG-PY-020"]),
+        ("torch.load(path)", []),  # weights_only is on by default since version 2.6
+        ("torch.load(path, weights_only=True)", []),
+        ("np.load(path)", []),
+        ("joblib.load('models/prices.joblib')", []),  # a file of the project
+        ("json.load(path)", []),
+        ("AutoModel.from_pretrained(name)", []),
+        ("AutoModel.from_pretrained(name, trust_remote_code=False)", []),
+        (f"AutoModel.from_pretrained(n, trust_remote_code=True, revision='{COMMIT}')", []),
+    ],
+)
+def test_ai_models(code, expected):
+    assert ids(f"{code}\n") == expected
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

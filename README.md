@@ -324,7 +324,7 @@ pairs of vulnerable and safe programs.
 | A05 Injection | Covered | [10 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×5 |
 | A06 Insecure Design | Out of scope | A flaw in the plan of the app (threat model, business limits), not in a line |
 | A07 Authentication Failures | Covered | [27 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×2, ZTG-SEC ×23 |
-| A08 Software or Data Integrity Failures | Covered | [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization) |
+| A08 Software or Data Integrity Failures | Covered | [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization), [ZTG-PY-019](docs/rules.md#ztg-py-019-ai-model-that-can-run-code-when-it-is-loaded), [ZTG-PY-020](docs/rules.md#ztg-py-020-ai-model-that-brings-its-own-program) |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client) |
 
@@ -346,7 +346,7 @@ pairs of vulnerable and safe programs.
 | 12 | CWE-434 Unrestricted upload of dangerous files | Out of scope | Depends on how the server stores and serves the file; a client file name in a path is reported as CWE-22 |
 | 13 | CWE-476 NULL pointer dereference | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 14 | CWE-121 Stack-based buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
-| 15 | CWE-502 Deserialization of untrusted data | Covered | [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization) |
+| 15 | CWE-502 Deserialization of untrusted data | Covered | [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization), [ZTG-PY-019](docs/rules.md#ztg-py-019-ai-model-that-can-run-code-when-it-is-loaded) |
 | 16 | CWE-122 Heap-based buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 17 | CWE-863 Incorrect authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 18 | CWE-20 Improper input validation | Out of scope | A whole family of checks, not one line; its concrete cases (injection, path traversal, SSRF) have rules |
