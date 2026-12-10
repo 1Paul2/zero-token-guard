@@ -83,8 +83,15 @@ Add your result to the table at the end of that page, especially on macOS or Lin
   warning; a crash of zero-token-guard must never break the user's session.
 - **Every new rule ships with tests**: at least one vulnerable example it must catch and one
   safe example it must not flag. False positives get the tool uninstalled.
-  Then run `python scripts/generate_docs.py` to update `docs/rules.md`; a test fails while
-  the page is out of date.
+  Then run `python scripts/generate_docs.py` to update `docs/rules.md` and
+  `docs/detection.md`; a test fails while a page is out of date.
+- **Closing a known gap**: when a change makes the tool find a case of
+  [`tests/corpus/`](tests/corpus/) that was marked with `gap`, remove the mark. A test asks for
+  it. Add the variants you thought of as new cases.
+- **New rules on real code**: run `python scripts/measure_projects.py --show` before and after
+  the change. It scans well-known projects, where nearly every report is a false positive. If
+  the new reports are right, accept the numbers with `--update` and explain them in the pull
+  request.
 - **Never print full secrets** (mask them) and never send user code over the network.
 - **Cross-platform.** Think about Windows paths (backslashes, spaces) and UTF-8.
 - **Code, comments and documentation in English.** The one exception is `README.es.md`, the

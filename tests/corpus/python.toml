@@ -1,0 +1,992 @@
+# Python cases. Format: tests/corpus/README.md
+language = "Python"
+path = "app.py"
+
+# --- SQL injection ----------------------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-89"
+name = "sqlite3, f-string"
+vulnerable = '''
+def find(cur, name):
+    cur.execute(f"SELECT * FROM users WHERE name = '{name}'")
+'''
+safe = '''
+def find(cur, name):
+    cur.execute("SELECT * FROM users WHERE name = ?", (name,))
+'''
+
+[[case]]
+cwe = "CWE-89"
+name = "query built in a variable"
+vulnerable = '''
+def find(cur, where):
+    query = "SELECT * FROM users WHERE " + where
+    cur.execute(query)
+'''
+safe = '''
+def find(cur, name):
+    query = "SELECT * FROM users " + "WHERE name = %s"
+    cur.execute(query, (name,))
+'''
+
+[[case]]
+cwe = "CWE-89"
+name = "SQLAlchemy text()"
+vulnerable = '''
+from sqlalchemy import text
+
+def find(session, name):
+    return session.execute(text(f"SELECT * FROM users WHERE name = '{name}'"))
+'''
+safe = '''
+from sqlalchemy import text
+
+def find(session, name):
+    return session.execute(text("SELECT * FROM users WHERE name = :name"), {"name": name})
+'''
+
+[[case]]
+cwe = "CWE-89"
+name = "Django raw()"
+vulnerable = '''
+def find(name):
+    return User.objects.raw("SELECT * FROM users WHERE name = '%s'" % name)
+'''
+safe = '''
+def find(name):
+    return User.objects.raw("SELECT * FROM users WHERE name = %s", [name])
+'''
+
+[[case]]
+cwe = "CWE-89"
+name = "asyncpg fetch()"
+gap = 130
+vulnerable = '''
+async def find(conn, name):
+    return await conn.fetch(f"SELECT * FROM users WHERE name = '{name}'")
+'''
+safe = '''
+async def find(conn, name):
+    return await conn.fetch("SELECT * FROM users WHERE name = $1", name)
+'''
+
+# --- cross-site scripting ---------------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-79"
+name = "Flask view that returns HTML"
+gap = 128
+vulnerable = '''
+from flask import Flask, request
+
+app = Flask(__name__)
+
+@app.route("/hi")
+def hi():
+    name = request.args.get("name")
+    return f"<h1>Hi {name}</h1>"
+'''
+safe = '''
+from flask import Flask, request
+from markupsafe import escape
+
+app = Flask(__name__)
+
+@app.route("/hi")
+def hi():
+    name = escape(request.args.get("name"))
+    return f"<h1>Hi {name}</h1>"
+'''
+
+[[case]]
+cwe = "CWE-79"
+name = "Django mark_safe()"
+gap = 128
+vulnerable = '''
+from django.utils.safestring import mark_safe
+
+def show(request):
+    return mark_safe("<b>" + request.GET["q"] + "</b>")
+'''
+safe = '''
+from django.utils.html import format_html
+
+def show(request):
+    return format_html("<b>{}</b>", request.GET["q"])
+'''
+
+[[case]]
+cwe = "CWE-79"
+name = "Django HttpResponse"
+gap = 128
+vulnerable = '''
+from django.http import HttpResponse
+
+def show(request):
+    return HttpResponse("<b>" + request.GET["q"] + "</b>")
+'''
+safe = '''
+from django.http import JsonResponse
+
+def show(request):
+    return JsonResponse({"q": request.GET["q"]})
+'''
+
+[[case]]
+cwe = "CWE-1336"
+name = "Flask render_template_string()"
+gap = 129
+vulnerable = '''
+from flask import Flask, request, render_template_string
+
+app = Flask(__name__)
+
+@app.route("/hi")
+def hi():
+    return render_template_string("<h1>Hi " + request.args["name"] + "</h1>")
+'''
+safe = '''
+from flask import Flask, request, render_template_string
+
+app = Flask(__name__)
+
+@app.route("/hi")
+def hi():
+    return render_template_string("<h1>Hi {{ name }}</h1>", name=request.args["name"])
+'''
+
+# --- commands and code ------------------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-78"
+name = "subprocess with shell=True"
+vulnerable = '''
+import subprocess
+
+def ping(host):
+    subprocess.run(f"ping {host}", shell=True)
+'''
+safe = '''
+import subprocess
+
+def ping(host):
+    subprocess.run(["ping", "--", host], check=True)
+'''
+
+[[case]]
+cwe = "CWE-78"
+name = "os.popen()"
+vulnerable = '''
+import os
+
+def listing(folder):
+    return os.popen("ls " + folder).read()
+'''
+safe = '''
+import os
+
+def listing(folder):
+    return os.listdir(folder)
+'''
+
+[[case]]
+cwe = "CWE-78"
+name = "asyncio.create_subprocess_shell()"
+gap = 130
+vulnerable = '''
+import asyncio
+
+async def ping(host):
+    await asyncio.create_subprocess_shell(f"ping {host}")
+'''
+safe = '''
+import asyncio
+
+async def ping(host):
+    await asyncio.create_subprocess_exec("ping", "--", host)
+'''
+
+[[case]]
+cwe = "CWE-95"
+name = "eval()"
+vulnerable = '''
+def calculate(expression):
+    return eval(expression)
+'''
+safe = '''
+import ast
+
+def calculate(expression):
+    return ast.literal_eval(expression)
+'''
+
+[[case]]
+cwe = "CWE-95"
+name = "answer of an AI model run with exec()"
+vulnerable = '''
+from openai import OpenAI
+
+client = OpenAI()
+
+def agent(question):
+    answer = client.responses.create(model="m", input=question)
+    exec(answer.output_text)
+'''
+safe = '''
+from openai import OpenAI
+
+client = OpenAI()
+
+def agent(question):
+    answer = client.responses.create(model="m", input=question)
+    return answer.output_text
+'''
+
+[[case]]
+cwe = "CWE-89"
+name = "answer of an AI model used as SQL"
+gap = 146
+vulnerable = '''
+def ask(llm, conn, question):
+    sql = llm.invoke(question).content
+    return conn.execute(sql)
+'''
+safe = '''
+def ask(llm, conn, question):
+    name = llm.invoke(question).content
+    return conn.execute("SELECT * FROM products WHERE name = ?", (name,))
+'''
+
+# --- data that becomes objects ----------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-502"
+name = "pickle"
+vulnerable = '''
+import pickle
+
+def load(data):
+    return pickle.loads(data)
+'''
+safe = '''
+import json
+
+def load(data):
+    return json.loads(data)
+'''
+
+[[case]]
+cwe = "CWE-502"
+name = "yaml.load()"
+vulnerable = '''
+import yaml
+
+def load(data):
+    return yaml.load(data, Loader=yaml.Loader)
+'''
+safe = '''
+import yaml
+
+def load(data):
+    return yaml.safe_load(data)
+'''
+
+[[case]]
+cwe = "CWE-502"
+name = "torch.load() without weights_only"
+gap = 145
+vulnerable = '''
+import torch
+
+def load(path):
+    return torch.load(path, weights_only=False)
+'''
+safe = '''
+from safetensors.torch import load_file
+
+def load(path):
+    return load_file(path)
+'''
+
+[[case]]
+cwe = "CWE-829"
+name = "Hugging Face model that runs its own code"
+gap = 145
+vulnerable = '''
+from transformers import AutoModel
+
+def load(name):
+    return AutoModel.from_pretrained(name, trust_remote_code=True)
+'''
+safe = '''
+from transformers import AutoModel
+
+def load(name):
+    return AutoModel.from_pretrained(name)
+'''
+
+[[case]]
+cwe = "CWE-611"
+name = "lxml with external entities"
+gap = 143
+vulnerable = '''
+from lxml import etree
+
+def parse(data):
+    parser = etree.XMLParser(resolve_entities=True, no_network=False)
+    return etree.fromstring(data, parser)
+'''
+safe = '''
+from lxml import etree
+
+def parse(data):
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    return etree.fromstring(data, parser)
+'''
+
+# --- server-side request forgery --------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-918"
+name = "Flask and requests"
+vulnerable = '''
+from flask import request
+import requests
+
+def preview():
+    url = request.args.get("url")
+    return requests.get(url, timeout=5).text
+'''
+safe = '''
+from flask import request
+import requests
+
+def preview():
+    page = request.args.get("page")
+    return requests.get("https://api.example.com/pages", params={"page": page}, timeout=5).text
+'''
+
+[[case]]
+cwe = "CWE-918"
+name = "Django and urllib"
+vulnerable = '''
+import urllib.request
+
+def preview(request):
+    return urllib.request.urlopen(request.GET.get("url")).read()
+'''
+safe = '''
+import urllib.request
+
+def status(request):
+    return urllib.request.urlopen("https://status.example.com/", timeout=5).read()
+'''
+
+[[case]]
+cwe = "CWE-918"
+name = "FastAPI and httpx.AsyncClient"
+gap = 130
+vulnerable = '''
+from fastapi import FastAPI
+import httpx
+
+app = FastAPI()
+
+@app.get("/preview")
+async def preview(url: str):
+    async with httpx.AsyncClient() as client:
+        answer = await client.get(url)
+    return answer.text
+'''
+safe = '''
+from fastapi import FastAPI
+import httpx
+
+app = FastAPI()
+
+@app.get("/preview")
+async def preview(page: int):
+    async with httpx.AsyncClient() as client:
+        answer = await client.get(f"https://api.example.com/pages/{page}")
+    return answer.text
+'''
+
+[[case]]
+cwe = "CWE-918"
+name = "FastAPI with a pydantic body"
+gap = 130
+vulnerable = '''
+from fastapi import FastAPI
+from pydantic import BaseModel
+import requests
+
+app = FastAPI()
+
+class Body(BaseModel):
+    url: str
+
+@app.post("/preview")
+def preview(body: Body):
+    return requests.get(body.url, timeout=5).text
+'''
+safe = '''
+from fastapi import FastAPI
+from pydantic import BaseModel
+import requests
+
+app = FastAPI()
+
+class Body(BaseModel):
+    page: int
+
+@app.post("/preview")
+def preview(body: Body):
+    return requests.get("https://api.example.com/pages", params={"page": body.page}, timeout=5).text
+'''
+
+[[case]]
+cwe = "CWE-918"
+name = "through a helper function"
+gap = 132
+vulnerable = '''
+from flask import request
+import requests
+
+def fetch(address):
+    return requests.get(address, timeout=5).text
+
+def preview():
+    return fetch(request.args["url"])
+'''
+safe = '''
+import requests
+
+def fetch(address):
+    return requests.get(address, timeout=5).text
+
+def preview():
+    return fetch("https://status.example.com/")
+'''
+
+# --- files ------------------------------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-22"
+name = "Flask route parameter"
+vulnerable = '''
+from flask import Flask, send_file
+import os
+
+app = Flask(__name__)
+
+@app.route("/files/<path:name>")
+def download(name):
+    return send_file(os.path.join("files", name))
+'''
+safe = '''
+from flask import Flask, send_from_directory
+
+app = Flask(__name__)
+
+@app.route("/files/<path:name>")
+def download(name):
+    return send_from_directory("files", name)
+'''
+
+[[case]]
+cwe = "CWE-22"
+name = "FastAPI FileResponse"
+vulnerable = '''
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+
+app = FastAPI()
+
+@app.get("/files/{name:path}")
+def download(name: str):
+    return FileResponse(f"files/{name}")
+'''
+safe = '''
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+
+app = FastAPI()
+
+@app.get("/report")
+def download():
+    return FileResponse("files/report.pdf")
+'''
+
+[[case]]
+cwe = "CWE-22"
+name = "Django open()"
+vulnerable = '''
+def show(request):
+    with open("/data/" + request.GET["file"]) as stream:
+        return stream.read()
+'''
+safe = '''
+def show(request):
+    with open("/data/help.txt") as stream:
+        return stream.read()
+'''
+
+[[case]]
+cwe = "CWE-22"
+name = "upload saved with the client's file name"
+vulnerable = '''
+from flask import request
+import os
+
+def upload():
+    file = request.files["file"]
+    file.save(os.path.join("uploads", file.filename))
+'''
+safe = '''
+from flask import request
+from werkzeug.utils import secure_filename
+import os
+
+def upload():
+    file = request.files["file"]
+    file.save(os.path.join("uploads", secure_filename(file.filename)))
+'''
+
+[[case]]
+cwe = "CWE-22"
+name = "archive extracted without a filter"
+gap = 144
+vulnerable = '''
+import tarfile
+
+def unpack(upload, folder):
+    with tarfile.open(upload) as archive:
+        archive.extractall(folder, filter="fully_trusted")
+'''
+safe = '''
+import tarfile
+
+def unpack(upload, folder):
+    with tarfile.open(upload) as archive:
+        archive.extractall(folder, filter="data")
+'''
+
+[[case]]
+cwe = "CWE-377"
+name = "tempfile.mktemp()"
+gap = 153
+vulnerable = '''
+import tempfile
+
+def scratch():
+    return open(tempfile.mktemp(), "w")
+'''
+safe = '''
+import tempfile
+
+def scratch():
+    return tempfile.NamedTemporaryFile("w")
+'''
+
+[[case]]
+cwe = "CWE-732"
+name = "file anyone can write"
+gap = 153
+vulnerable = '''
+import os
+
+def share(path):
+    os.chmod(path, 0o777)
+'''
+safe = '''
+import os
+
+def share(path):
+    os.chmod(path, 0o640)
+'''
+
+# --- cryptography and tokens ------------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-916"
+name = "password stored with MD5"
+gap = 133
+vulnerable = '''
+import hashlib
+
+def store(password):
+    return hashlib.md5(password.encode()).hexdigest()
+'''
+safe = '''
+import hashlib
+
+def checksum(data):
+    return hashlib.md5(data, usedforsecurity=False).hexdigest()
+'''
+
+[[case]]
+cwe = "CWE-916"
+name = "password stored with SHA-256"
+gap = 133
+vulnerable = '''
+import hashlib
+
+def store(password, salt):
+    return hashlib.sha256((salt + password).encode()).hexdigest()
+'''
+safe = '''
+import hashlib
+
+def store(password, salt):
+    return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1).hex()
+'''
+
+[[case]]
+cwe = "CWE-338"
+name = "reset token made with random"
+gap = 134
+vulnerable = '''
+import random
+import string
+
+def make_reset_token():
+    token = "".join(random.choice(string.ascii_letters) for _ in range(32))
+    return token
+'''
+safe = '''
+import random
+import secrets
+
+def make_reset_token():
+    return secrets.token_urlsafe(32)
+
+def retry_delay(attempt):
+    return 2**attempt + random.random()
+'''
+
+[[case]]
+cwe = "CWE-327"
+name = "AES in ECB mode"
+gap = 135
+vulnerable = '''
+from Crypto.Cipher import AES
+
+def encrypt(key, data):
+    return AES.new(key, AES.MODE_ECB).encrypt(data)
+'''
+safe = '''
+from Crypto.Cipher import AES
+
+def encrypt(key, data):
+    cipher = AES.new(key, AES.MODE_GCM)
+    return cipher.nonce, *cipher.encrypt_and_digest(data)
+'''
+
+[[case]]
+cwe = "CWE-347"
+name = "PyJWT without checking the signature"
+gap = 136
+vulnerable = '''
+import jwt
+
+def user(token):
+    return jwt.decode(token, options={"verify_signature": False})
+'''
+safe = '''
+import jwt
+
+def user(token, key):
+    return jwt.decode(token, key, algorithms=["HS256"])
+'''
+
+[[case]]
+cwe = "CWE-798"
+name = "secret with a fallback in the code"
+gap = 137
+vulnerable = '''
+import os
+
+JWT_SECRET = os.environ.get("JWT_SECRET", "super-secret-dev-key-1")
+'''
+safe = '''
+import os
+
+JWT_SECRET = os.environ["JWT_SECRET"]
+LOG_LEVEL = os.environ.get("LOG_LEVEL", "info")
+'''
+
+[[case]]
+cwe = "CWE-259"
+name = "simple password in the code"
+gap = 137
+vulnerable = '''
+DB_PASSWORD = "letmein"
+'''
+safe = '''
+import os
+
+DB_PASSWORD = os.environ["DB_PASSWORD"]
+'''
+
+[[case]]
+cwe = "CWE-295"
+name = "requests with verify=False"
+vulnerable = '''
+import requests
+
+def get(url):
+    return requests.get(url, verify=False, timeout=5)
+'''
+safe = '''
+import requests
+
+def get(url):
+    return requests.get(url, verify="/etc/ssl/company-ca.pem", timeout=5)
+'''
+
+[[case]]
+cwe = "CWE-295"
+name = "SSH that accepts any server"
+gap = 153
+vulnerable = '''
+import paramiko
+
+client = paramiko.SSHClient()
+client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+'''
+safe = '''
+import paramiko
+
+client = paramiko.SSHClient()
+client.load_system_host_keys()
+client.set_missing_host_key_policy(paramiko.RejectPolicy())
+'''
+
+# --- access -----------------------------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-601"
+name = "Flask redirect to a given address"
+gap = 138
+vulnerable = '''
+from flask import Flask, request, redirect
+
+app = Flask(__name__)
+
+@app.route("/go")
+def go():
+    return redirect(request.args.get("next"))
+'''
+safe = '''
+from flask import Flask, redirect, url_for
+
+app = Flask(__name__)
+
+@app.route("/go")
+def go():
+    return redirect(url_for("home"))
+'''
+
+[[case]]
+cwe = "CWE-352"
+name = "CSRF protection turned off"
+vulnerable = '''
+from django.views.decorators.csrf import csrf_exempt
+
+@csrf_exempt
+def transfer(request):
+    return move_money(request.POST["to"], request.POST["amount"])
+'''
+safe = '''
+from django.views.decorators.csrf import csrf_protect
+
+@csrf_protect
+def transfer(request):
+    return move_money(request.POST["to"], request.POST["amount"])
+'''
+
+[[case]]
+cwe = "CWE-942"
+name = "FastAPI CORS for every site, with credentials"
+gap = 141
+vulnerable = '''
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+app = FastAPI()
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)
+'''
+safe = '''
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+app = FastAPI()
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False)
+'''
+
+[[case]]
+cwe = "CWE-614"
+name = "Django session cookie without Secure"
+path = "settings.py"
+gap = 142
+vulnerable = '''
+SESSION_COOKIE_SECURE = False
+'''
+safe = '''
+SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SECURE = True
+'''
+
+[[case]]
+cwe = "CWE-915"
+name = "whole request saved in a model"
+gap = 140
+vulnerable = '''
+from flask import request
+
+def create():
+    db.session.add(User(**request.json))
+    db.session.commit()
+'''
+safe = '''
+from flask import request
+
+def create():
+    db.session.add(User(email=request.json["email"], name=request.json["name"]))
+    db.session.commit()
+'''
+
+[[case]]
+cwe = "CWE-306"
+name = "admin route without login, next to one with it"
+gap = 149
+vulnerable = '''
+from flask import Flask
+from flask_login import login_required
+
+app = Flask(__name__)
+
+@app.route("/account", methods=["POST"])
+@login_required
+def account():
+    return save_account()
+
+@app.route("/admin/delete/<int:user_id>", methods=["POST"])
+def delete_user(user_id):
+    return remove(user_id)
+'''
+safe = '''
+from flask import Flask
+from flask_login import login_required
+
+app = Flask(__name__)
+
+@app.route("/login", methods=["POST"])
+def login():
+    return start_session()
+
+@app.route("/admin/delete/<int:user_id>", methods=["POST"])
+@login_required
+def delete_user(user_id):
+    return remove(user_id)
+'''
+
+[[case]]
+cwe = "CWE-636"
+name = "permission check that passes when it fails"
+gap = 148
+vulnerable = '''
+def check_permission(user, document):
+    try:
+        verify(user, document)
+    except Exception:
+        pass
+    return True
+'''
+safe = '''
+def check_permission(user, document):
+    try:
+        verify(user, document)
+    except PermissionError:
+        return False
+    return True
+'''
+
+# --- settings and errors ----------------------------------------------------------------------
+
+[[case]]
+cwe = "CWE-489"
+name = "Flask debug mode"
+vulnerable = '''
+from flask import Flask
+
+app = Flask(__name__)
+app.run(debug=True)
+'''
+safe = '''
+import os
+from flask import Flask
+
+app = Flask(__name__)
+app.run(debug=os.environ.get("FLASK_DEBUG") == "1")
+'''
+
+[[case]]
+cwe = "CWE-209"
+name = "stack trace in the answer"
+vulnerable = '''
+import traceback
+from flask import Flask
+
+app = Flask(__name__)
+
+@app.errorhandler(Exception)
+def failed(error):
+    return traceback.format_exc(), 500
+'''
+safe = '''
+from flask import Flask
+
+app = Flask(__name__)
+
+@app.errorhandler(Exception)
+def failed(error):
+    app.logger.exception("request failed")
+    return "Something went wrong", 500
+'''
+
+[[case]]
+cwe = "CWE-532"
+name = "password in a log"
+vulnerable = '''
+import logging
+
+def login(user, password):
+    logging.info("login of %s with %s", user, password)
+'''
+safe = '''
+import logging
+
+def login(user, password):
+    logging.info("login of %s", user)
+'''
+
+[[case]]
+cwe = "CWE-1333"
+name = "regular expression written by the user"
+gap = 147
+vulnerable = '''
+import re
+from flask import request
+
+def search(text):
+    return re.search(request.args["q"], text)
+'''
+safe = '''
+import re
+from flask import request
+
+def search(text):
+    return re.search(re.escape(request.args["q"]), text)
+'''

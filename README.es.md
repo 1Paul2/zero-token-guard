@@ -317,6 +317,10 @@ Las tablas completas, generadas automáticamente a partir de las reglas, están 
 [sección Coverage del README en inglés](README.md#coverage). Cada regla se explica en
 [docs/rules.md](docs/rules.md) (en inglés).
 
+"Cubierto" significa que al menos una regla busca esa debilidad, no que se detecten todas sus
+formas. [docs/detection.md](docs/detection.md) (en inglés) muestra qué detecta la herramienta y
+qué no, con pares de programas vulnerables y seguros.
+
 ## Más información
 
 La documentación detallada está en inglés:
