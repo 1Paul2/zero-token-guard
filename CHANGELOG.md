@@ -36,11 +36,11 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (62 rules)
+### Checks (64 rules)
 
-- **Secrets** (22 rules): cloud, Git hosting, payment, AI and messaging API keys, private
-  keys, passwords in code and connection URLs, JSON Web Tokens, `.env` files. Values are
-  always masked.
+- **Secrets** (24 rules): cloud, Git hosting, payment, AI and messaging API keys, private
+  keys, passwords in code and connection URLs, JSON Web Tokens, `.env` files, secrets with a
+  default value in the code and simple passwords such as `letmein`. Values are always masked.
 - **Personal data** (7 rules): personal email addresses, credit card numbers (Luhn-checked),
   and national ID numbers of several countries.
 - **Dependencies** (4 rules): packages that do not exist (hallucinated), very new packages,

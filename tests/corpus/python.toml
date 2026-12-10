@@ -692,7 +692,6 @@ def user(token, key):
 [[case]]
 cwe = "CWE-798"
 name = "secret with a fallback in the code"
-gap = 137
 vulnerable = '''
 import os
 
@@ -708,7 +707,6 @@ LOG_LEVEL = os.environ.get("LOG_LEVEL", "info")
 [[case]]
 cwe = "CWE-259"
 name = "simple password in the code"
-gap = 137
 vulnerable = '''
 DB_PASSWORD = "letmein"
 '''
