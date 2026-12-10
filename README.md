@@ -317,13 +317,13 @@ pairs of vulnerable and safe programs.
 
 | Category | Status | Rules or reason |
 |---|---|---|
-| A01 Broken Access Control | Covered | [16 rules](docs/rules.md): ZTG-JS ×4, ZTG-PII ×7, ZTG-PY ×5 |
-| A02 Security Misconfiguration | Covered | [ZTG-PY-006](docs/rules.md#ztg-py-006-debug-mode-hardcoded-on) |
+| A01 Broken Access Control | Covered | [19 rules](docs/rules.md): ZTG-JS ×5, ZTG-PII ×7, ZTG-PY ×7 |
+| A02 Security Misconfiguration | Covered | [ZTG-JS-019](docs/rules.md#ztg-js-019-electron-window-that-can-run-programs), [ZTG-PY-006](docs/rules.md#ztg-py-006-debug-mode-hardcoded-on), [ZTG-PY-026](docs/rules.md#ztg-py-026-django-site-that-answers-to-any-name) |
 | A03 Software Supply Chain Failures | Covered | [ZTG-PKG-001](docs/rules.md#ztg-pkg-001-package-does-not-exist), [ZTG-PKG-002](docs/rules.md#ztg-pkg-002-package-is-very-new), [ZTG-PKG-003](docs/rules.md#ztg-pkg-003-name-close-to-a-popular-package), [ZTG-PKG-004](docs/rules.md#ztg-pkg-004-dependency-version-has-known-vulnerabilities) |
 | A04 Cryptographic Failures | Covered | [5 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×2, ZTG-SEC ×1 |
 | A05 Injection | Covered | [12 rules](docs/rules.md): ZTG-JS ×6, ZTG-PY ×6 |
 | A06 Insecure Design | Out of scope | A flaw in the plan of the app (threat model, business limits), not in a line |
-| A07 Authentication Failures | Covered | [27 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×2, ZTG-SEC ×23 |
+| A07 Authentication Failures | Covered | [28 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×3, ZTG-SEC ×23 |
 | A08 Software or Data Integrity Failures | Covered | [ZTG-JS-017](docs/rules.md#ztg-js-017-prototype-pollution), [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization), [ZTG-PY-019](docs/rules.md#ztg-py-019-ai-model-that-can-run-code-when-it-is-loaded), [ZTG-PY-020](docs/rules.md#ztg-py-020-ai-model-that-brings-its-own-program) |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-JS-018](docs/rules.md#ztg-js-018-security-check-that-passes-when-it-fails), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client), [ZTG-PY-022](docs/rules.md#ztg-py-022-security-check-that-passes-when-it-fails) |

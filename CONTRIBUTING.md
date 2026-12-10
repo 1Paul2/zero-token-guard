@@ -112,6 +112,7 @@ each family of weaknesses:
   `web.py`).
 - `objects.py`: input that becomes a regular expression or a key of an object in JavaScript.
 - `models.py`: AI models loaded by a Python program.
+- `system.py`: temporary files, permissions of files, and Electron windows.
 - `auth.py`: passwords, sessions and permissions.
 - `crypto.py`: encryption and certificates.
 - `leaks.py`: secrets and error details that end up in logs or answers.

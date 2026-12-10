@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 19)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 21)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -890,6 +890,28 @@ def test_check_that_passes_when_it_fails(code):
 )
 def test_checks_that_deny(code):
     assert ids(code) == []
+
+
+# --- ZTG-JS-019 and ZTG-JS-020 small unsafe settings (#153) ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("new BrowserWindow({ webPreferences: { nodeIntegration: true } });", ["ZTG-JS-019"]),
+        ("const webPreferences = { contextIsolation: false };", ["ZTG-JS-019"]),
+        ("new BrowserWindow({ webPreferences: { webSecurity: false } });", ["ZTG-JS-019"]),
+        ("new BrowserWindow({ webPreferences: { nodeIntegration: false } });", []),
+        ("const options = { nodeIntegration: true };", []),  # not Electron
+        ("fs.chmodSync(folder, 0o777);", ["ZTG-JS-020"]),
+        ("await fs.promises.chmod(file, '666');", ["ZTG-JS-020"]),
+        ("fs.chmod(file, 0o755, done);", []),
+        ("fs.chmod(folder, 0o1777, done);", []),
+        ("fs.chmod(file, mode, done);", []),
+    ],
+)
+def test_small_unsafe_settings(code, expected):
+    assert ids(code + "\n") == expected
 
 
 def test_hook_end_to_end(tmp_path):

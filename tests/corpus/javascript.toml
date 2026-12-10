@@ -626,7 +626,6 @@ app.get('/login/google', (req, res) => {
 [[case]]
 cwe = "CWE-1188"
 name = "Electron page that can run programs"
-gap = 153
 vulnerable = '''
 new BrowserWindow({ webPreferences: { nodeIntegration: true, contextIsolation: false } });
 '''

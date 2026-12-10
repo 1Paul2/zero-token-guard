@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 23)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 27)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -871,6 +871,47 @@ def test_checks_that_deny(code):
 
 def test_ignored_check_is_normal_in_tests():
     assert ids(guard("verify(user)", "pass"), "tests/test_login.py") == []
+
+
+# --- ZTG-PY-023 to ZTG-PY-026 small unsafe settings (#153) ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("client.set_missing_host_key_policy(paramiko.AutoAddPolicy())", ["ZTG-PY-023"]),
+        ("client.set_missing_host_key_policy(WarningPolicy)", ["ZTG-PY-023"]),
+        ("client.set_missing_host_key_policy(paramiko.RejectPolicy())", []),
+        ("client.set_missing_host_key_policy(KnownServers(path))", []),
+        ("import tempfile\nname = tempfile.mktemp('.txt')", ["ZTG-PY-024"]),
+        ("from tempfile import mktemp\nname = mktemp()", ["ZTG-PY-024"]),
+        ("import tempfile\nhandle, name = tempfile.mkstemp()", []),
+        ("import tempfile\nfolder = tempfile.mkdtemp()", []),
+        ("os.chmod(path, 0o777)", ["ZTG-PY-025"]),
+        ("Path(name).chmod(0o666)", ["ZTG-PY-025"]),
+        ("os.chmod(path, stat.S_IRUSR | stat.S_IWOTH)", ["ZTG-PY-025"]),
+        ("os.chmod(path, 0o755)", []),
+        ("os.chmod(path, 0o1777)", []),  # a shared folder, as /tmp
+        ("os.chmod(path, mode & ~stat.S_IWOTH)", []),  # it takes the permission away
+    ],
+)
+def test_small_unsafe_settings(code, expected):
+    assert ids(code + "\n", "app.py") == expected
+    if expected and expected != ["ZTG-PY-023"]:
+        assert ids(code + "\n", "tests/test_app.py") == []
+
+
+@pytest.mark.parametrize(
+    ("code", "name", "expected"),
+    [
+        ("ALLOWED_HOSTS = ['*']", "shop/settings.py", ["ZTG-PY-026"]),
+        ("ALLOWED_HOSTS = ['example.com']", "shop/settings.py", []),
+        ("ALLOWED_HOSTS = ['*']", "shop/settings/local.py", []),
+        ("ALLOWED_HOSTS = ['*']", "shop/views.py", []),
+    ],
+)
+def test_allowed_hosts(code, name, expected):
+    assert ids(code + "\n", name) == expected
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

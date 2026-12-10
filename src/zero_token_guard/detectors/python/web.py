@@ -13,6 +13,7 @@
   (`redirect(request.args.get("next"))`), unless it is a path of the site or it is checked.
 - ZTG-PY-018 A tar archive extracted without `filter="data"`: a file called `../../.bashrc`
   inside it is written outside of the folder. `zipfile` already cleans the names.
+- ZTG-PY-026 Django's `ALLOWED_HOSTS = ["*"]` in production settings. Medium severity.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from zero_token_guard.detectors.python.nodes import (
     owner_of,
 )
 from zero_token_guard.detectors.python.rule import python_rule
+from zero_token_guard.findings import Severity
 
 DEBUG_RULE = python_rule(
     "ZTG-PY-006",
@@ -84,6 +86,16 @@ ARCHIVE_RULE = python_rule(
     "A01",
     'use extractall(folder, filter="data"), which refuses files outside of the folder',
     "Input_Validation_Cheat_Sheet",
+)
+
+HOSTS_RULE = python_rule(
+    "ZTG-PY-026",
+    "Django site that answers to any name",
+    "CWE-1188",
+    "A02",
+    'write the names of your site: ALLOWED_HOSTS = ["example.com"]',
+    "Django_Security_Cheat_Sheet",
+    Severity.MEDIUM,
 )
 
 #: Functions of a program that checks the files of an archive by itself.
@@ -180,6 +192,10 @@ def check_module(node: ast.Module, context: Context) -> None:
         if isinstance(statement, ast.Assign) and is_constant(statement.value, True):
             if any(isinstance(t, ast.Name) and t.id == "DEBUG" for t in statement.targets):
                 context.report(DEBUG_RULE, statement)
+        if isinstance(statement, ast.Assign) and isinstance(statement.value, ast.List | ast.Tuple):
+            if any(is_constant(item) and item.value == "*" for item in statement.value.elts):
+                if any(name_of(target) == "ALLOWED_HOSTS" for target in statement.targets):
+                    context.report(HOSTS_RULE, statement)
 
 
 def _report_csrf_off(node: ast.AST, context: Context) -> None:

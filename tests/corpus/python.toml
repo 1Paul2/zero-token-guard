@@ -564,7 +564,6 @@ def unpack(upload, folder):
 [[case]]
 cwe = "CWE-377"
 name = "tempfile.mktemp()"
-gap = 153
 vulnerable = '''
 import tempfile
 
@@ -581,7 +580,6 @@ def scratch():
 [[case]]
 cwe = "CWE-732"
 name = "file anyone can write"
-gap = 153
 vulnerable = '''
 import os
 
@@ -732,7 +730,6 @@ def get(url):
 [[case]]
 cwe = "CWE-295"
 name = "SSH that accepts any server"
-gap = 153
 vulnerable = '''
 import paramiko
 
