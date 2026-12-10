@@ -298,7 +298,7 @@ def test_secret_in_log_not_reported(line):
 
 
 def test_secret_name_words():
-    from zero_token_guard.detectors.python_rules import is_secret_name
+    from zero_token_guard.detectors.common.names import is_secret_name
 
     for name in ["password", "DB_PASSWORD", "accessToken", "API_KEY", "apiKey", "secret"]:
         assert is_secret_name(name), name

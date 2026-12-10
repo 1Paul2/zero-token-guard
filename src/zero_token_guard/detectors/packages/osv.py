@@ -33,12 +33,12 @@ from typing import Protocol
 
 from zero_token_guard import __version__
 from zero_token_guard.detectors.base import Detector, SourceFile
-from zero_token_guard.detectors.packages import (
+from zero_token_guard.detectors.packages.dependencies import (
     NPM,
     NPM_NAME,
     PYPI,
-    _line_of,
     is_requirements_file,
+    line_of,
     normalize_pypi,
 )
 from zero_token_guard.findings import Finding, Severity
@@ -165,7 +165,7 @@ def _from_pyproject(source: SourceFile) -> list[Pin]:
                 match = POETRY_EXACT.match(spec) if isinstance(spec, str) else None
                 if match and name.casefold() != "python":
                     pairs.append((name, match.group(1)))
-    return [Pin(PYPI, normalize_pypi(n), v, _line_of(source, n)) for n, v in pairs]
+    return [Pin(PYPI, normalize_pypi(n), v, line_of(source, n)) for n, v in pairs]
 
 
 def _strings(value: object) -> list[str]:
@@ -196,7 +196,7 @@ def _from_package_json(source: SourceFile) -> list[Pin]:
                 name, spec = target[:at], target[at + 1 :]
             match = NPM_EXACT.match(spec.strip())
             if match and NPM_NAME.match(name):
-                found.append(Pin(NPM, name, match.group(1), _line_of(source, key)))
+                found.append(Pin(NPM, name, match.group(1), line_of(source, key)))
     return found
 
 

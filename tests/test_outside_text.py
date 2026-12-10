@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from zero_token_guard.config import Config
-from zero_token_guard.detectors.python_rules import PythonRulesDetector
+from zero_token_guard.detectors.python.detector import PythonRulesDetector
 from zero_token_guard.findings import Finding, Severity
 from zero_token_guard.formatter import (
     MAX_PATH_LENGTH,

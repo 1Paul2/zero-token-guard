@@ -29,7 +29,8 @@ from zero_token_guard.commit_email import OK as EMAIL_OK
 from zero_token_guard.commit_email import SKIP as EMAIL_SKIP
 from zero_token_guard.commit_email import check_commit_email
 from zero_token_guard.config import DETECTOR_NAMES, Config, load_config
-from zero_token_guard.detectors import osv, packages
+from zero_token_guard.detectors.packages import osv
+from zero_token_guard.detectors.packages import registry as packages
 from zero_token_guard.failures import recent
 from zero_token_guard.git_hook import HOOK_NAME, hooks_dir, is_ours
 from zero_token_guard.install import (

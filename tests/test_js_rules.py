@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 from zero_token_guard.detectors import JavaScriptRulesDetector, SourceFile, default_detectors
-from zero_token_guard.detectors.js_rules import Views, tokenize
+from zero_token_guard.detectors.common.views import Views
+from zero_token_guard.detectors.javascript.lexer import tokenize
 from zero_token_guard.hook import main
 from zero_token_guard.rules import all_rules
 
@@ -58,7 +59,7 @@ def test_regex_after_return_and_division_after_a_name():
 
 def test_views_keep_offsets():
     code = "eval(x) // eval(y)\ns = 'eval(z)'"
-    views = Views.of(code)
+    views = Views.of(code, tokenize(code))
     assert len(views.code) == len(views.text) == len(code)
     assert views.code.count("eval") == 1
     assert views.text.count("eval") == 2

@@ -703,8 +703,9 @@ MAX_SHOWN = 5
 
 
 def _findings(wanted: list[Wanted], config: Config) -> list[Finding]:
-    from zero_token_guard.detectors.osv import Pin, VulnerabilitiesDetector
-    from zero_token_guard.detectors.packages import Dependency, PackagesDetector
+    from zero_token_guard.detectors.packages.dependencies import Dependency
+    from zero_token_guard.detectors.packages.osv import Pin, VulnerabilitiesDetector
+    from zero_token_guard.detectors.packages.registry import PackagesDetector
 
     found: list[Finding] = []
     path = Path("command")

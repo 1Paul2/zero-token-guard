@@ -10,13 +10,12 @@ import pytest
 
 from conftest import DAY, FakeRegistry
 from zero_token_guard.detectors import PackagesDetector, SourceFile, default_detectors
-from zero_token_guard.detectors import packages as pkg
-from zero_token_guard.detectors.packages import (
+from zero_token_guard.detectors.packages import registry as pkg
+from zero_token_guard.detectors.packages.dependencies import dependencies, normalize_pypi
+from zero_token_guard.detectors.packages.registry import (
     HttpRegistry,
     PackageCache,
     PackageInfo,
-    dependencies,
-    normalize_pypi,
     one_edit_apart,
     similar_popular,
 )

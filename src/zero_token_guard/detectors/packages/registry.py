@@ -26,7 +26,6 @@ import re
 import tempfile
 import threading
 import time
-import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -38,6 +37,13 @@ from typing import Protocol
 
 from zero_token_guard import __version__
 from zero_token_guard.detectors.base import Detector, SourceFile
+from zero_token_guard.detectors.packages.dependencies import (
+    NPM,
+    PYPI,
+    Dependency,
+    dependencies,
+    is_requirements_file,
+)
 from zero_token_guard.findings import Finding, Severity
 from zero_token_guard.limits import NETWORK_TIMEOUT
 from zero_token_guard.offline import NetworkMemory
@@ -45,8 +51,6 @@ from zero_token_guard.rules import Rule, register
 from zero_token_guard.session import cache_dir
 
 DETECTOR_NAME = "packages"
-PYPI = "pypi"
-NPM = "npm"
 
 
 def _register(rule_id: str, title: str, fix_hint: str) -> Rule:
@@ -262,120 +266,6 @@ class PackageCache:
             os.replace(tmp, self.path)
         except OSError:
             pass
-
-
-# --- reading dependency files -----------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Dependency:
-    ecosystem: str
-    name: str
-    line: int
-
-
-REQUIREMENT_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._\-]*)")
-PEP508_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._\-]*)")
-NPM_NAME = re.compile(r"^(?:@[a-z0-9][\w.\-]*/)?[a-z0-9][\w.\-]*$")
-#: npm version specs that do not come from the registry.
-NPM_NON_REGISTRY = ("file:", "link:", "workspace:", "git", "http:", "https:", "github:", "portal:")
-
-
-def normalize_pypi(name: str) -> str:
-    """PEP 503: `Django_REST.framework` -> `django-rest-framework`."""
-    return re.sub(r"[-_.]+", "-", name).lower()
-
-
-def is_requirements_file(path: Path) -> bool:
-    name = path.name.casefold()
-    return name.startswith("requirements") and name.endswith((".txt", ".in"))
-
-
-def dependencies(source: SourceFile) -> list[Dependency]:
-    name = source.path.name.casefold()
-    if name == "package.json":
-        return _from_package_json(source)
-    if name == "pyproject.toml":
-        return _from_pyproject(source)
-    if is_requirements_file(source.path):
-        return _from_requirements(source)
-    return []
-
-
-def _from_requirements(source: SourceFile) -> list[Dependency]:
-    found = []
-    for number, line in enumerate(source.lines, start=1):
-        text = line.split(" #", 1)[0].strip()
-        if not text or text.startswith(("#", "-", ".", "/")) or "://" in text or " @ " in text:
-            continue
-        match = REQUIREMENT_NAME.match(text)
-        if match:
-            found.append(Dependency(PYPI, normalize_pypi(match.group(1)), number))
-    return found
-
-
-def _line_of(source: SourceFile, name: str) -> int:
-    """The first line that mentions `name` as a quoted string or a TOML key."""
-    pattern = re.compile(
-        rf"""(?:["']|^\s*){re.escape(name)}(?![\w.\-/])""", re.IGNORECASE | re.MULTILINE
-    )
-    match = pattern.search(source.text)
-    return source.text.count("\n", 0, match.start()) + 1 if match else 1
-
-
-def _from_pyproject(source: SourceFile) -> list[Dependency]:
-    try:
-        data = tomllib.loads(source.text)
-    except (tomllib.TOMLDecodeError, ValueError):
-        return []
-    specs: list[str] = []
-    project = data.get("project", {})
-    if isinstance(project, dict):
-        specs += _strings(project.get("dependencies"))
-        optional = project.get("optional-dependencies")
-        if isinstance(optional, dict):
-            for group in optional.values():
-                specs += _strings(group)
-    groups = data.get("dependency-groups")
-    if isinstance(groups, dict):
-        for group in groups.values():
-            specs += _strings(group)
-    names = [m.group(1) for spec in specs if (m := PEP508_NAME.match(spec))]
-    poetry = data.get("tool", {}).get("poetry", {}) if isinstance(data.get("tool"), dict) else {}
-    if isinstance(poetry, dict):
-        for table in ("dependencies", "dev-dependencies"):
-            if isinstance(poetry.get(table), dict):
-                names += [key for key in poetry[table] if key.casefold() != "python"]
-    unique = dict.fromkeys(names)
-    return [Dependency(PYPI, normalize_pypi(n), _line_of(source, n)) for n in unique]
-
-
-def _strings(value: object) -> list[str]:
-    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
-
-
-def _from_package_json(source: SourceFile) -> list[Dependency]:
-    try:
-        data = json.loads(source.text)
-    except ValueError:
-        return []
-    if not isinstance(data, dict):
-        return []
-    found: dict[str, None] = {}
-    for table in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
-        section = data.get(table)
-        if not isinstance(section, dict):
-            continue
-        for name, spec in section.items():
-            spec = spec if isinstance(spec, str) else ""
-            if spec.startswith("npm:"):  # alias: "my-lodash": "npm:lodash@4"
-                target = spec[4:]
-                name = target[: target.rfind("@")] if target.rfind("@") > 0 else target
-            elif spec.startswith(NPM_NON_REGISTRY) or "/" in spec and not spec.startswith("@"):
-                continue
-            if NPM_NAME.match(name):
-                found[name] = None
-    return [Dependency(NPM, name, _line_of(source, name)) for name in found]
 
 
 # --- typo check -------------------------------------------------------------------------------
