@@ -114,15 +114,19 @@ def test_manual_scan_never_deduplicates(project):
     assert len(scan_files([root / "app.py"], [Marker()]).findings) == 1
 
 
-def test_the_cache_stores_only_hashes(project, tmp_path):
+def test_the_cache_stores_no_code_and_no_private_path(project, tmp_path):
     root, env = project
     edit(root, env, "key = 'SECRET-VALUE-DANGER'\n")
     [cache_file] = (tmp_path / "cache" / "sessions").glob("*.json")
     text = cache_file.read_text(encoding="utf-8")
     assert "SECRET-VALUE" not in text
     assert "session-1" not in text and "session-1" not in cache_file.name
-    assert str(root) not in text
-    assert list(json.loads(text)["counts"].values()) == [1]
+    data = json.loads(text)
+    assert list(data["files"]) == ["app.py"]  # the path inside the project, and nothing else
+    # JSON writes the backslashes of Windows twice, so every form of the folder is tried.
+    for folder in (str(root), root.as_posix(), json.dumps(str(root))[1:-1], root.name):
+        assert folder not in text
+    assert list(data["counts"].values()) == [1]
 
 
 def test_a_corrupted_cache_is_ignored(project, tmp_path):

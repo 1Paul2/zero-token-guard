@@ -28,11 +28,11 @@ I measured it: 6 coding tasks x 4 setups x 3 runs, 72 real Claude Code sessions 
 | Setup | Cost vs no guard | Runs with a vulnerability left |
 |---|---|---|
 | No guard | - | 3 of 18 |
-| Hook only | +10% | 3 of 18 (a check I've since added) |
+| Hook only | +14% | 0 of 18 |
 | Hook + its CLAUDE.md rules | +41% | 0 of 18 |
-| "Review your code for security" prompt | +59% | 1 of 18 |
+| "Review your code for security" prompt | +72% | 0 of 18 |
 
-When the hook found nothing, the session cost the same as with no guard. Most of the extra
+When the hook found nothing, the session cost about the same as with no guard. Most of the extra
 cost of the default setup comes from the CLAUDE.md rules, which make Claude write more
 careful code. Small one-file tasks and one model, so take the numbers as a first
 measurement; the method is in the repo if you want to repeat it.

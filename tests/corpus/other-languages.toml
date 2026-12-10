@@ -1,0 +1,122 @@
+# PHP, Go, Java, C# and Ruby. Format: tests/corpus/README.md
+language = "Other languages"
+path = "file.txt"
+
+[[case]]
+cwe = "CWE-89"
+name = "PHP, SQL from $_GET"
+path = "user.php"
+gap = 163
+vulnerable = '''
+<?php
+$user = mysqli_query($db, "SELECT * FROM users WHERE id = " . $_GET['id']);
+'''
+safe = '''
+<?php
+$query = $db->prepare("SELECT * FROM users WHERE id = ?");
+$query->execute([$_GET['id']]);
+'''
+
+[[case]]
+cwe = "CWE-79"
+name = "PHP, echo of $_GET"
+path = "hi.php"
+gap = 163
+vulnerable = '''
+<?php
+echo "Hi " . $_GET['name'];
+'''
+safe = '''
+<?php
+echo "Hi " . htmlspecialchars($_GET['name'], ENT_QUOTES);
+'''
+
+[[case]]
+cwe = "CWE-89"
+name = "Go, SQL by concatenation"
+path = "main.go"
+gap = 164
+vulnerable = '''
+package main
+
+func find(w http.ResponseWriter, r *http.Request) {
+	db.Query("SELECT * FROM users WHERE id = " + r.URL.Query().Get("id"))
+}
+'''
+safe = '''
+package main
+
+func find(w http.ResponseWriter, r *http.Request) {
+	db.Query("SELECT * FROM users WHERE id = $1", r.URL.Query().Get("id"))
+}
+'''
+
+[[case]]
+cwe = "CWE-295"
+name = "Go, InsecureSkipVerify"
+path = "main.go"
+gap = 164
+vulnerable = '''
+package main
+
+var config = &tls.Config{InsecureSkipVerify: true}
+'''
+safe = '''
+package main
+
+var config = &tls.Config{MinVersion: tls.VersionTLS12}
+'''
+
+[[case]]
+cwe = "CWE-89"
+name = "Java, SQL by concatenation"
+path = "Users.java"
+gap = 165
+vulnerable = '''
+class Users {
+  ResultSet find(HttpServletRequest request) throws SQLException {
+    return statement.executeQuery("SELECT * FROM users WHERE id = " + request.getParameter("id"));
+  }
+}
+'''
+safe = '''
+class Users {
+  ResultSet find(HttpServletRequest request) throws SQLException {
+    PreparedStatement query = db.prepareStatement("SELECT * FROM users WHERE id = ?");
+    query.setString(1, request.getParameter("id"));
+    return query.executeQuery();
+  }
+}
+'''
+
+[[case]]
+cwe = "CWE-502"
+name = "C#, BinaryFormatter"
+path = "Reader.cs"
+gap = 165
+vulnerable = '''
+class Reader {
+  object Read(Stream stream) => new BinaryFormatter().Deserialize(stream);
+}
+'''
+safe = '''
+class Reader {
+  Order Read(Stream stream) => JsonSerializer.Deserialize<Order>(stream);
+}
+'''
+
+[[case]]
+cwe = "CWE-89"
+name = "Rails, SQL from params"
+path = "users_controller.rb"
+gap = 166
+vulnerable = '''
+def show
+  @user = User.where("name = '#{params[:name]}'").first
+end
+'''
+safe = '''
+def show
+  @user = User.where(name: params[:name]).first
+end
+'''

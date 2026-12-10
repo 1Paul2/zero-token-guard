@@ -8,6 +8,7 @@ found is used. Every setting is optional:
     max_file_size = 1000000      # bytes; larger files are skipped
     time_budget = 5              # seconds the hook may spend on one edit
     repeat_limit = 2             # times the same finding is reported per session (0 = always)
+    review_at_end = true         # review the changed files once before Claude finishes
     ignore = ["generated/", "*.min.js"]
 
     [detectors]                  # turn built-in detectors on or off
@@ -69,6 +70,7 @@ MAX_TIME_BUDGET = HOOK_TIMEOUT / 2
 TOP_LEVEL_KEYS = frozenset(
     {
         "min_severity", "max_findings", "max_file_size", "time_budget", "repeat_limit",
+        "review_at_end",
         "ignore", "detectors", "personal-data", "commit-email",
     }
 )  # fmt: skip
@@ -82,6 +84,8 @@ class Config:
     time_budget: float = DEFAULT_TIME_BUDGET
     #: None: report a finding every time (no session memory).
     repeat_limit: int | None = DEFAULT_REPEAT_LIMIT
+    #: Scan every file changed in the session before Claude finishes (`review.py`).
+    review_at_end: bool = True
     ignore: tuple[str, ...] = ()
     #: Detectors turned off in `[detectors]`.
     disabled: frozenset[str] = frozenset()
@@ -209,6 +213,12 @@ def parse_config(data: Mapping[str, Any], path: Path | None = None) -> Config:
             values["repeat_limit"] = value or None
         else:
             wrong("repeat_limit", "a whole number, 0 or more")
+
+    if "review_at_end" in data:
+        if isinstance(data["review_at_end"], bool):
+            values["review_at_end"] = data["review_at_end"]
+        else:
+            wrong("review_at_end", "true or false")
 
     if "ignore" in data:
         patterns = _string_list(data["ignore"])

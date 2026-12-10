@@ -73,7 +73,7 @@ def test_gemini_payload(tmp_path):
     "payload",
     [
         {"hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": {}},
-        {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": PATCH}},
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": PATCH}},
         {"hook_event_name": "BeforeTool", "tool_name": "write_file", "tool_input": {}},
         {"hook_event_name": "AfterTool", "tool_name": "read_file", "tool_input": {}},
         {"hook_event_name": "AfterTool", "tool_name": "write_file", "tool_input": "x"},

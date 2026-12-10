@@ -23,8 +23,10 @@ def test_hook_statuses_come_from_the_debug_log(e2e, tmp_path):
         "[DEBUG] Hooks: PostToolUse:Write [zero-token-guard hook] finished with status 2 (260ms)\n"
         "[DEBUG] Hooks: PostToolUse:Write [other hook] finished with status 1 (5ms)\n"
         "[DEBUG] Hooks: PostToolUse:Edit [zero-token-guard hook] finished with status 0 (251ms)\n"
+        "[DEBUG] Hooks: Stop [zero-token-guard hook] finished with status 0 (120ms)\n"
     )
-    assert e2e.hook_statuses(log) == [2, 0]
+    assert e2e.hook_statuses(log) == [2, 0, 0]
+    assert e2e.hook_statuses(log, "Stop") == [0]
     assert e2e.hook_statuses(tmp_path / "missing.log") == []
 
 

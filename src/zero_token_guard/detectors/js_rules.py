@@ -13,8 +13,9 @@ Rules (`.js .jsx .ts .tsx .mjs .cjs`):
   `insertAdjacentHTML`, `document.write`, React `dangerouslySetInnerHTML`. Values passed
   through a sanitizer (`DOMPurify.sanitize(...)`) are not reported.
 - ZTG-JS-003 `child_process` `exec`/`execSync` with a template string or `+` concatenation.
-- ZTG-JS-004 SQL written in a template literal with `${...}` (tagged templates such as
-  sql`...` are parameterized by the driver and not reported).
+- ZTG-JS-004 SQL written in a template literal with `${...}`, or joined to a value with `+`
+  or `+=` (tagged templates such as sql`...` are parameterized by the driver and not
+  reported; neither are constants, escaped values and lists of placeholders).
 - ZTG-JS-005 TLS checks off: `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED=0`.
 - ZTG-JS-006 A password, token or key passed to `console.log` or a logger
   (`logger.info(...)`).
@@ -81,7 +82,7 @@ EXEC_RULE = _register(
 )
 SQL_RULE = _register(
     "ZTG-JS-004",
-    "SQL injection (template string)",
+    "SQL injection",
     "CWE-89",
     "A05",
     "use placeholders, e.g. db.query('... WHERE id = $1', [id]), or the driver's sql`` tag",
@@ -625,6 +626,8 @@ class JavaScriptRulesDetector(Detector):
     name = DETECTOR_NAME
     extensions = JS_EXTENSIONS
 
+    # Correccion - Poll: el SQL armado con `+` o `+=` tambien se reporta, y `$${n}` (el numero
+    # de un parametro) ya no cuenta como un valor dentro de la consulta
     def scan(self, source: SourceFile) -> list[Finding]:
         views = Views.of(source.text)
         line_starts = [0] + [m.end() for m in re.finditer("\n", source.text)]
@@ -670,8 +673,10 @@ class JavaScriptRulesDetector(Detector):
             tagged = token.start > 0 and (
                 text[token.start - 1].isalnum() or text[token.start - 1] in "_$)]."
             )
-            if "${" in body and not tagged and _looks_like_sql(body):
+            if _has_value(body) and not tagged and _looks_like_sql(body):
                 report(SQL_RULE, token.start)
+        for offset in _concatenated_queries(views):
+            report(SQL_RULE, offset)
 
         for match in TLS_OFF.finditer(text):
             report(TLS_RULE, match.start())
@@ -712,6 +717,130 @@ class JavaScriptRulesDetector(Detector):
 
         findings.sort(key=lambda f: (f.line, f.rule_id))
         return findings
+
+
+# --- SQL built with `+` (ZTG-JS-004, #125) ----------------------------------------------------
+
+#: A string that starts like a query; the rest of the query may come after the first `+`.
+SQL_VERB = re.compile(
+    r"^\s*(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|MERGE|DROP|ALTER|CREATE|WITH)\b", re.IGNORECASE
+)
+#: `sql = ` (or `let sql: string = `) right before the string that starts a query.
+QUERY_NAME = re.compile(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?::\s*string\s*)?=\s*$")
+#: Text for people, not a query: `new Error("DELETE FROM users failed: " + reason)`.
+MESSAGE_CALL = re.compile(
+    r"(?:Error|Exception|[wW]arn(?:ing)?|assert\w*|describe|it|test)\s*\(\s*$"
+)
+#: Constants written in capitals (`USERS_TABLE`, `tables.USERS`) and numbers.
+CONSTANT_PART = re.compile(r"(?:[\w$]+\s*\.\s*)*[A-Z][A-Z0-9_]*|\d+")
+#: Numbers, values escaped by the driver (`mysql.escapeId(column)`), and lists of placeholders
+#: (`ids.map(() => '?').join(', ')`).
+SAFE_PART = re.compile(
+    r"^(?:Number|parseInt|parseFloat|BigInt)\s*\(|\bescape\w*\s*\(|placeholders?\b"
+    r"|(['\"`])\s*[?$]\s*\1",
+    re.IGNORECASE,
+)
+
+
+def _has_value(body: str) -> bool:
+    """True if a template puts a value in its text. `$${n}` only writes the number of a
+    placeholder (`$1`), so it does not count."""
+    return "${" in body.replace("$${", "")
+
+
+def _part_end(code: str, i: int) -> int:
+    """Where the operand of a `+` expression that starts at `i` ends."""
+    depth = 0
+    for j in range(i, len(code)):
+        char = code[j]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            if depth == 0:
+                return j
+            depth -= 1
+        elif depth == 0 and char in "+,;?:":
+            return j
+        elif depth == 0 and char == "\n" and code[i:j].strip():
+            if code[j:].lstrip()[:1] not in {"+", "."}:
+                return j
+    return len(code)
+
+
+def _is_safe_part(views: Views, start: int, end: int, before: str) -> bool:
+    """True if this operand cannot carry an injection. `before` is the text it follows."""
+    text = views.text[start:end].strip()
+    if before.endswith(("$", "@p")):
+        return True  # `' WHERE id = $' + values.length`: the number of a placeholder
+    if CONSTANT_PART.fullmatch(text) or SAFE_PART.search(text):
+        return True
+    # `(descending ? 'DESC' : 'ASC')`: one of two texts written in the code.
+    code = views.code[start:end].strip()
+    if not (code.startswith("(") and code.endswith(")") and "?" in code) or "${" in text:
+        return False
+    branches = re.split(r"[?:]", code[1:-1])[1:]
+    return all(re.fullmatch(r"\s*(['\"`])\s*\1\s*", branch) for branch in branches)
+
+
+def _concatenation(views: Views, i: int) -> tuple[str, bool]:
+    """Read the `+` expression that starts at `i`. Returns its constant text, with a space in
+    place of every other operand, and whether one of those operands is a value that the query
+    should receive as a parameter."""
+    words, has_value = "", False
+    while True:
+        i = _skip_space(views.text, i)
+        token = views.literal_at(i)
+        if token is not None:
+            body = views.text[token.start + 1 : token.end - 1]
+            has_value |= token.kind == "template" and _has_value(body)
+            words += body
+            # `'?, '.repeat(n)`: a call on a constant text.
+            after = _skip_space(views.code, token.end)
+            end = _part_end(views.code, after) if views.code[after : after + 1] == "." else after
+        else:
+            end = _part_end(views.code, i)
+            if end <= i:
+                return words, has_value
+            has_value |= not _is_safe_part(views, i, end, words)
+            words += " "
+        i = _skip_space(views.text, end)
+        if views.text[i : i + 1] != "+" or views.text[i : i + 2] in {"++", "+="}:
+            return words, has_value
+        i += 1
+
+
+def _concatenated_queries(views: Views) -> list[int]:
+    """Where a query is built with `+`: `'SELECT ... WHERE id = ' + id`, and the pieces added
+    later to a variable that holds one (`sql += ' WHERE id = ' + id`)."""
+    found, names = [], set()
+    for token in views.tokens:
+        if token.kind not in {"string", "template"}:
+            continue
+        if not SQL_VERB.match(views.text[token.start + 1 : token.end - 1]):
+            continue
+        before = views.code[max(0, token.start - 200) : token.start]
+        if MESSAGE_CALL.search(before) or LOG_CALL.search(before.rstrip()[-60:] + " "):
+            continue
+        words, has_value = _concatenation(views, token.start)
+        if not _looks_like_sql(words):
+            continue
+        joined = views.text[_skip_space(views.text, token.end) :][:1] == "+"
+        if has_value and joined:
+            found.append(token.start)
+        name = QUERY_NAME.search(before)
+        if name:
+            names.add(name.group(1))
+    for name in names:
+        # `sql += <text>` and `sql = sql + <text>`.
+        added = re.compile(
+            rf"(?<![\w$.]){re.escape(name)}\s*(?:\+=|=\s*{re.escape(name)}\s*\+(?![+=]))"
+        )
+        for match in added.finditer(views.code):
+            start = _skip_space(views.text, match.end())
+            # Another variable (`sql += where`) is usually a clause made of placeholders.
+            if views.literal_at(start) and _concatenation(views, start)[1]:
+                found.append(match.start())
+    return found
 
 
 #: Extra evidence required when the SQL keyword is not written in capitals, so prose such as

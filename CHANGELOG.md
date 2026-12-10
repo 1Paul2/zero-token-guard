@@ -11,9 +11,18 @@ The first version people can install and use (`pip install zero-token-guard`).
 
 ### The hook
 
-- A Claude Code `PostToolUse` hook that scans only the file Claude just edited, locally,
-  with deterministic checks. A clean edit ends silently and costs no tokens; a problem is
+- A Claude Code hook that scans only the files Claude just changed, locally, with
+  deterministic checks. A clean edit ends silently and costs no tokens; a problem is
   reported in one short line per finding, which Claude reads and fixes.
+- Files changed by shell commands (`Bash` and `PowerShell`) are scanned too, not only those
+  Claude edits with its file tools.
+- Packages are checked **before** they are installed: `pip install`, `uv add`, `npm install`,
+  `npx` and similar commands are stopped when a package does not exist, is very new, has a
+  name one typo away from a popular one, or is pinned to a version with known
+  vulnerabilities.
+- Before Claude or a subagent finishes, every file changed in the session is checked once
+  more. A problem that is still there makes Claude continue once, to fix it or to explain it
+  (`review_at_end = false` turns it off).
 - It never breaks the session: internal errors, broken config files and checks that run out
   of time end with exit 0, and the hook keeps within its time budget (5 seconds by default).
 - The same finding is reported at most twice per session, findings below `high` are not
@@ -39,10 +48,11 @@ The first version people can install and use (`pip install zero-token-guard`).
   and Flask `app.run(debug=True)`), secrets in logs, tracebacks sent to the client, path
   traversal, server-side request forgery and CSRF protection turned off.
 - **JavaScript and TypeScript** (9 rules): code injection, cross-site scripting, OS command
-  injection, SQL injection, TLS verification turned off, secrets in logs, error stacks sent
+  injection, SQL injection (template strings and `+`), TLS verification turned off, secrets in logs, error stacks sent
   to the client, path traversal and server-side request forgery.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
-  documented with an example in [docs/rules.md](docs/rules.md). Together they cover 9 of the
+  documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
+  measured with 132 pairs of programs in [docs/detection.md](docs/detection.md). Together they cover 9 of the
   10 OWASP Top 10:2025 categories and 10 of the CWE Top 25 (2025).
 
 ### Commands
@@ -57,14 +67,15 @@ The first version people can install and use (`pip install zero-token-guard`).
 - `doctor`: checks the installation, the config file, the network checks and the commit
   email, with a one-line fix for each warning.
 - `.zero-token-guard.toml`: severity threshold, message size, file size limit, time budget,
-  repeat limit, ignored paths, detectors on or off, allowed public addresses.
+  repeat limit, review at the end, ignored paths, detectors on or off, allowed public addresses.
 
 ### Privacy
 
 - Your code never leaves your machine. The only network traffic is package names (and pinned
   versions) sent to PyPI, npm and OSV; both detectors that use the network can be turned off.
 - Only small caches are written, in the user cache folder: hashes of findings already
-  reported, registry and OSV answers, and for 5 minutes after a failed lookup, the time until
+  reported, the paths (inside the project) of the files changed in the session, registry and
+  OSV answers, and for 5 minutes after a failed lookup, the time until
   which the network checks are skipped.
 
 ### Platforms
@@ -77,7 +88,8 @@ The first version people can install and use (`pip install zero-token-guard`).
 
 - README in English and Spanish, with a demo replaying a real session.
 - [FAQ and troubleshooting](docs/faq.md), [end-to-end checklist](docs/e2e-checklist.md)
-  (passed on Windows), and a [token benchmark](docs/benchmark.md) of 72 real sessions: when
+  (passed on Linux, macOS and Windows; the newest steps with a real model only on Windows),
+  and a [token benchmark](docs/benchmark.md) of 72 real sessions: when
   the hook finds nothing, a session costs the same as with no guard.
 
 [0.1.0]: https://github.com/1Paul2/zero-token-guard/releases/tag/v0.1.0

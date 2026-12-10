@@ -10,7 +10,10 @@ work. If your question is not here, ask in
   - [Does it cost tokens?](#does-it-cost-tokens)
   - [What if it reports a false positive?](#what-if-it-reports-a-false-positive)
   - [How do I skip a finding?](#how-do-i-skip-a-finding)
+  - [Does it see files changed by shell commands?](#does-it-see-files-changed-by-shell-commands)
+  - [Why does Claude continue when it was done?](#why-does-claude-continue-when-it-was-done)
   - [Can it undo or block an edit?](#can-it-undo-or-block-an-edit)
+  - [It stopped an install I want](#it-stopped-an-install-i-want)
   - [Does it work on Windows?](#does-it-work-on-windows)
   - [Does it work with other agents?](#does-it-work-with-other-agents)
 - [Troubleshooting](#troubleshooting)
@@ -33,14 +36,14 @@ edit. The check is plain code with fixed rules, so it finds the same problem eve
 about 0.2 seconds, and costs nothing when there is nothing to report.
 
 It does not replace a code review or a full security scanner. It catches common, well-known
-mistakes in the one file that was just edited (see [rules.md](rules.md)), at the moment they are
+mistakes in the files that were just changed (see [rules.md](rules.md)), at the moment they are
 cheapest to fix.
 
 ### Does it send my code anywhere?
 
 No. Every check runs on your machine. The only network traffic is the names of the packages in
-your dependency files (and their versions, when they are pinned), sent to PyPI, npm and the
-public OSV vulnerability database. No file content, no paths, no telemetry. A test makes sure
+your dependency files and in the commands that install them (and their versions, when they are
+pinned), sent to PyPI, npm and the public OSV vulnerability database. No file content, no paths, no telemetry. A test makes sure
 no other part of the program can use the network. Details are in the README's
 [Privacy](../README.md#privacy) section.
 
@@ -105,6 +108,32 @@ rule is listed in [rules.md](rules.md).
 Findings below `min_severity` (high by default) are not reported at all. Set
 `min_severity = "medium"` to see more, or `"critical"` to see fewer.
 
+### Does it see files changed by shell commands?
+
+Yes. After each `Bash` or `PowerShell` command, the hook looks for the files that command
+changed (with `git status` and their dates) and scans them like any other edit. A command that
+changes nothing, such as `ls` or a test run, ends silently in about 0.1 seconds.
+
+Some changes are not seen at that moment: commands that fail or run in the background, and
+everything after the 50 most recent files. They are checked before Claude finishes (next
+question). Two kinds are never seen by the hook: files that git ignores, such as build output,
+and files that the same command already committed.
+
+The [pre-commit check](../README.md#pre-commit-check) covers everything that is committed.
+
+If you installed an earlier version, run `zero-token-guard install` again (with `--global` if
+you used it). `zero-token-guard doctor` tells you when this is needed.
+
+### Why does Claude continue when it was done?
+
+Before Claude finishes, the hook checks once more every file changed in the session. If a problem
+is still there, Claude gets the list and continues, to fix it or to tell you why it stays. When
+nothing is left there is no output and no cost.
+
+It happens at most once for the same finding, so you can always finish. Files that changed before
+the session are not checked. To turn it off, set `review_at_end = false` in
+`.zero-token-guard.toml`.
+
 ### Can it undo or block an edit?
 
 No. The hook runs after the edit is saved, and its only effect is the message the model reads.
@@ -115,6 +144,30 @@ a commit that contains a finding. See the README's
 
 If anything goes wrong inside the hook (a bug, a broken config file, a check that runs out of
 time), it ends quietly and the edit stays as it was. It never breaks the session.
+
+Commands that install packages are the exception: those are stopped before they run, because an
+install script runs at once (next question).
+
+### It stopped an install I want
+
+Before `pip install`, `npm install`, `npx`, `uv add` and similar commands, the hook checks the
+packages in the command. It stops the command only when a package does not exist, is very new,
+has a name one typo away from a popular one, or is pinned to a version with known
+vulnerabilities. The model gets the reason and usually corrects the name.
+
+If the package is the one you want, tell the model so. The same command runs with a comment that
+names the rule:
+
+```bash
+npm install our-new-package   # ztg-ignore: ZTG-PKG-002
+```
+
+Without network, the command always runs. Nothing is checked, and no name is sent anywhere, when
+the package may come from a private registry: an option such as `--index-url` or `--registry`, an
+environment variable such as `PIP_INDEX_URL`, or a setting in `.npmrc`, `pip.conf`, `uv.toml` and
+similar files. Local paths, git addresses and packages of your own workspace are skipped too.
+
+To turn this check off, set `packages = false` and `vulnerabilities = false` in `[detectors]`.
 
 ### Does it work on Windows?
 
@@ -204,6 +257,8 @@ The hook only reports what it should, so silence usually has a reason:
   default. Medium rules (phone numbers, JSON Web Tokens) need `min_severity = "medium"`.
 - **It was already reported twice in this session.** After `repeat_limit` reports (2 by
   default), the hook stays silent about the same finding. A new session starts again.
+- **A shell command changed the file** in one of the few ways the hook cannot see. See
+  [Does it see files changed by shell commands?](#does-it-see-files-changed-by-shell-commands)
 - **The file was skipped.** Files are not scanned when they are in an excluded folder
   (`node_modules`, `.venv`, `dist`, `build`, `.git` and similar), match `ignore` in the config,
   are larger than `max_file_size` (1 MB by default), or are binary.
@@ -220,8 +275,8 @@ zero-token-guard scan app.py --min-severity low
 
 ### The package check is slow
 
-Editing `requirements.txt`, `pyproject.toml` or `package.json` makes the hook ask PyPI, npm and
-OSV about the packages in it:
+Editing `requirements.txt`, `pyproject.toml` or `package.json`, or running a command that
+installs packages, makes the hook ask PyPI, npm and OSV about those packages:
 
 - **Online, first time:** about 1 to 2 seconds for 20 to 30 packages.
 - **Online, after that:** about 0.2 seconds. The answers are cached: a week for packages that

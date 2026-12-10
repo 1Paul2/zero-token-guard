@@ -15,9 +15,9 @@ introducen vulnerabilidades (inyección SQL, claves de API escritas en el códig
 verificación TLS desactivada...) y a veces inventan paquetes que no existen. Pedirle a la IA
 que revise su propio código gasta tokens en cada revisión.
 
-zero-token-guard se ejecuta **localmente**, justo después de que el agente edita un archivo, y
-revisa solo ese archivo con detectores deterministas. La revisión no usa IA, así que una edición
-limpia no cuesta nada.
+zero-token-guard se ejecuta **localmente**, justo después de que el agente edita un archivo o
+ejecuta un comando que cambia archivos, y revisa solo esos archivos con detectores
+deterministas. La revisión no usa IA, así que una edición limpia no cuesta nada.
 
 ## Instalación
 
@@ -32,13 +32,13 @@ zero-token-guard doctor          # revisa que todo esté en su lugar
 ## Cómo funciona
 
 ```
-Claude edita un archivo
+Claude edita un archivo, o ejecuta un comando que cambia archivos
       |
       v
 Claude Code ejecuta el hook de zero-token-guard automáticamente
       |
       v
-Los detectores incluidos revisan SOLO ese archivo, localmente
+Los detectores incluidos revisan SOLO esos archivos, localmente
       |
       +-- limpio    -> sin salida -> Claude no se entera -> 0 tokens
       |
@@ -47,8 +47,11 @@ Los detectores incluidos revisan SOLO ese archivo, localmente
                        -> Claude lo corrige -> el hook vuelve a revisar
 ```
 
+Antes de que Claude termine, se revisan una vez más todos los archivos cambiados en la sesión,
+así un problema ignorado se corrige o se te explica.
+
 No es un servidor ni un programa en segundo plano: el hook se ejecuta un momento después de
-cada edición y termina.
+cada edición o comando y termina.
 
 ## Benchmark
 
@@ -59,12 +62,12 @@ inglés):
 | Configuración | Costo por tarea, comparado con no usar nada | Ejecuciones con una vulnerabilidad sin corregir |
 |---|---|---|
 | Sin protección | - | 3 de 18 |
-| Solo el hook de zero-token-guard | +10% | 3 de 18 (Flask `debug=True`, se reporta desde [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
+| Solo el hook de zero-token-guard | +14% | **0 de 18** |
 | Hook de zero-token-guard + reglas en `CLAUDE.md` (por defecto) | +41% | **0 de 18** |
-| Revisión de seguridad con IA (prompt) | +59% | 1 de 18 |
+| Revisión de seguridad con IA (prompt) | +72% | 0 de 18 |
 
-Cuando el hook no encontró nada (14 de 18 ejecuciones), la sesión costó lo mismo que sin
-protección. Los tokens se gastan solo para corregir un problema real. La mayor parte del costo
+Cuando el hook no encontró nada (15 de 18 ejecuciones), la sesión costó casi lo mismo que
+sin protección. Los tokens se gastan solo para corregir un problema real. La mayor parte del costo
 extra de la instalación por defecto viene de las reglas en `CLAUDE.md`, que hacen que Claude
 escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
 
@@ -75,7 +78,8 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     siempre enmascarados en la salida;
   - paquetes inventados en `requirements.txt`, `pyproject.toml` y `package.json`, y versiones
     fijadas con vulnerabilidades conocidas (de la base de datos pública
-    [OSV](https://osv.dev));
+    [OSV](https://osv.dev)). Los comandos como `pip install` y `npm install` se revisan
+    **antes** de ejecutarse;
   - reglas de vulnerabilidades para Python y JavaScript/TypeScript, relacionadas con CWE y el
     OWASP Top 10.
 - **Cero tokens cuando el código está limpio**, y un solo mensaje corto cuando hay un problema
@@ -94,20 +98,22 @@ zero-token-guard está hecho para que nunca pueda filtrar lo que protege:
 
 - **Tu código nunca sale de tu máquina.** Todas las revisiones se ejecutan localmente.
 - **El único tráfico de red** es el nombre (y, para las vulnerabilidades conocidas, la
-  versión) de los paquetes de tus archivos de dependencias, enviado a los registros públicos
-  de PyPI y npm para comprobar que existen, y a la base de datos pública
-  [OSV](https://osv.dev) para buscar vulnerabilidades conocidas. Ni contenido de archivos, ni
-  rutas, ni telemetría. Un test asegura que ninguna otra parte del código puede usar la red.
+  versión) de los paquetes de tus archivos de dependencias, o de un comando que los instala,
+  enviado a los registros públicos de PyPI y npm para comprobar que existen, y a la base de
+  datos pública [OSV](https://osv.dev) para buscar vulnerabilidades conocidas. Un comando que
+  usa un registro privado no se revisa, así que sus nombres no se envían. Ni contenido de
+  archivos, ni rutas, ni telemetría. Un test asegura que ninguna otra parte del código puede usar la red.
 - **Los secretos nunca se muestran completos.** El mensaje que recibe Claude contiene solo la
   ubicación y la regla (`config.py:3  ZTG-SEC-001 AWS access key (CWE-798)  ...`), nunca el
   valor. Cuando hay que mostrar un valor, va enmascarado: `AKIA****PLE`.
 - **Los avisos** nombran la revisión que falló y el tipo de error, nunca el texto del error.
 - **Los únicos archivos que escribe** son pequeñas cachés en tu carpeta de caché de usuario,
   fuera del repositorio: hashes de los hallazgos ya reportados en la sesión actual (para no
-  repetirlos), las respuestas de los registros sobre nombres de paquetes (si existe, fecha de
-  la primera versión), las respuestas de OSV para versiones fijadas (IDs de avisos) y, durante
-  5 minutos después de una consulta fallida, la hora hasta la que se omiten las revisiones de
-  red. Nunca guardan código ni secretos.
+  repetirlos) y las rutas, dentro del proyecto, de los archivos cambiados en ella, las
+  respuestas de los registros sobre nombres de paquetes (si existe, fecha de la primera
+  versión), las respuestas de OSV para versiones fijadas (IDs de avisos) y, durante 5 minutos
+  después de una consulta fallida, la hora hasta la que se omiten las revisiones de red. Nunca
+  guardan código ni secretos.
 
 ## Instalar el hook
 
@@ -120,15 +126,16 @@ zero-token-guard install --global   # todos los proyectos: ~/.claude/settings.js
 
 En Windows, `~` es tu carpeta de usuario (`C:\Users\<tú>`). Si definiste `CLAUDE_CONFIG_DIR`,
 `--global` usa el `settings.json` de esa carpeta, como hace Claude Code. Instálalo en solo uno
-de los dos lugares: si está en ambos, se ejecuta dos veces después de cada edición, y el
-comando te avisa.
+de los dos lugares: si está en ambos, se ejecuta dos veces cada vez, y el comando te
+avisa.
 
 El comando agrega el hook y deja intacto todo lo demás del archivo de configuración:
 
 - Si el archivo no existe, lo crea.
 - Si ya tiene configuración u otros hooks, se conservan tal cual, y se guarda una copia del
   archivo anterior a su lado (`settings.json.<fecha>-<hora>.bak`).
-- Si el hook ya está, no cambia nada, así que ejecutar el comando dos veces es seguro.
+- Si el hook ya está, no cambia nada, así que ejecutar el comando dos veces es seguro. Una
+  entrada de una versión anterior se actualiza con las revisiones de los comandos de terminal.
 - Un archivo que no es JSON válido nunca se toca. Corrígelo primero y vuelve a ejecutar el
   comando.
 
@@ -167,7 +174,7 @@ de cada agente.
 
 ## Revisión antes de cada commit
 
-El hook de Claude Code solo ve los archivos que Claude edita. Para revisar también lo que
+El hook de Claude Code solo ve los archivos que Claude cambia. Para revisar también lo que
 escribes o pegas tú, agrega la revisión pre-commit a un repositorio de git:
 
 ```bash
@@ -268,6 +275,7 @@ max_findings = 5         # hallazgos listados en un mensaje; el resto se cuenta 
 max_file_size = 1000000  # bytes; los archivos más grandes se omiten
 time_budget = 5          # segundos que el hook puede usar por edición (hasta 15)
 repeat_limit = 2         # veces que se reporta el mismo hallazgo por sesión; 0 = siempre
+review_at_end = true     # revisa los archivos cambiados una vez más antes de que Claude termine
 ignore = ["generated/", "*.min.js", "docs/legacy/"]  # archivos y carpetas que nunca se revisan
 
 [detectors]              # todos los detectores incluidos están activos por defecto
@@ -293,6 +301,7 @@ allow = ["me@mycompany.com"]
 | `max_file_size` | `1000000` | Los archivos de más de esta cantidad de bytes se omiten. |
 | `time_budget` | `5` | Segundos que el hook puede usar por edición. Las revisiones que siguen corriendo se omiten, nunca la edición. |
 | `repeat_limit` | `2` | Después de reportar el mismo hallazgo esta cantidad de veces en una sesión, el hook no vuelve a mencionarlo. `0` lo reporta siempre. Las revisiones manuales y la revisión pre-commit siempre reportan todo. |
+| `review_at_end` | `true` | Antes de que Claude (o un subagente) termine, los archivos cambiados en la sesión se revisan una vez más. Claude continúa solo una vez por el mismo hallazgo, para corregirlo o explicarlo. |
 | `ignore` | `[]` | Patrones de archivos que nunca se revisan. Sin `/` coinciden con cualquier nombre de archivo o carpeta (`*.min.js`, `vendor`); con `/` coinciden con la ruta desde la raíz del proyecto (`generated/`, `src/legacy/*.py`). |
 | `[detectors]` | todos `true` | Desactiva un detector incluido con `false`. |
 | `[personal-data] allow` | `[]` | Direcciones de correo o dominios completos que deben ser públicos y no deben reportarse. |
@@ -316,6 +325,10 @@ de alcance, con el motivo.
 Las tablas completas, generadas automáticamente a partir de las reglas, están en la
 [sección Coverage del README en inglés](README.md#coverage). Cada regla se explica en
 [docs/rules.md](docs/rules.md) (en inglés).
+
+"Cubierto" significa que al menos una regla busca esa debilidad, no que se detecten todas sus
+formas. [docs/detection.md](docs/detection.md) (en inglés) muestra qué detecta la herramienta y
+qué no, con pares de programas vulnerables y seguros.
 
 ## Más información
 

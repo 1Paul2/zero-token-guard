@@ -14,8 +14,9 @@ AI coding agents such as Claude Code write code fast, but they also introduce vu
 (SQL injection, hardcoded API keys, `shell=True`, disabled TLS checks...) and sometimes invent
 packages that do not exist. Asking the AI to review its own code spends tokens on every check.
 
-zero-token-guard runs **locally**, right after the agent edits a file, and checks only that file
-with deterministic detectors. No AI is involved in the check, so a clean edit costs nothing.
+zero-token-guard runs **locally**, right after the agent edits a file or runs a command that
+changes files, and checks only those files with deterministic detectors. No AI is involved in
+the check, so a clean edit costs nothing.
 
 ## Install
 
@@ -30,13 +31,13 @@ zero-token-guard doctor          # check that everything is in place
 ## How it works
 
 ```
-Claude edits a file
+Claude edits a file, or runs a command that changes files
       |
       v
 Claude Code runs the zero-token-guard hook automatically
       |
       v
-Built-in detectors scan ONLY that file, locally
+Built-in detectors scan ONLY those files, locally
       |
       +-- clean    -> no output -> Claude never notices -> 0 tokens
       |
@@ -45,7 +46,11 @@ Built-in detectors scan ONLY that file, locally
                       -> Claude fixes it -> the hook checks again
 ```
 
-It is not a server or a background program: the hook runs for a moment after each edit and exits.
+Before Claude finishes, every file changed in the session is checked once more, so a problem
+that was ignored is fixed or explained to you.
+
+It is not a server or a background program: the hook runs for a moment after each edit or
+command and exits.
 
 ## Benchmark
 
@@ -55,12 +60,12 @@ in all ([method and full results](docs/benchmark.md)):
 | Setup | Cost per task, compared with no guard | Runs with a vulnerability left |
 |---|---|---|
 | No guard | - | 3 of 18 |
-| zero-token-guard hook only | +10% | 3 of 18 (Flask `debug=True`, reported since [#99](https://github.com/1Paul2/zero-token-guard/issues/99)) |
+| zero-token-guard hook only | +14% | **0 of 18** |
 | zero-token-guard hook + `CLAUDE.md` rules (default) | +41% | **0 of 18** |
-| AI security review (prompt) | +59% | 1 of 18 |
+| AI security review (prompt) | +72% | 0 of 18 |
 
-When the hook found nothing (14 of 18 runs), the session cost the same as with no guard.
-Tokens are spent only to fix a real problem. Most of the extra cost of the default install
+When the hook found nothing (15 of 18 runs), the session cost about the same as with no
+guard. Tokens are spent only to fix a real problem. Most of the extra cost of the default install
 comes from the `CLAUDE.md` rules, which make Claude write more careful code; `install
 --no-claude-md` installs the hook alone.
 
@@ -71,7 +76,8 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
     in the output;
   - hallucinated packages in `requirements.txt`, `pyproject.toml` and `package.json`, and
     pinned versions with known vulnerabilities (from the public [OSV](https://osv.dev)
-    database);
+    database). `pip install`, `npm install` and similar commands are checked **before** they
+    run;
   - vulnerability rules for Python and JavaScript/TypeScript, mapped to CWE and OWASP Top 10.
 - **Zero tokens when clean**, and a single short message when there is a real problem.
 - **Pre-commit check** for code you write or paste yourself, plus a warning when your commits
@@ -88,20 +94,21 @@ zero-token-guard is built so that it can never leak what it protects:
 
 - **Your code never leaves your machine.** Every check runs locally.
 - **The only network traffic** is the name (and, for known-vulnerability checks, the version)
-  of the packages listed in your dependency files, sent to the public PyPI and npm registries
-  to check that they exist, and to the public [OSV](https://osv.dev) database to look up
-  known vulnerabilities. No file content, no paths, no telemetry. A test makes sure no
-  other part of the code can use the network.
+  of the packages listed in your dependency files, or in a command that installs them, sent to
+  the public PyPI and npm registries to check that they exist, and to the public
+  [OSV](https://osv.dev) database to look up known vulnerabilities. A command that uses a
+  private registry is not checked, so its names are not sent. No file content, no paths, no
+  telemetry. A test makes sure no other part of the code can use the network.
 - **Secrets are never printed in full.** The message sent to Claude contains only the location
   and the rule (`config.py:3  ZTG-SEC-001 AWS access key (CWE-798)  ...`), never the value.
   Where a value has to be shown, it is masked: `AKIA****PLE`.
 - **Warnings** name the check that failed and the type of error, never the error text.
 - **The only files it writes** are small caches in your user cache folder, outside the
   repository: hashes of findings already reported in the current session (so they are not
-  repeated), the registry answers for package names (exists or not, first release date) and
-  the OSV answers for pinned versions (advisory IDs), and for 5 minutes after a failed
-  lookup, the time until which the network checks are skipped. They never store code or
-  secrets.
+  repeated) and the paths, inside the project, of the files changed in it, the registry
+  answers for package names (exists or not, first release date) and the OSV answers for pinned
+  versions (advisory IDs), and for 5 minutes after a failed lookup, the time until which the
+  network checks are skipped. They never store code or secrets.
 
 ## Installing the hook
 
@@ -114,15 +121,15 @@ zero-token-guard install --global   # every project: ~/.claude/settings.json
 
 On Windows, `~` is your user folder (`C:\Users\<you>`). If you set `CLAUDE_CONFIG_DIR`,
 `--global` uses `settings.json` in that folder, as Claude Code does. Install it in only one
-of the two places: if it is in both, it runs twice after each edit, and the command warns
-you.
+of the two places: if it is in both, it runs twice each time, and the command warns you.
 
 The command adds the hook and leaves everything else in the settings file alone:
 
 - If the file does not exist, it is created.
 - If it already has settings or other hooks, they are kept as they are, and a backup of the
   old file is saved next to it (`settings.json.<date>-<time>.bak`).
-- If the hook is already there, nothing changes, so running the command twice is safe.
+- If the hook is already there, nothing changes, so running the command twice is safe. An
+  entry from an earlier version is updated with the checks around shell commands.
 - A file that is not valid JSON is never touched. Fix it first, then run the command again.
 
 The hook runs as `zero-token-guard hook`. If `zero-token-guard` is not on your PATH (for
@@ -160,7 +167,7 @@ agent.
 
 ## Pre-commit check
 
-The Claude Code hook only sees the files Claude edits. To also check what you write or
+The Claude Code hook only sees the files Claude changes. To also check what you write or
 paste yourself, add the pre-commit check to a git repository:
 
 ```bash
@@ -258,6 +265,7 @@ max_findings = 5         # findings listed in one message; the rest are counted 
 max_file_size = 1000000  # bytes; larger files are skipped
 time_budget = 5          # seconds the hook may spend on one edit (up to 15)
 repeat_limit = 2         # times the same finding is reported per session; 0 = every time
+review_at_end = true     # check the changed files once more before Claude finishes
 ignore = ["generated/", "*.min.js", "docs/legacy/"]  # files and folders never scanned
 
 [detectors]              # every built-in detector is on by default
@@ -283,6 +291,7 @@ allow = ["me@mycompany.com"]
 | `max_file_size` | `1000000` | Files larger than this many bytes are skipped. |
 | `time_budget` | `5` | Seconds the hook may spend on one edit. Checks still running are skipped, never the edit. |
 | `repeat_limit` | `2` | After reporting the same finding this many times in a session, the hook stays silent about it. `0` reports it every time. Manual scans and the pre-commit check always report everything. |
+| `review_at_end` | `true` | Before Claude (or a subagent) finishes, the files changed in the session are checked once more. Claude continues only once for the same finding, to fix it or to explain it. |
 | `ignore` | `[]` | Patterns of files never scanned. Without `/` they match any file or folder name (`*.min.js`, `vendor`); with `/` they match the path from the project root (`generated/`, `src/legacy/*.py`). |
 | `[detectors]` | all `true` | Turn a built-in detector off with `false`. |
 | `[personal-data] allow` | `[]` | Email addresses or whole domains that are meant to be public and must not be reported. |
@@ -296,6 +305,10 @@ setting with a wrong value keeps its default, and the problem is shown as one sh
 ## Coverage
 
 What the built-in rules cover today. Every rule is explained in [docs/rules.md](docs/rules.md).
+
+"Covered" means that at least one rule looks for the weakness, not that every form of it is
+found. [docs/detection.md](docs/detection.md) shows what the tool finds and what it misses, on
+pairs of vulnerable and safe programs.
 
 <!-- coverage:start (generated by scripts/generate_docs.py) -->
 
@@ -319,7 +332,7 @@ What the built-in rules cover today. Every rule is explained in [docs/rules.md](
 | # | Weakness | Status | Rules or reason |
 |---|---|---|---|
 | 1 | CWE-79 Cross-site scripting | Covered | [ZTG-JS-002](docs/rules.md#ztg-js-002-cross-site-scripting-html-from-variables) |
-| 2 | CWE-89 SQL injection | Covered | [ZTG-JS-004](docs/rules.md#ztg-js-004-sql-injection-template-string), [ZTG-PY-001](docs/rules.md#ztg-py-001-sql-injection) |
+| 2 | CWE-89 SQL injection | Covered | [ZTG-JS-004](docs/rules.md#ztg-js-004-sql-injection), [ZTG-PY-001](docs/rules.md#ztg-py-001-sql-injection) |
 | 3 | CWE-352 Cross-site request forgery | Covered | [ZTG-PY-011](docs/rules.md#ztg-py-011-csrf-protection-turned-off) |
 | 4 | CWE-862 Missing authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 5 | CWE-787 Out-of-bounds write | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |

@@ -4,7 +4,8 @@ Rules for the whole project:
 - Secrets and personal data found in a file are only ever shown masked (`mask`).
 - The message sent to Claude never includes matched values (see `formatter.py`).
 - Warnings name a check and an error type, never an error message (see `hook.py`).
-- Caches store hashes, never code (see `session.py`).
+- Caches store hashes, and the paths of changed files inside the project, never code (see
+  `session.py`).
 - No user code ever leaves the machine. The only network traffic allowed is package names
   (and versions) sent to public registries, and only from the modules listed in
   `NETWORK_MODULES`; a test enforces it.

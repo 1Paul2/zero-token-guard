@@ -29,8 +29,9 @@ Quotes in "quotation marks" are verbatim from the docs. Anything the docs do not
 1. The flow in section 3 of `PROJECT_BRIEF.md` is correct: clean → exit 0 with no output;
    findings → exit 2 with the compact message on stderr. Claude reads it and fixes the file
    (seen in the experiment).
-2. The hook does **not** fire when a file is changed by a `Bash` command or outside Claude Code.
-   This confirms that the pre-commit check (#28) is needed as a second safety net.
+2. `Write` and `Edit` hooks do **not** fire when a file is changed by a `Bash` command, so the
+   hook is also registered for `Bash` and `PowerShell` (#115, section 10). Nothing fires for
+   changes made outside Claude Code: the pre-commit check (#28) is the second safety net.
 3. The payload already contains the **full file content** (and, for `Edit`, the full previous
    content). The detectors should still read the file from disk once (#8): the payload can be
    large, and the file on disk is what will actually be committed.
@@ -232,6 +233,99 @@ validate inputs, "Always quote shell variables", "Block path traversal", "Use ab
 "Skip sensitive files". For us this means: treat the stdin JSON as untrusted input, never pass
 its values to a shell, and never print file contents beyond the masked finding.
 
+## 10. Shell commands (#115)
+
+Docs: <https://code.claude.com/docs/en/hooks#posttooluse-input>, plus a capture of real
+sessions (Claude Code 2.1.339, Windows, `claude -p`, `acceptEdits`).
+
+A hook with the matcher `Bash|PowerShell` gets the command, not the files it changed:
+
+```json
+{
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": { "command": "cp template.txt app.py", "description": "Copy the template" },
+  "tool_response": {
+    "stdout": "",
+    "stderr": "",
+    "interrupted": false,
+    "isImage": false,
+    "noOutputExpected": false
+  },
+  "duration_ms": 412
+}
+```
+
+- `tool_response.bashEditDiff` (Claude Code 2.1.269 or newer) does list the files, in
+  `changedFiles`. It is **off by default**: it needs `bashEditDiffEnabled: true` in the user's
+  settings, or a permission mode in which Claude Code records it. The captured sessions did not
+  have it. `skipped` means a command such as `git checkout`, and `unavailable` that the list
+  could not be made.
+- `duration_ms` is in every payload. With it, the dates of the files say which ones were
+  written while the command ran.
+- A command that fails fires `PostToolUseFailure`, not `PostToolUse`.
+
+**Decision.** `shell_changes.py` uses `bashEditDiff` when it is there. Otherwise it takes the new
+and modified files of `git status` (or of a short walk, outside git) whose date is within the
+command. Commands that clearly only read (`ls`, `git status`) are skipped before that. The hook
+runs after every command, so the detectors are loaded only when there is a file to scan.
+
+**Not seen:** files ignored by git, files committed by the same command, commands that fail or run
+in the background, and everything after the 50 most recent files. The last three are covered by
+the review at the end (section 12).
+
+## 11. Checking packages before they are installed (#116)
+
+Docs: <https://code.claude.com/docs/en/hooks#common-fields> and
+<https://code.claude.com/docs/en/hooks#pretooluse-decision-control>.
+
+`PreToolUse` runs before the command. "A hook that blocks by exiting 2 routes the same way as
+`"deny"`: Claude sees the stderr message as the denial reason." Any other exit lets the command
+follow the usual permission rules.
+
+The `if` field keeps the hook from starting for other commands. It takes one permission rule,
+with no list of rules, so each tool needs its own entry. What we saw in real sessions (Claude Code
+2.1.339):
+
+| Command | `Bash(np*)`, `Bash(npm *)` | `Bash(* install *)`, `Bash(npm i *)` |
+|---|---|---|
+| `cd x && npm i y` | runs | runs |
+| `echo $HOME` | no | no |
+| `echo $(date)` | no | **runs** |
+| `git log \|\| echo $(date)` | **runs** | **runs** |
+
+- A rule with more than the name of a command also runs for every command with `$(...)`, such as
+  `git commit -m "$(cat ...)"`. So the rules only have the start of the name, and one rule looks
+  anywhere (`*pip*`, for `python -m pip` and `.venv/bin/pip`). `npm test` starts the hook too; it
+  ends in about 0.1 seconds.
+- Claude Code starts **one process for each rule that matches**, at the same time, even when their
+  command is the same. `pip install x && npm install y` would be answered twice, so the first
+  process leaves a mark with the `tool_use_id` in the cache folder and the others end.
+- `PowerShell(np*)` works in the same way.
+- In the result of `claude -p`, a command stopped by a hook is listed in `permission_denials`.
+- With the note about `ztg-ignore` in the message, Claude did not use it on its own: it asked the
+  user to confirm the package first.
+
+## 12. The review before Claude finishes (#117)
+
+Docs: <https://code.claude.com/docs/en/hooks#stop> and
+<https://code.claude.com/docs/en/hooks#subagentstop>. Checked in real sessions (Claude Code
+2.1.339, Windows).
+
+- `Stop` runs when Claude is about to finish, and `SubagentStop` when a subagent is. They take no
+  matcher. Exit 2 makes it continue, and the model receives `Stop hook feedback:` with our stderr.
+- `stop_hook_active` is true when the turn was already continued by a `Stop` hook. Claude Code also
+  ends the turn by itself after 8 continuations in a row.
+- `transcript_path` starts with the first message and its time. With `--no-session-persistence`
+  the file does not exist.
+- The payload of `PostToolUse` has `agent_id` when a subagent made the change, and
+  `SubagentStop` has the same `agent_id`. Both have the `session_id` of the main session.
+
+**Decision.** `review.py` scans the files the hook saw in the session (kept in the session memory)
+and those of `git status` with a date after the session started. Each finding continues a turn at
+most once per session, and a turn with `stop_hook_active` always ends. A subagent only answers for
+the files it changed: an agent that only reads must not be asked to fix the work of another one.
+
 ## Experiment: real payloads and the feedback loop
 
 **Setup.** An empty folder, Claude Code 2.1.337 in non-interactive mode (`claude -p`, model
@@ -362,7 +456,7 @@ a Python interpreter and script.
 
 - `MultiEdit` is no longer a documented tool. `Write` and `Edit` are the main tools, plus
   `NotebookEdit`.
-- The hook does not run when a file is changed through `Bash` or outside Claude Code (already
-  covered by the pre-commit check, #28).
+- The hook runs after shell commands too (#115, section 10), but not when a file is changed
+  outside Claude Code (covered by the pre-commit check, #28).
 - Otherwise the flow in section 3 is confirmed exactly: exit 0 silent, exit 2 + stderr shown to
   Claude, the tool cannot be undone by the hook.

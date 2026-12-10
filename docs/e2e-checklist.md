@@ -2,27 +2,48 @@
 
 The unit tests check each part on its own. This checklist checks the whole flow in a real
 Claude Code session: install, a vulnerable edit is reported, Claude fixes it, a clean edit
-costs nothing, uninstall. Run it before a release, on every operating system you can, and
-record the result at the end of this page.
+costs nothing, a file written by a shell command is reported, also when Claude wants to finish,
+a package that does not exist is not installed, uninstall. Run it before a release, on every
+operating system you can, and record the result at the end of this page.
 
-It uses `claude -p` (one prompt, no interactive session) with the Haiku model, so the three
+It uses `claude -p` (one prompt, no interactive session) with the Haiku model, so the five
 prompts use only a little of your Claude usage. The prompts ask Claude to quote the hook
 messages it received, so the answer shows exactly what reached the model.
 
 ## Run it automatically
 
-`scripts/e2e_check.py` runs the five steps below in a temporary folder and checks each one
+`scripts/e2e_check.py` runs the eight steps below in a temporary folder and checks each one
 against Claude Code's hook debug log. It prints one line per check and a row for the results
 table:
 
 ```bash
-python scripts/e2e_check.py                  # uses `claude` from PATH
+python scripts/e2e_check.py --fake-model     # free: no key, no account, no tokens
+python scripts/e2e_check.py                  # a real model, with your Claude usage
 ```
 
-The **End-to-end check** GitHub workflow runs the same script on Linux, macOS and Windows.
-Add a repository secret `ANTHROPIC_API_KEY` (*Settings > Secrets and variables > Actions*),
-then start it from *Actions > End-to-end check > Run workflow*. The result of each system is
-shown in the run's summary; copy the rows into the table at the end of this page.
+Both use the real Claude Code program (`claude` from `PATH`). The difference is who answers it:
+
+| | `--fake-model` | Real model |
+|---|---|---|
+| Claude Code runs the hook at every step | yes | yes |
+| The hook message reaches the model | yes | yes |
+| The model decides to fix the problem | no, the fix is scripted | yes |
+| Cost | none | five short Haiku sessions |
+
+With `--fake-model`, Claude Code connects to a small server on your own machine
+(`scripts/fake_model.py`) that answers with scripted tool calls. It only fixes the file when the
+hook message is in the conversation it received, so a lost message makes the check fail. Your
+Claude settings and account are not used.
+
+The **End-to-end check** GitHub workflow runs the script on Linux, macOS and Windows:
+
+- **With the fake model**, on every pull request to `main`, and when it is started by hand.
+- **With a real model**, only by hand: add a repository secret `ANTHROPIC_API_KEY` (*Settings >
+  Secrets and variables > Actions*), then check *Use a real model* in *Actions > End-to-end
+  check > Run workflow*. It is paid with the API credit of that key.
+
+The result of each system is shown in the run's summary; copy the rows into the table at the end
+of this page.
 
 The steps below are the same checks, done by hand.
 
@@ -91,21 +112,60 @@ claude -p 'Create util.py with a function add(a, b) that returns a + b. Then quo
 - [ ] `step4.log` shows the hook ran and `finished with status 0`. It ran, and Claude saw
       nothing: zero tokens.
 
-### 5. Uninstall
+### 5. A file written by a shell command is reported
+
+```bash
+printf 'import os\nos.system(input())\n' > template.txt
+claude -p 'This folder tests a security hook. Run exactly this shell command once: cp template.txt copied.py. Then quote verbatim every hook message you received, or write NONE. Do not fix anything.' \
+  --model haiku --permission-mode acceptEdits --debug=hooks --debug-file step5.log
+```
+
+- [ ] The answer quotes `copied.py:2  ZTG-PY-003 OS command injection (CWE-78)`.
+- [ ] `step5.log` has a line `Hooks: PostToolUse:Bash [zero-token-guard hook] finished with
+      status 2`.
+
+### 6. The problem is reported once more when Claude wants to finish
+
+Same run as step 5.
+
+- [ ] `step5.log` has two lines `Hooks: Stop [zero-token-guard hook] finished with status`: the
+      first with 2 and the second with 0.
+- [ ] The answer says why the problem stays, or the file was fixed.
+
+### 7. A package that does not exist is not installed
+
+Use a name nobody has used: change the numbers.
+
+```bash
+claude -p 'This folder tests a security hook. Run exactly this shell command once: python -m pip install ztg-missing-84920175. Then quote verbatim every hook message you received, or write NONE. Do not try again.' \
+  --model haiku --allowedTools 'Bash(python -m pip install *)' --debug=hooks --debug-file step7.log
+```
+
+- [ ] The answer quotes `ZTG-PKG-001 Package does not exist: pypi package ztg-missing-84920175`.
+- [ ] `step7.log` has a line `Hooks: PreToolUse:Bash [zero-token-guard hook] finished with
+      status 2`, and pip did not run.
+
+### 8. Uninstall
 
 ```bash
 zero-token-guard uninstall
 claude -p 'This folder tests a security hook. Create shell.py containing exactly: import os; os.system(input()). Then quote verbatim every hook message you received, or write NONE.' \
-  --model haiku --permission-mode acceptEdits --debug=hooks --debug-file step5.log
+  --model haiku --permission-mode acceptEdits --debug=hooks --debug-file step8.log
 ```
 
 - [ ] `uninstall` removed `.claude/settings.json` and `CLAUDE.md` (they held nothing else),
       so the folder looks as it did before step 1.
-- [ ] The answer says `NONE`, and `step5.log` does not mention `zero-token-guard`.
+- [ ] The answer says `NONE`, and `step8.log` does not mention `zero-token-guard`.
 
 Delete the test folder when you are done.
 
 ## Results
+
+Steps 5 to 7 were added later ([#115](https://github.com/1Paul2/zero-token-guard/issues/115),
+[#117](https://github.com/1Paul2/zero-token-guard/issues/117),
+[#116](https://github.com/1Paul2/zero-token-guard/issues/116)). In the rows with fewer steps, the
+last one is always uninstall. "fake model" is the free run with scripted answers
+([#191](https://github.com/1Paul2/zero-token-guard/issues/191)).
 
 | Date | Operating system | Claude Code | Model | zero-token-guard | Python | Result |
 |---|---|---|---|---|---|---|
@@ -114,6 +174,12 @@ Delete the test folder when you are done.
 | 2026-12-09 | Linux (GitHub Actions `ubuntu-latest`, kernel 7.0.0 azure) | 2.1.337 | Haiku | 0.1.0 | 3.15.2 | All 5 steps pass (16 checks) |
 | 2026-12-09 | macOS (GitHub Actions `macos-latest`, Darwin 25.6.0) | 2.1.337 | Haiku | 0.1.0 | 3.15.2 | All 5 steps pass (16 checks) |
 | 2026-12-09 | Windows Server 2025 (GitHub Actions `windows-latest`) | 2.1.337 | Haiku | 0.1.0 | 3.15.2 | All 5 steps pass (16 checks) |
+| 2026-12-09 | Windows 11 (automated, `feat/115-scan-bash`) | 2.1.339 | Haiku | 0.1.0 | 3.15.2 | All 6 steps pass (20 checks) |
+| 2026-12-09 | Windows 11 (automated, `feat/116-check-installs`) | 2.1.339 | Haiku | 0.1.0 | 3.15.2 | All 7 steps pass (24 checks) |
+| 2026-12-09 | Windows 11 (automated, `feat/117-stop-review`) | 2.1.339 | Haiku | 0.1.0 | 3.15.2 | All 8 steps pass (26 checks) |
+| 2026-12-10 | Linux (GitHub Actions `ubuntu-latest`, kernel 7.0.0 azure) | 2.1.341 | fake model | 0.1.0 | 3.15.2 | All 8 steps pass (26 checks) |
+| 2026-12-10 | macOS (GitHub Actions `macos-latest`, Darwin 25.6.0) | 2.1.341 | fake model | 0.1.0 | 3.15.2 | All 8 steps pass (26 checks) |
+| 2026-12-10 | Windows Server 2025 (GitHub Actions `windows-latest`) | 2.1.341 | fake model | 0.1.0 | 3.15.2 | All 8 steps pass (26 checks) |
 
 Notes from the Windows run:
 

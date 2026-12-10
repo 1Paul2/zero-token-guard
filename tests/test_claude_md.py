@@ -141,7 +141,7 @@ def test_cli_install_and_uninstall(tmp_path, monkeypatch, capsys):
     (tmp_path / "CLAUDE.md").write_text(OWN, encoding="utf-8")
     assert cli.main(["install"]) == 0
     out = capsys.readouterr().out
-    assert "added a PostToolUse hook" in out and "security rules for Claude" in out
+    assert "added `" in out and "security rules for Claude" in out
     assert START in text(tmp_path / "CLAUDE.md")
     assert cli.main(["uninstall"]) == 0
     assert text(tmp_path / "CLAUDE.md") == OWN

@@ -338,7 +338,11 @@ class VulnerabilitiesDetector(Detector):
         return name in {"package.json", "pyproject.toml"} or is_requirements_file(path)
 
     def scan(self, source: SourceFile) -> list[Finding]:
-        pins = pinned_dependencies(source)
+        return self.check(pinned_dependencies(source), source.path)
+
+    # Correccion - Poll: se puede revisar una lista de versiones, sin un archivo de por medio
+    def check(self, pins: list[Pin], path: Path) -> list[Finding]:
+        """The findings for `pins`, written in the file at `path`."""
         if not pins:
             return []
         cache = self.cache or VulnerabilityCache.default()
@@ -362,7 +366,7 @@ class VulnerabilitiesDetector(Detector):
                     cache.put(key, ids, now)
             cache.save()
 
-        return [self._finding(pin, ids, source.path) for pin in pins if (ids := known.get(pin.key))]
+        return [self._finding(pin, ids, path) for pin in pins if (ids := known.get(pin.key))]
 
     def _ask(self, database: VulnerabilityDatabase, keys: list[Key]):
         """One request, abandoned if it is not back in time (DNS has no timeout of its own)."""

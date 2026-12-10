@@ -1,5 +1,6 @@
 """`zero-token-guard install` (issue #23)."""
 
+import fnmatch
 import json
 import re
 import sys
@@ -8,19 +9,24 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from zero_token_guard import cli
+from zero_token_guard.hook import FILE_EDIT_TOOLS
 from zero_token_guard.install import (
     HOOK_COMMAND,
     MATCHER,
+    STOP_EVENTS,
     SettingsError,
+    entries,
     global_settings,
     hook_command,
     hook_entry,
     install,
+    install_check_entry,
     installed_commands,
     is_our_command,
     project_settings,
     shell_path,
 )
+from zero_token_guard.shell_changes import SHELL_TOOLS
 
 OTHER_SETTINGS = {
     "permissions": {"allow": ["Bash(npm test)"]},
@@ -107,9 +113,17 @@ def test_no_settings_file(tmp_path):
     path = project_settings(tmp_path)
     result = install(path, command=HOOK_COMMAND)
     assert result.changed and result.backup is None
-    assert read(path) == {"hooks": {"PostToolUse": [hook_entry(HOOK_COMMAND)]}}
+    stop = [{"hooks": [{"type": "command", "command": "zero-token-guard hook", "timeout": 30}]}]
+    assert read(path) == {
+        "hooks": {
+            "PostToolUse": [hook_entry(HOOK_COMMAND)],
+            "PreToolUse": [install_check_entry(HOOK_COMMAND)],
+            "Stop": stop,
+            "SubagentStop": stop,
+        }
+    }
     assert read(path)["hooks"]["PostToolUse"][0] == {
-        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell",
         "hooks": [{"type": "command", "command": "zero-token-guard hook", "timeout": 30}],
     }
     assert result.message.startswith("created ") and "zero-token-guard hook" in result.message
@@ -121,7 +135,10 @@ def test_a_file_with_other_hooks_keeps_them(tmp_path):
     result = install(path, command=HOOK_COMMAND)
     data = read(path)
     assert data["permissions"] == OTHER_SETTINGS["permissions"]
-    assert data["hooks"]["PreToolUse"] == OTHER_SETTINGS["hooks"]["PreToolUse"]
+    assert data["hooks"]["PreToolUse"] == [
+        OTHER_SETTINGS["hooks"]["PreToolUse"][0],
+        install_check_entry(HOOK_COMMAND),
+    ]
     assert data["hooks"]["PostToolUse"] == [
         OTHER_SETTINGS["hooks"]["PostToolUse"][0],
         hook_entry(HOOK_COMMAND),
@@ -132,7 +149,8 @@ def test_a_file_with_other_hooks_keeps_them(tmp_path):
 
 def test_already_installed_changes_nothing(tmp_path):
     path = project_settings(tmp_path)
-    settings = {"hooks": {"PostToolUse": [hook_entry('"C:/tools/zero-token-guard.exe" hook')]}}
+    command = '"C:/tools/zero-token-guard.exe" hook'
+    settings = {"hooks": {event: [entry] for event, entry in entries(command).items()}}
     write(path, settings)
     before = path.read_bytes()
     result = install(path, command=HOOK_COMMAND)
@@ -291,7 +309,7 @@ def test_real_short_names_on_windows(tmp_path):
 def test_a_long_command_comes_with_a_path_note(tmp_path):
     long = "C:/venv/Scripts/zero-token-guard.exe hook"
     message = install(project_settings(tmp_path), command=long).message
-    assert "is not on your PATH" in message and "PowerShell" not in message
+    assert "is not on your PATH" in message and "not in PowerShell" not in message
     quoted = '"C:/My Tools/zero-token-guard.exe" hook'
     message = install(project_settings(tmp_path / "q"), command=quoted).message
     assert "not in PowerShell" in message
@@ -299,8 +317,78 @@ def test_a_long_command_comes_with_a_path_note(tmp_path):
     assert "PATH" not in install(project_settings(other), command=HOOK_COMMAND).message
 
 
-def test_matcher_covers_every_file_editing_tool():
-    assert set(MATCHER.split("|")) == {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+def test_matcher_covers_every_tool_that_changes_files():
+    assert set(MATCHER.split("|")) == FILE_EDIT_TOOLS | SHELL_TOOLS
+
+
+# --- an entry from an earlier version (#115) --------------------------------------------------
+
+OLD_GROUP = hook_entry(HOOK_COMMAND) | {"matcher": "Write|Edit|MultiEdit|NotebookEdit"}
+
+
+def test_install_updates_the_entry_of_an_earlier_version(tmp_path):
+    path = project_settings(tmp_path)
+    other = OTHER_SETTINGS["hooks"]["PostToolUse"][0]
+    write(path, {"hooks": {"PostToolUse": [other, OLD_GROUP]}})
+    result = install(path, command=HOOK_COMMAND)
+    assert result.changed and "files changed by shell commands" in result.message
+    assert read(path)["hooks"]["PostToolUse"] == [other, hook_entry(HOOK_COMMAND)]
+    assert read(result.backup)["hooks"]["PostToolUse"] == [other, OLD_GROUP]
+    assert read(path)["hooks"]["PreToolUse"] == [install_check_entry(HOOK_COMMAND)]
+    assert not install(path, command=HOOK_COMMAND).changed
+
+
+def test_install_adds_the_missing_entry_with_the_same_command(tmp_path):
+    path = project_settings(tmp_path)
+    command = "C:/tools/zero-token-guard.exe hook"
+    write(path, {"hooks": {"PostToolUse": [hook_entry(command)]}})
+    assert install(path, command=HOOK_COMMAND).changed
+    hooks = read(path)["hooks"]
+    assert hooks == {event: [entry] for event, entry in entries(command).items()}
+
+
+@pytest.mark.parametrize("missing", ["PreToolUse", *STOP_EVENTS])
+def test_install_adds_only_what_is_missing(tmp_path, missing):
+    path = project_settings(tmp_path)
+    install(path, command=HOOK_COMMAND)
+    complete = read(path)
+    data = read(path)
+    del data["hooks"][missing]
+    write(path, data)
+    assert install(path, command=HOOK_COMMAND).changed
+    assert read(path) == complete
+
+
+def test_the_filters_of_the_install_check():
+    """One rule per hook, for both shells (docs/hooks-notes.md, section 11)."""
+    entry = install_check_entry(HOOK_COMMAND)
+    assert set(entry["matcher"].split("|")) == SHELL_TOOLS
+    rules = [hook["if"] for hook in entry["hooks"]]
+    assert len(rules) == len(set(rules))
+    for tool in ("Bash", "PowerShell"):
+        patterns = [r[len(tool) + 1 : -1] for r in rules if r.startswith(f"{tool}(")]
+        for program in "pip pip3 pipx npm npx pnpm pnpx yarn bun bunx uv uvx poetry".split():
+            command = f"{program} add x"
+            assert any(fnmatch.fnmatchcase(command, p) for p in patterns), program
+        assert any(fnmatch.fnmatchcase("python -m pip install x", p) for p in patterns)
+        for other in ("git status", "ls -la", "node app.js", "make build", "docker compose up"):
+            assert not any(fnmatch.fnmatchcase(other, p) for p in patterns), other
+
+
+@pytest.mark.parametrize(
+    "group",
+    [
+        OLD_GROUP | {"matcher": "Write"},
+        OLD_GROUP | {"hooks": [*OLD_GROUP["hooks"], {"type": "command", "command": "prettier"}]},
+    ],
+    ids=["a matcher the user chose", "a group with another hook"],
+)
+def test_install_keeps_what_the_user_edited(tmp_path, group):
+    path = project_settings(tmp_path)
+    others = {event: [entry] for event, entry in entries(HOOK_COMMAND).items()}
+    write(path, {"hooks": others | {"PostToolUse": [group]}})
+    assert not install(path, command=HOOK_COMMAND).changed
+    assert read(path)["hooks"]["PostToolUse"] == [group]
 
 
 # --- command line ---------------------------------------------------------------------------
@@ -309,7 +397,7 @@ def test_matcher_covers_every_file_editing_tool():
 def test_cli_install(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert cli.main(["install"]) == 0
-    assert "added a PostToolUse hook" in capsys.readouterr().out
+    assert "before commands that install packages" in capsys.readouterr().out
     assert installed_commands(read(project_settings(tmp_path)))
     assert cli.main(["install"]) == 0
     assert "already installed" in capsys.readouterr().out
