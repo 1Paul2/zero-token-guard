@@ -13,7 +13,9 @@ from zero_token_guard.hook import FILE_EDIT_TOOLS
 from zero_token_guard.install import (
     HOOK_COMMAND,
     MATCHER,
+    STOP_EVENTS,
     SettingsError,
+    entries,
     global_settings,
     hook_command,
     hook_entry,
@@ -111,10 +113,13 @@ def test_no_settings_file(tmp_path):
     path = project_settings(tmp_path)
     result = install(path, command=HOOK_COMMAND)
     assert result.changed and result.backup is None
+    stop = [{"hooks": [{"type": "command", "command": "zero-token-guard hook", "timeout": 30}]}]
     assert read(path) == {
         "hooks": {
             "PostToolUse": [hook_entry(HOOK_COMMAND)],
             "PreToolUse": [install_check_entry(HOOK_COMMAND)],
+            "Stop": stop,
+            "SubagentStop": stop,
         }
     }
     assert read(path)["hooks"]["PostToolUse"][0] == {
@@ -145,8 +150,7 @@ def test_a_file_with_other_hooks_keeps_them(tmp_path):
 def test_already_installed_changes_nothing(tmp_path):
     path = project_settings(tmp_path)
     command = '"C:/tools/zero-token-guard.exe" hook'
-    hooks = {"PostToolUse": [hook_entry(command)], "PreToolUse": [install_check_entry(command)]}
-    settings = {"hooks": hooks}
+    settings = {"hooks": {event: [entry] for event, entry in entries(command).items()}}
     write(path, settings)
     before = path.read_bytes()
     result = install(path, command=HOOK_COMMAND)
@@ -339,7 +343,20 @@ def test_install_adds_the_missing_entry_with_the_same_command(tmp_path):
     command = "C:/tools/zero-token-guard.exe hook"
     write(path, {"hooks": {"PostToolUse": [hook_entry(command)]}})
     assert install(path, command=HOOK_COMMAND).changed
-    assert read(path)["hooks"]["PreToolUse"] == [install_check_entry(command)]
+    hooks = read(path)["hooks"]
+    assert hooks == {event: [entry] for event, entry in entries(command).items()}
+
+
+@pytest.mark.parametrize("missing", ["PreToolUse", *STOP_EVENTS])
+def test_install_adds_only_what_is_missing(tmp_path, missing):
+    path = project_settings(tmp_path)
+    install(path, command=HOOK_COMMAND)
+    complete = read(path)
+    data = read(path)
+    del data["hooks"][missing]
+    write(path, data)
+    assert install(path, command=HOOK_COMMAND).changed
+    assert read(path) == complete
 
 
 def test_the_filters_of_the_install_check():
@@ -368,8 +385,8 @@ def test_the_filters_of_the_install_check():
 )
 def test_install_keeps_what_the_user_edited(tmp_path, group):
     path = project_settings(tmp_path)
-    before = install_check_entry(HOOK_COMMAND)
-    write(path, {"hooks": {"PostToolUse": [group], "PreToolUse": [before]}})
+    others = {event: [entry] for event, entry in entries(HOOK_COMMAND).items()}
+    write(path, {"hooks": others | {"PostToolUse": [group]}})
     assert not install(path, command=HOOK_COMMAND).changed
     assert read(path)["hooks"]["PostToolUse"] == [group]
 

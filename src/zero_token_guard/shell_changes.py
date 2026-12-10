@@ -94,6 +94,11 @@ def changed_files(payload: Mapping[str, Any], folder: Path, now: float | None = 
     duration = payload.get("duration_ms")
     known = isinstance(duration, int | float) and not isinstance(duration, bool) and duration >= 0
     since = now - (duration / 1000 if known else UNKNOWN_DURATION) - SLACK
+    return changed_since(folder, since)
+
+
+def changed_since(folder: Path, since: float) -> list[Path]:
+    """The new and modified files with a date after `since`, the most recent first."""
     root = _git_root(folder)
     candidates = _walk(folder) if root is None else _git_status(root)
     return _newest_first(candidates, since)

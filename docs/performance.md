@@ -25,6 +25,8 @@ Machine: Windows 11, Python 3.15.2, AMD Ryzen desktop (AMD64 Family 23 Model 113
 | After a command that writes one file of 50 lines | 500 files in git | 240 ms |
 | Before a command that installs nothing (`npm test`) | 500 files in git | 126 ms |
 | Before installing 3 packages, answers cached | 500 files in git | 204 ms |
+| When Claude finishes, no files changed | 500 files in git | 183 ms |
+| When Claude finishes, 50 files of 200 lines changed | 500 files in git | 997 ms |
 | requirements.txt, 30 packages, answers cached | - | 210 ms |
 | requirements.txt, 30 packages, online (nothing cached) | - | 1,663 ms |
 | requirements.txt, 30 packages, offline, first edit (nothing cached) | - | 2,300 ms |
@@ -44,6 +46,8 @@ Machine: Windows 11, Python 3.15.2, AMD Ryzen desktop (AMD64 Family 23 Model 113
   `git status`, about 30 ms in a repository of 500 files; it gets at most 2 seconds.
 - **Before a command, the hook only starts for package tools** (`npm`, `pip`, `uv`...). New names
   are looked up as in a dependency file: about 1 second online, and at most about 2.5 seconds.
+- **The review before Claude finishes takes about 1 second for 50 changed files**, and about 0.2
+  seconds when nothing changed. It stays within `time_budget`, and the most recent files go first.
 - **A 10,000-line file takes under 1 second.** Files above `max_file_size` (1 MB by default)
   are skipped.
 - **Dependency files are fast once their answers are cached.** The first edit after adding

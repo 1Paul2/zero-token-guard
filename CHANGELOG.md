@@ -14,6 +14,9 @@ change settings or behaviour; the notes say how.
 - Packages are checked before they are installed: `pip install`, `uv add`, `npm install`, `npx`
   and similar commands are stopped when a package does not exist, is very new, has a name one
   typo away from a popular one, or is pinned to a version with known vulnerabilities.
+- Before Claude or a subagent finishes, every file changed in the session is checked once more.
+  A problem that is still there makes Claude continue once, to fix it or to explain it.
+  `review_at_end = false` turns it off.
 
 If you installed an earlier version, run `zero-token-guard install` again to get these checks;
 `zero-token-guard doctor` says when it is needed.

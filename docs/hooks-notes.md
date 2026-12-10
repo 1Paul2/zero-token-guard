@@ -271,7 +271,8 @@ command. Commands that clearly only read (`ls`, `git status`) are skipped before
 runs after every command, so the detectors are loaded only when there is a file to scan.
 
 **Not seen:** files ignored by git, files committed by the same command, commands that fail or run
-in the background, and everything after the 50 most recent files.
+in the background, and everything after the 50 most recent files. The last three are covered by
+the review at the end (section 12).
 
 ## 11. Checking packages before they are installed (#116)
 
@@ -304,6 +305,26 @@ with no list of rules, so each tool needs its own entry. What we saw in real ses
 - In the result of `claude -p`, a command stopped by a hook is listed in `permission_denials`.
 - With the note about `ztg-ignore` in the message, Claude did not use it on its own: it asked the
   user to confirm the package first.
+
+## 12. The review before Claude finishes (#117)
+
+Docs: <https://code.claude.com/docs/en/hooks#stop> and
+<https://code.claude.com/docs/en/hooks#subagentstop>. Checked in real sessions (Claude Code
+2.1.339, Windows).
+
+- `Stop` runs when Claude is about to finish, and `SubagentStop` when a subagent is. They take no
+  matcher. Exit 2 makes it continue, and the model receives `Stop hook feedback:` with our stderr.
+- `stop_hook_active` is true when the turn was already continued by a `Stop` hook. Claude Code also
+  ends the turn by itself after 8 continuations in a row.
+- `transcript_path` starts with the first message and its time. With `--no-session-persistence`
+  the file does not exist.
+- The payload of `PostToolUse` has `agent_id` when a subagent made the change, and
+  `SubagentStop` has the same `agent_id`. Both have the `session_id` of the main session.
+
+**Decision.** `review.py` scans the files the hook saw in the session (kept in the session memory)
+and those of `git status` with a date after the session started. Each finding continues a turn at
+most once per session, and a turn with `stop_hook_active` always ends. A subagent only answers for
+the files it changed: an agent that only reads must not be asked to fix the work of another one.
 
 ## Experiment: real payloads and the feedback loop
 
