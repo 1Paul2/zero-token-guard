@@ -18,6 +18,7 @@ this machine; repeat it before a release.
 | Spaces in folder names (`Mi Proyecto`) | CI: `test_windows.py`, `test_git_hook.py`, `test_install.py` | OK |
 | Non-ASCII folder and file names (`módulo/café.py`) | CI: `test_windows.py`, `test_hook_exit_codes.py`, `test_scan.py` | **Fixed**: scan output was garbled (see below) |
 | UTF-8 file contents with accents | CI: `test_hook_exit_codes.py` | OK |
+| UTF-16 files, written by `>` in Windows PowerShell 5.1 | CI: `test_text.py` | OK |
 | Files saved with a byte order mark | CI: `test_runner.py`, `test_scan.py`, `test_windows.py` | **Fixed**: they were skipped (see below) |
 | CRLF line endings: the reported line numbers are right | CI: `test_runner.py`, `test_windows.py` | OK |
 | Windows-style patterns in `ignore` (`src\legacy\*`) | CI: `test_filters.py` | OK |

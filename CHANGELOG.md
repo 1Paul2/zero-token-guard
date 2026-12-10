@@ -28,7 +28,8 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same finding is reported at most twice per session, findings below `high` are not
   reported by default, and `ztg-ignore: <rule or CWE>` comments accept a risk on one line.
 - Files that are binary or too large, and folders such as `node_modules`, `.venv` and
-  `dist`, are skipped; `ignore` in the config file skips any other path.
+  `dist`, are skipped; `ignore` in the config file skips any other path. Files in UTF-16, as
+  Windows PowerShell 5.1 writes them, are scanned like those in UTF-8.
 - About 0.2 seconds per edit on a normal file ([docs/performance.md](docs/performance.md)).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
