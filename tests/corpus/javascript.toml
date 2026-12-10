@@ -156,7 +156,6 @@ export const ping = (host) => execFile('ping', ['--', host]);
 [[case]]
 cwe = "CWE-78"
 name = "spawn with a shell"
-gap = 126
 vulnerable = '''
 const { spawn } = require('child_process');
 

@@ -693,7 +693,7 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
   export const size = (dir) => execSync("du -sh " + dir).toString();
   ```
 
-- **How to fix:** use execFile or spawn with an array of arguments instead of exec with a built string. See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html).
+- **How to fix:** pass the values in an array of arguments to execFile or spawn, without a shell. See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html).
 
 ### ZTG-JS-004 SQL injection
 

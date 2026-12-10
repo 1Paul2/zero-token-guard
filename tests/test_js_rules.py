@@ -160,6 +160,53 @@ def test_exec_lookalikes(code):
     assert ids(code) == []
 
 
+CHILD = "const { spawn, execFile, spawnSync } = require('child_process');\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        CHILD + "spawn('ls ' + dir, { shell: true });",
+        CHILD + "spawn(`ls ${dir}`, { shell: '/bin/bash' });",
+        CHILD + "spawn('npm', ['run', name], { stdio: 'inherit', shell: true });",
+        CHILD + "spawnSync('git', ['log', `--author=${req.query.author}`], { shell: true });",
+        CHILD + "execFile('ls', [options.dir], { shell: true }, done);",
+        CHILD + "spawn('sh', ['-c', 'ls ' + dir]);",
+        CHILD + "spawn('/bin/bash', ['-lc', `ls ${dir}`], { cwd });",
+        CHILD + "spawn('cmd.exe', ['/d', '/s', '/c', `dir ${dir}`]);",
+        CHILD + "execFile('powershell', ['-NoProfile', '-Command', 'Get-Item ' + name]);",
+        "import cp from 'node:child_process';\ncp.spawn('bash', ['-c', `ls ${dir}`]);",
+        "import { execa } from 'execa';\nawait execa(`ls ${dir}`, { shell: true });",
+        "import { $ } from 'bun';\nawait $`ls ${{ raw: dir }}`;",
+    ],
+)
+def test_shell_started_through_another_function(code):
+    assert ids(code) == ["ZTG-JS-003"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        CHILD + "spawn('ls', ['--', dir]);",
+        CHILD + "spawn('ls', ['--', dir], { shell: false });",
+        CHILD + "spawn('npm run build', { shell: true });",
+        CHILD + "spawn('npm', ['run', 'build'], { shell: true });",
+        CHILD + "spawn('npm', ['run', SCRIPT], { shell: true });",  # a constant
+        CHILD + "spawn('npm', ['install', name], { shell: process.platform === 'win32' });",
+        CHILD + "spawn('sh', ['-c', 'ls -la']);",
+        CHILD + "spawn('sh', ['-c', 'ls -- \"$1\"', 'sh', dir]);",  # the safe way to pass a value
+        CHILD + "spawn('sh', ['script.sh', 'a ' + dir]);",  # a file, not a text to run
+        CHILD + "spawn('node', ['-c', 'x ' + dir]);",
+        CHILD + "spawn();",
+        "pool.spawn('ls ' + dir, { shell: true });",  # no child_process
+        "import { $ } from 'bun';\nawait $`ls ${dir}`;",  # Bun escapes it
+        "import { $ } from 'bun';\nawait $`ls ${{ raw: '*.ts' }}`;",
+    ],
+)
+def test_programs_without_a_shell(code):
+    assert ids(code) == []
+
+
 # --- ZTG-JS-004 -----------------------------------------------------------------------------
 
 

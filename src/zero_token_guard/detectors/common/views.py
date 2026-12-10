@@ -106,6 +106,19 @@ def first_argument_end(views: Views, start: int, end: int) -> int:
     return end
 
 
+def split_values(views: Views, start: int, end: int) -> list[tuple[int, int]]:
+    """The span of each value separated by commas: the arguments of a call, or the items
+    between the brackets of an array."""
+    spans = []
+    while start < end:
+        stop = first_argument_end(views, start, end)
+        start = skip_space(views.text, start)
+        if start < stop:
+            spans.append((start, stop))
+        start = stop + 1
+    return spans
+
+
 def blank_brackets(code: str) -> str:
     """`FILES[req.params.id]`: a value used as a key picks from a fixed set, so it is blanked."""
     out, depth = [], 0
