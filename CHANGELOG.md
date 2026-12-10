@@ -88,7 +88,8 @@ The first version people can install and use (`pip install zero-token-guard`).
 
 - README in English and Spanish, with a demo replaying a real session.
 - [FAQ and troubleshooting](docs/faq.md), [end-to-end checklist](docs/e2e-checklist.md)
-  (passed on Windows), and a [token benchmark](docs/benchmark.md) of 72 real sessions: when
+  (passed on Linux, macOS and Windows; the newest steps with a real model only on Windows),
+  and a [token benchmark](docs/benchmark.md) of 72 real sessions: when
   the hook finds nothing, a session costs the same as with no guard.
 
 [0.1.0]: https://github.com/1Paul2/zero-token-guard/releases/tag/v0.1.0

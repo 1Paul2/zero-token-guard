@@ -164,7 +164,8 @@ Delete the test folder when you are done.
 Steps 5 to 7 were added later ([#115](https://github.com/1Paul2/zero-token-guard/issues/115),
 [#117](https://github.com/1Paul2/zero-token-guard/issues/117),
 [#116](https://github.com/1Paul2/zero-token-guard/issues/116)). In the rows with fewer steps, the
-last one is always uninstall.
+last one is always uninstall. "fake model" is the free run with scripted answers
+([#191](https://github.com/1Paul2/zero-token-guard/issues/191)).
 
 | Date | Operating system | Claude Code | Model | zero-token-guard | Python | Result |
 |---|---|---|---|---|---|---|
@@ -176,6 +177,9 @@ last one is always uninstall.
 | 2026-12-09 | Windows 11 (automated, `feat/115-scan-bash`) | 2.1.339 | Haiku | 0.1.0 | 3.15.2 | All 6 steps pass (20 checks) |
 | 2026-12-09 | Windows 11 (automated, `feat/116-check-installs`) | 2.1.339 | Haiku | 0.1.0 | 3.15.2 | All 7 steps pass (24 checks) |
 | 2026-12-09 | Windows 11 (automated, `feat/117-stop-review`) | 2.1.339 | Haiku | 0.1.0 | 3.15.2 | All 8 steps pass (26 checks) |
+| 2026-12-10 | Linux (GitHub Actions `ubuntu-latest`, kernel 7.0.0 azure) | 2.1.341 | fake model | 0.1.0 | 3.15.2 | All 8 steps pass (26 checks) |
+| 2026-12-10 | macOS (GitHub Actions `macos-latest`, Darwin 25.6.0) | 2.1.341 | fake model | 0.1.0 | 3.15.2 | All 8 steps pass (26 checks) |
+| 2026-12-10 | Windows Server 2025 (GitHub Actions `windows-latest`) | 2.1.341 | fake model | 0.1.0 | 3.15.2 | All 8 steps pass (26 checks) |
 
 Notes from the Windows run:
 
