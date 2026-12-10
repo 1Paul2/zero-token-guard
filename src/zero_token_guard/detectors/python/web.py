@@ -70,7 +70,14 @@ PATH_METHODS = frozenset(
     {"read_text", "read_bytes", "write_text", "write_bytes", "unlink", "rmdir", "open"}
 )
 #: HTTP clients that fetch the URL they get: `requests.get(url)`, `httpx.post(url)`.
-HTTP_CLIENTS = frozenset({"requests", "httpx"})
+HTTP_CLIENTS = frozenset({"requests", "httpx", "aiohttp"})
+#: Classes of those modules whose objects fetch too: `async with httpx.AsyncClient() as client`.
+CLIENT_CLASSES = {
+    "Session": "requests",
+    "Client": "httpx",
+    "AsyncClient": "httpx",
+    "ClientSession": "aiohttp",
+}
 HTTP_CLIENT_METHODS = frozenset(
     {"get", "post", "put", "patch", "delete", "head", "options", "request", "stream"}
 )
@@ -90,7 +97,7 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
     if any(k.arg in CSRF_SETTINGS and is_constant(k.value, False) for k in node.keywords):
         _report_csrf_off(node, context)
 
-    url = _url_argument(node, name, owner)
+    url = _url_argument(node, name, owner, context)
     if url is not None and not context.fixed_url(url) and context.from_request(url):
         context.report(SSRF_RULE, node)
 
@@ -158,18 +165,46 @@ def _names_csrf_setting(target: ast.AST) -> bool:
     return False
 
 
-def _url_argument(node: ast.Call, name: str, owner: str) -> ast.expr | None:
-    """The URL fetched by `requests.get(url)`, `httpx.request("GET", url)` or
+# Correccion - Poll: tambien los clientes guardados en una variable o abiertos con `with`
+def _url_argument(node: ast.Call, name: str, owner: str, context: Context) -> ast.expr | None:
+    """The URL fetched by `requests.get(url)`, `httpx.request("GET", url)`, `client.get(url)` or
     `urllib.request.urlopen(url)`; None for any other call."""
     if name == "urlopen":
         index = 0
-    elif owner in HTTP_CLIENTS and name in HTTP_CLIENT_METHODS:
+    elif name in HTTP_CLIENT_METHODS and (owner in HTTP_CLIENTS or _is_client(node, context)):
         index = 1 if name == "request" else 0
     else:
         return None
     if len(node.args) > index:
         return node.args[index]
     return keyword_value(node, "url")
+
+
+def _is_client(node: ast.Call, context: Context) -> bool:
+    """The object before the point is an HTTP client: `httpx.Client().get(url)`, a variable
+    that keeps one, or a parameter of that type (`client: httpx.AsyncClient`)."""
+    receiver = node.func.value if isinstance(node.func, ast.Attribute) else None
+    if isinstance(receiver, ast.Name):
+        kind = context.scopes[-1].parameters.get(receiver.id)
+        if kind is not None and _client_class(kind, context):
+            return True
+        return any(_makes_client(value, context) for value in context.values_of(receiver.id))
+    return receiver is not None and _makes_client(receiver, context)
+
+
+def _makes_client(node: ast.AST, context: Context) -> bool:
+    if not isinstance(node, ast.Call) or not _client_class(node.func, context):
+        return False
+    # With a base URL the calls have only the path: `AsyncClient(base_url=API_URL)`.
+    return keyword_value(node, "base_url") is None and not node.args
+
+
+def _client_class(node: ast.AST, context: Context) -> bool:
+    module = CLIENT_CLASSES.get(name_of(node))
+    if isinstance(node, ast.Attribute):
+        return module == name_of(node.value)
+    # `Session` is also the name of the connection to a database in SQLAlchemy.
+    return module in context.modules and not context.modules & {"sqlalchemy", "sqlmodel"}
 
 
 def _is_production_settings(path: Path) -> bool:

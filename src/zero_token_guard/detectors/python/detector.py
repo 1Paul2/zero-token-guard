@@ -10,8 +10,9 @@ import ast
 
 from zero_token_guard.detectors.base import PYTHON_EXTENSIONS, Detector, SourceFile
 from zero_token_guard.detectors.python import crypto, html, injection, leaks, web
-from zero_token_guard.detectors.python.context import Context, Scope, route_parameters
+from zero_token_guard.detectors.python.context import Context, Scope
 from zero_token_guard.detectors.python.nodes import imported_modules, name_of, owner_of
+from zero_token_guard.detectors.python.routes import request_parameters, safe_fields
 from zero_token_guard.detectors.python.rule import DETECTOR_NAME
 from zero_token_guard.findings import Finding
 
@@ -35,11 +36,15 @@ class _Visitor(ast.NodeVisitor):
         self.context = context
 
     def _visit_function(self, node: ast.AST) -> None:
-        routed = isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
-        if routed:
+        scope = Scope(function=node)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            classes = self.context.class_definitions
+            scope.inputs = request_parameters(node, self.context.modules, classes)
+            if scope.inputs:
+                scope.safe_fields = safe_fields(node, classes)
             for check in DEFINITION_CHECKS:
                 check(node, self.context)
-        self.context.scopes.append(Scope(route_parameters(node) if routed else None, node))
+        self.context.scopes.append(scope)
         self.generic_visit(node)
         self.context.scopes.pop()
 
@@ -61,6 +66,12 @@ class _Visitor(ast.NodeVisitor):
                 self.context.scopes[-1].add(target.id, node.value)
             for check in ASSIGNMENT_CHECKS:
                 check(node, target, self.context)
+
+    def visit_withitem(self, node: ast.withitem) -> None:
+        # `async with httpx.AsyncClient() as client:`
+        self.generic_visit(node)
+        if isinstance(node.optional_vars, ast.Name):
+            self.context.scopes[-1].add(node.optional_vars.id, node.context_expr)
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         self.generic_visit(node)
@@ -87,6 +98,11 @@ class _Visitor(ast.NodeVisitor):
 
     def visit_Module(self, node: ast.Module) -> None:
         self.context.modules = imported_modules(node)
+        self.context.class_definitions = {
+            statement.name: statement
+            for statement in node.body
+            if isinstance(statement, ast.ClassDef)
+        }
         self.generic_visit(node)
         for check in MODULE_CHECKS:
             check(node, self.context)

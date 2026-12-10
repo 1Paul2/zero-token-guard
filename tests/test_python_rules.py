@@ -468,6 +468,119 @@ def test_input_without_a_real_check(code):
     assert ids(code) == ["ZTG-PY-010"]
 
 
+# --- FastAPI, async clients and drivers (#130) ----------------------------------------------
+
+
+def fastapi_view(signature, *lines, before=""):
+    body = "\n".join("    " + line for line in lines)
+    return (
+        "from enum import Enum\nfrom typing import Annotated, Literal\n"
+        "import aiohttp, httpx, requests\n"
+        "from fastapi import Depends, FastAPI, Query, Request\nfrom pydantic import BaseModel\n"
+        f"app = FastAPI()\n{before}\n@app.post('/preview')\nasync def preview({signature}):\n"
+        f"{body}\n"
+    )
+
+
+BODY = "class Body(BaseModel):\n    url: str\n    page: int\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        fastapi_view("url: str", "return requests.get(url).text"),
+        fastapi_view("url: str | None = None", "return requests.get(url).text"),
+        fastapi_view("url: str = Query(...)", "return httpx.Client().get(url).text"),
+        fastapi_view("url: str", "client = httpx.AsyncClient()", "return await client.get(url)"),
+        fastapi_view(
+            "url: str",
+            "async with aiohttp.ClientSession() as session:",
+            "    async with session.get(url) as answer:",
+            "        return await answer.text()",
+        ),
+        fastapi_view("url: str, client: httpx.AsyncClient", "return await client.get(url)"),
+        fastapi_view(
+            "url: str", "return await client.get(url)", before="client = httpx.AsyncClient()"
+        ),
+        fastapi_view("body: Body", "return requests.get(body.url).text", before=BODY),
+        fastapi_view("request: Body", "return requests.get(request.url).text", before=BODY),
+        fastapi_view("body: PreviewIn", "return requests.get(body.url).text"),  # another file
+    ],
+)
+def test_fastapi_input_reaches_the_server_request(code):
+    assert ids(code) == ["ZTG-PY-010"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        fastapi_view("page: int", "return requests.get(f'https://{page}.example.com')"),
+        fastapi_view("page: int | None", "return requests.get(f'https://{page}.example.com')"),
+        fastapi_view(
+            "kind: Literal['a', 'b']", "return requests.get(f'https://{kind}.example.com')"
+        ),
+        fastapi_view(
+            "kind: Kind",
+            "return requests.get(f'https://{kind}.example.com')",
+            before="class Kind(str, Enum):\n    A = 'a'\n",
+        ),
+        fastapi_view(
+            "kind: str = Query(pattern='^[a-z]+$')", "return requests.get(f'https://{kind}.a.com')"
+        ),
+        fastapi_view(
+            "body: Body", "return requests.get(f'https://{body.page}.a.com')", before=BODY
+        ),
+        fastapi_view(
+            "body: Body",
+            "return requests.get(body.url)",
+            before=BODY
+            + "    @field_validator('url')\n    def known(cls, url):\n        return check(url)\n",
+        ),
+        fastapi_view(
+            "body: Body",
+            "if body.url not in ALLOWED:",
+            "    raise Error()",
+            "return requests.get(body.url)",
+            before=BODY,
+        ),
+        fastapi_view("url: str = Depends(service_url)", "return requests.get(url)"),
+        fastapi_view("url: Annotated[str, Depends(service_url)]", "return requests.get(url)"),
+        fastapi_view(
+            "path: str", "client = httpx.AsyncClient(base_url=API)", "return await client.get(path)"
+        ),
+        fastapi_view("url: str", "return cache.get(url)"),
+        "def fetch(url: str):\n    return requests.get(url)\n",  # not a view
+        # The connection to a database of SQLAlchemy has the same name as the one of requests.
+        "import requests\nfrom fastapi import FastAPI\nfrom sqlalchemy.orm import Session\n"
+        "app = FastAPI()\n\n@app.get('/users')\ndef show(name: str):\n"
+        "    with Session() as db:\n        return db.get(name)\n",
+    ],
+)
+def test_safe_fastapi_views_not_reported(code):
+    assert ids(code) == []
+
+
+def test_upload_saved_with_the_name_of_the_client():
+    code = fastapi_view("file: UploadFile", "open(f'uploads/{file.filename}', 'wb')")
+    assert ids(code) == ["ZTG-PY-009"]
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("await conn.fetchrow(f'SELECT * FROM users WHERE name = {name}')", ["ZTG-PY-001"]),
+        ("await conn.fetchval('DELETE FROM users WHERE name = ' + name)", ["ZTG-PY-001"]),
+        ("await conn.fetch('SELECT * FROM users WHERE name = $1', name)", []),
+        ("await client.fetch(f'https://api.example.com/{name}')", []),
+        ("await asyncio.create_subprocess_shell(f'ping {name}')", ["ZTG-PY-003"]),
+        ("await asyncio.create_subprocess_shell('df -h')", []),
+        ("await asyncio.create_subprocess_exec('ping', name)", []),
+    ],
+)
+def test_async_drivers_and_commands(code, expected):
+    assert ids(f"async def run(conn, name):\n    {code}\n") == expected
+
+
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------
 
 

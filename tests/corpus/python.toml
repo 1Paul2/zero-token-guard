@@ -61,7 +61,6 @@ def find(name):
 [[case]]
 cwe = "CWE-89"
 name = "asyncpg fetch()"
-gap = 130
 vulnerable = '''
 async def find(conn, name):
     return await conn.fetch(f"SELECT * FROM users WHERE name = '{name}'")
@@ -189,7 +188,6 @@ def listing(folder):
 [[case]]
 cwe = "CWE-78"
 name = "asyncio.create_subprocess_shell()"
-gap = 130
 vulnerable = '''
 import asyncio
 
@@ -382,7 +380,6 @@ def status(request):
 [[case]]
 cwe = "CWE-918"
 name = "FastAPI and httpx.AsyncClient"
-gap = 130
 vulnerable = '''
 from fastapi import FastAPI
 import httpx
@@ -411,7 +408,6 @@ async def preview(page: int):
 [[case]]
 cwe = "CWE-918"
 name = "FastAPI with a pydantic body"
-gap = 130
 vulnerable = '''
 from fastapi import FastAPI
 from pydantic import BaseModel

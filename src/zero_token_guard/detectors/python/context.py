@@ -33,10 +33,6 @@ KEEPING_CALLS = frozenset(
         "get_json", "strip", "lower", "urljoin", "with_name", "with_suffix",
     }
 )  # fmt: skip
-#: Route parameters are input too: `@app.route("/files/<path:name>")`, `@app.get("/f/{name}")`.
-ROUTE_PARAMETER = re.compile(r"<(?:(?!int:|float:|uuid:)\w+:)?(\w+)>|\{(\w+)(?::[^}]*)?\}")
-#: Values of these types cannot carry an attack: `def show(item_id: int)`.
-SAFE_TYPES = frozenset({"int", "float", "bool", "UUID", "date", "datetime", "Decimal"})
 #: Files and config classes for tests or local development, where CSRF may be off.
 NON_PRODUCTION_WORDS = ("test", "dev", "local", "debug", "example", "sample")
 #: A URL whose scheme and host are written in the code: only the path can change.
@@ -51,22 +47,6 @@ def _reads_request(node: ast.AST) -> bool:
     if "request" not in names:
         return False
     return any(name in REQUEST_INPUTS for name in names[names.index("request") + 1 :])
-
-
-# Correccion - Poll: un parametro que solo puede ser un numero ya no cuenta como entrada
-def route_parameters(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
-    """Parameters filled from the URL: `@app.route("/files/<name>")` -> {"name"}. Numbers
-    (`<int:id>`, `id: int`) are left out."""
-    found: set[str] = set()
-    for decorator in node.decorator_list:
-        if not isinstance(decorator, ast.Call):
-            continue
-        for arg in decorator.args[:1]:
-            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                found |= {a or b for a, b in ROUTE_PARAMETER.findall(arg.value)}
-    arguments = node.args
-    every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
-    return found & {a.arg for a in every if name_of(a.annotation) not in SAFE_TYPES}
 
 
 def _pieces(node: ast.AST) -> list[ast.AST]:
@@ -103,11 +83,14 @@ class Scope:
         self.function = function
         #: Names that the function checks (`checks.py`), or None when nobody asked yet.
         self.checked: set[str] | None = None
-        self.parameters = set()
+        #: Each parameter and its type.
+        self.parameters: dict[str, ast.expr | None] = {}
         if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
-            self.parameters = {a.arg for a in ast.walk(function.args) if isinstance(a, ast.arg)}
-        #: Parameters that come from the request (route parameters).
+            every = [a for a in ast.walk(function.args) if isinstance(a, ast.arg)]
+            self.parameters = {a.arg: a.annotation for a in every}
+        #: Parameters that come from the request, and fields of them that are safe (`routes.py`).
         self.inputs = inputs or set()
+        self.safe_fields: set[str] = set()
 
     def add(self, name: str, value: ast.expr) -> None:
         self.assigned.setdefault(name, []).append(value)
@@ -122,6 +105,8 @@ class Context:
         self.scopes = [Scope()]
         #: Names of the modules that the file imports (`flask`, `jinja2`).
         self.modules: set[str] = set()
+        #: Classes that the file defines (`class Body(BaseModel)`).
+        self.class_definitions: dict[str, ast.ClassDef] = {}
         #: Names of the classes around the current node (`class TestingConfig`).
         self.classes: list[str] = []
 
@@ -210,7 +195,7 @@ class Context:
         scope = self.scopes[-1]
         if name and scope.checked is None:  # most functions never get here
             scope.checked = checked_names(scope.function)
-        return bool(name) and name in (scope.checked or ())
+        return bool(name) and (name in (scope.checked or ()) or name in scope.safe_fields)
 
     # Correccion - Poll: un valor que la funcion ya reviso no cuenta como entrada
     def from_request(self, node: ast.AST | None, depth: int = 0) -> bool:

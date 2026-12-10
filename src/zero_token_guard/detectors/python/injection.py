@@ -3,7 +3,8 @@
 - ZTG-PY-001 SQL built with an f-string, `+`, `%` or `.format()` and passed to `execute`
   (also through a variable assigned in the same function).
 - ZTG-PY-002 `eval` / `exec` on anything but a constant.
-- ZTG-PY-003 `shell=True` (or `os.system` / `os.popen`) with a command that is not constant.
+- ZTG-PY-003 `shell=True` (or `os.system`, `os.popen`, `asyncio.create_subprocess_shell`) with a
+  command that is not constant.
 - ZTG-PY-005 `pickle` / `marshal` / `dill` loads, and `yaml.load` without a safe loader.
 - ZTG-PY-013 A template whose text has input (`render_template_string("<h1>" + name)`):
   Jinja2 and Mako run what is between `{{ }}`. The input must be a variable of the template.
@@ -12,6 +13,7 @@
 from __future__ import annotations
 
 import ast
+import re
 
 from zero_token_guard.detectors.python.context import Context
 from zero_token_guard.detectors.python.nodes import is_constant, keyword_value, name_of
@@ -64,8 +66,14 @@ SQL_METHODS = frozenset(
     {"execute", "executemany", "executescript", "mogrify", "raw", "read_sql", "read_sql_query"}
 )
 SQL_WRAPPERS = frozenset({"text", "sql", "SQL"})
+#: Methods of asyncpg. Other clients have a `fetch` too, so the text must be a query.
+ASYNCPG_METHODS = frozenset({"fetch", "fetchrow", "fetchval"})
+SQL_START = re.compile(r"^\s*(?:SELECT|INSERT|UPDATE|DELETE|WITH|CALL)\b", re.IGNORECASE)
 SUBPROCESS_FUNCTIONS = frozenset({"run", "call", "check_call", "check_output", "Popen"})
-SHELL_FUNCTIONS = frozenset({"system", "popen"})
+SHELL_FUNCTIONS = {
+    "os": frozenset({"system", "popen"}),
+    "asyncio": frozenset({"create_subprocess_shell"}),
+}
 UNSAFE_LOADERS = frozenset({"Loader", "UnsafeLoader", "FullLoader"})
 PICKLE_MODULES = frozenset({"pickle", "cPickle", "_pickle", "dill", "marshal", "cloudpickle"})
 
@@ -83,10 +91,15 @@ def _is_constant_command(node: ast.AST) -> bool:
     return False
 
 
+# Correccion - Poll: tambien las consultas de asyncpg y los comandos de asyncio
 def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
     first = node.args[0] if node.args else None
 
-    if name in SQL_METHODS and isinstance(node.func, ast.Attribute) and first is not None:
+    if name in ASYNCPG_METHODS and isinstance(node.func, ast.Attribute) and first is not None:
+        if context.builds_string(first) and SQL_START.match(context.constant_text(first)):
+            context.report(SQL_RULE, node)
+
+    elif name in SQL_METHODS and isinstance(node.func, ast.Attribute) and first is not None:
         query = first
         if isinstance(query, ast.Call) and name_of(query.func) in SQL_WRAPPERS and query.args:
             query = query.args[0]
@@ -104,7 +117,7 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
             if not _is_constant_command(command):
                 context.report(SHELL_RULE, node)
 
-    elif name in SHELL_FUNCTIONS and owner == "os" and first is not None:
+    elif name in SHELL_FUNCTIONS.get(owner, ()) and first is not None:
         if not _is_constant_command(first):
             context.report(SHELL_RULE, node)
 
