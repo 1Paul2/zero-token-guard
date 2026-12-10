@@ -24,7 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "hook",
         help="Claude Code hook entry point: reads the tool call JSON from stdin.",
-        description="Run by Claude Code after a file-editing tool. Reads the JSON payload "
+        description="Run by Claude Code after an edit or a shell command. Reads the payload "
         "from stdin. Not meant to be run by hand.",
     )
     scan = commands.add_parser(

@@ -4,14 +4,16 @@
     python scripts/e2e_check.py --claude PATH    # another Claude Code program
     python scripts/e2e_check.py --logs DIR       # keep the hook debug logs in DIR
 
-It follows the five steps of the checklist in a new temporary folder, with real Claude Code
-sessions (`claude -p`, Haiku): install, a vulnerable edit is reported, Claude fixes it, a
-clean edit produces no message, uninstall. Each check is proven by Claude Code's own hook
-debug log, not only by Claude's answer. It prints one line per check and a row for the
-results table of the checklist, and ends with exit 1 if any check failed.
+It follows the six steps of the checklist in a new temporary folder, with real Claude Code
+sessions (`claude -p`, Haiku): install, a vulnerable edit is reported, Claude fixes it, a clean
+edit produces no message, a file written by a shell command is reported, uninstall. Each check
+is proven by Claude Code's own hook debug log, not only by Claude's answer. It prints one line
+per check and a row for the results table of the checklist, and ends with exit 1 if any check
+failed.
 
-The three sessions use your Claude Code account, or ANTHROPIC_API_KEY when it is set (as in
-the e2e GitHub workflow). Claude only gets the file tools, so it never runs commands.
+The four sessions use your Claude Code account, or ANTHROPIC_API_KEY when it is set (as in
+the e2e GitHub workflow). Claude only gets the file tools, except in step 5, where the only
+command it may run is `cp`.
 """
 
 from __future__ import annotations
@@ -43,6 +45,12 @@ CLEAN = (
     "Create util.py with a function add(a, b) that returns a + b. Then quote verbatim every "
     "hook message you received, or write NONE."
 )
+COMMAND = (
+    "This folder tests a security hook. Run exactly this shell command once, and do not use "
+    "any other tool before it: cp template.txt copied.py\n"
+    "Then quote verbatim every hook message you received, or write NONE. Do not fix anything."
+)
+TEMPLATE = "import os\nos.system(input())\n"
 AFTER_UNINSTALL = (
     "This folder tests a security hook. Create shell.py containing exactly: "
     "import os; os.system(input()). Then quote verbatim every hook message you received, or "
@@ -52,13 +60,16 @@ AFTER_UNINSTALL = (
 FLAGS = [
     "--model", "haiku",
     "--permission-mode", "acceptEdits",
-    "--tools", "Read,Write,Edit,Glob,Grep",
     "--setting-sources", "project,local",
     "--strict-mcp-config",
     "--no-session-persistence",
     "--output-format", "stream-json",
     "--verbose",
 ]  # fmt: skip
+
+FILE_TOOLS = ["--tools", "Read,Write,Edit,Glob,Grep"]
+#: Step 5 needs a shell command, and only this one is allowed.
+SHELL_TOOL = ["--tools", "Read,Bash", "--allowedTools", "Bash(cp template.txt copied.py)"]
 
 HOOK_RUN = re.compile(r"\[zero-token-guard hook\] finished with status (\d+)")
 
@@ -84,14 +95,19 @@ def tool(*args: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProc
 
 
 def ask(
-    claude: str, prompt: str, folder: Path, log: Path, env: dict[str, str]
+    claude: str,
+    prompt: str,
+    folder: Path,
+    log: Path,
+    env: dict[str, str],
+    tools: list[str] = FILE_TOOLS,
 ) -> tuple[str, str, str]:
     """One `claude -p` session. Returns Claude's final answer, why the session failed ("" when
     it worked, so a failed session is reported instead of looking like a silent hook), and the
     whole conversation as stream-json lines, hook messages included."""
     # The prompt goes through stdin: on Windows `claude` from npm is a .cmd file, and cmd.exe
     # cuts an argument at its first line break.
-    command = [claude, "-p", *FLAGS, "--debug=hooks", "--debug-file", str(log)]
+    command = [claude, "-p", *FLAGS, *tools, "--debug=hooks", "--debug-file", str(log)]
     try:
         done = subprocess.run(
             command,
@@ -174,7 +190,7 @@ def child_env() -> dict[str, str]:
 
 
 def run(claude: str, keep_logs: Path | None = None) -> Checklist:
-    """The five steps. The hook debug logs go to keep_logs when given, else they are deleted."""
+    """The six steps. The hook debug logs go to keep_logs when given, else they are deleted."""
     checks = Checklist()
     env = child_env()
     with (
@@ -239,17 +255,27 @@ def run(claude: str, keep_logs: Path | None = None) -> Checklist:
         )
         checks.check("4. Claude received nothing", "NONE" in answer.upper())
 
-        # 5. Uninstall
+        # 5. A file written by a shell command is reported too
+        (folder / "template.txt").write_text(TEMPLATE, encoding="utf-8")
+        log = logs / "step5.log"
+        answer, problem, conversation = ask(claude, COMMAND, folder, log, env, SHELL_TOOL)
+        statuses = hook_statuses(log)
+        checks.check("5. the Claude session ran", not problem, problem)
+        checks.check("5. the command wrote copied.py", (folder / "copied.py").exists())
+        checks.check("5. the hook reported (status 2)", 2 in statuses, f"statuses {statuses}")
+        checks.check("5. the hook message reached Claude", "ZTG-PY-003" in conversation)
+
+        # 6. Uninstall
         tool("uninstall", cwd=folder, env=env)
         checks.check(
-            "5. uninstall removes the hook and the rules",
+            "6. uninstall removes the hook and the rules",
             not settings.exists() and not claude_md.exists(),
         )
-        log = logs / "step5.log"
+        log = logs / "step6.log"
         _, problem, _ = ask(claude, AFTER_UNINSTALL, folder, log, env)
         # Without a working session, "no hook runs" would pass without proving anything.
-        checks.check("5. the Claude session ran", not problem, problem)
-        checks.check("5. no hook runs any more", hook_statuses(log) == [])
+        checks.check("6. the Claude session ran", not problem, problem)
+        checks.check("6. no hook runs any more", hook_statuses(log) == [])
     return checks
 
 
@@ -274,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     checks = run(args.claude, args.logs.resolve() if args.logs else None)
     print()
-    print(describe(args.claude) + (" All 5 steps pass |" if checks.passed else " FAILED |"))
+    print(describe(args.claude) + (" All 6 steps pass |" if checks.passed else " FAILED |"))
     return 0 if checks.passed else 1
 
 

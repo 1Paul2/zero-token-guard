@@ -15,9 +15,9 @@ introducen vulnerabilidades (inyección SQL, claves de API escritas en el códig
 verificación TLS desactivada...) y a veces inventan paquetes que no existen. Pedirle a la IA
 que revise su propio código gasta tokens en cada revisión.
 
-zero-token-guard se ejecuta **localmente**, justo después de que el agente edita un archivo, y
-revisa solo ese archivo con detectores deterministas. La revisión no usa IA, así que una edición
-limpia no cuesta nada.
+zero-token-guard se ejecuta **localmente**, justo después de que el agente edita un archivo o
+ejecuta un comando que cambia archivos, y revisa solo esos archivos con detectores
+deterministas. La revisión no usa IA, así que una edición limpia no cuesta nada.
 
 ## Instalación
 
@@ -32,13 +32,13 @@ zero-token-guard doctor          # revisa que todo esté en su lugar
 ## Cómo funciona
 
 ```
-Claude edita un archivo
+Claude edita un archivo, o ejecuta un comando que cambia archivos
       |
       v
 Claude Code ejecuta el hook de zero-token-guard automáticamente
       |
       v
-Los detectores incluidos revisan SOLO ese archivo, localmente
+Los detectores incluidos revisan SOLO esos archivos, localmente
       |
       +-- limpio    -> sin salida -> Claude no se entera -> 0 tokens
       |
@@ -48,7 +48,7 @@ Los detectores incluidos revisan SOLO ese archivo, localmente
 ```
 
 No es un servidor ni un programa en segundo plano: el hook se ejecuta un momento después de
-cada edición y termina.
+cada edición o comando y termina.
 
 ## Benchmark
 
@@ -120,15 +120,17 @@ zero-token-guard install --global   # todos los proyectos: ~/.claude/settings.js
 
 En Windows, `~` es tu carpeta de usuario (`C:\Users\<tú>`). Si definiste `CLAUDE_CONFIG_DIR`,
 `--global` usa el `settings.json` de esa carpeta, como hace Claude Code. Instálalo en solo uno
-de los dos lugares: si está en ambos, se ejecuta dos veces después de cada edición, y el
-comando te avisa.
+de los dos lugares: si está en ambos, se ejecuta dos veces cada vez, y el comando te
+avisa.
 
 El comando agrega el hook y deja intacto todo lo demás del archivo de configuración:
 
 - Si el archivo no existe, lo crea.
 - Si ya tiene configuración u otros hooks, se conservan tal cual, y se guarda una copia del
   archivo anterior a su lado (`settings.json.<fecha>-<hora>.bak`).
-- Si el hook ya está, no cambia nada, así que ejecutar el comando dos veces es seguro.
+- Si el hook ya está, no cambia nada, así que ejecutar el comando dos veces es seguro. Una
+  entrada de una versión anterior se actualiza, para que también se revisen los archivos
+  cambiados por comandos de terminal.
 - Un archivo que no es JSON válido nunca se toca. Corrígelo primero y vuelve a ejecutar el
   comando.
 
@@ -167,7 +169,7 @@ de cada agente.
 
 ## Revisión antes de cada commit
 
-El hook de Claude Code solo ve los archivos que Claude edita. Para revisar también lo que
+El hook de Claude Code solo ve los archivos que Claude cambia. Para revisar también lo que
 escribes o pegas tú, agrega la revisión pre-commit a un repositorio de git:
 
 ```bash

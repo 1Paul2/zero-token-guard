@@ -10,6 +10,7 @@ work. If your question is not here, ask in
   - [Does it cost tokens?](#does-it-cost-tokens)
   - [What if it reports a false positive?](#what-if-it-reports-a-false-positive)
   - [How do I skip a finding?](#how-do-i-skip-a-finding)
+  - [Does it see files changed by shell commands?](#does-it-see-files-changed-by-shell-commands)
   - [Can it undo or block an edit?](#can-it-undo-or-block-an-edit)
   - [Does it work on Windows?](#does-it-work-on-windows)
   - [Does it work with other agents?](#does-it-work-with-other-agents)
@@ -33,7 +34,7 @@ edit. The check is plain code with fixed rules, so it finds the same problem eve
 about 0.2 seconds, and costs nothing when there is nothing to report.
 
 It does not replace a code review or a full security scanner. It catches common, well-known
-mistakes in the one file that was just edited (see [rules.md](rules.md)), at the moment they are
+mistakes in the files that were just changed (see [rules.md](rules.md)), at the moment they are
 cheapest to fix.
 
 ### Does it send my code anywhere?
@@ -104,6 +105,24 @@ rule is listed in [rules.md](rules.md).
 
 Findings below `min_severity` (high by default) are not reported at all. Set
 `min_severity = "medium"` to see more, or `"critical"` to see fewer.
+
+### Does it see files changed by shell commands?
+
+Yes. After each `Bash` or `PowerShell` command, the hook looks for the files that command
+changed (with `git status` and their dates) and scans them like any other edit. A command that
+changes nothing, such as `ls` or a test run, ends silently in about 0.1 seconds.
+
+Some changes are not seen this way:
+
+- files that git ignores, such as build output;
+- files that the same command already committed;
+- commands that fail, or that run in the background;
+- more than 50 files changed at once: only the 50 most recent are scanned.
+
+The [pre-commit check](../README.md#pre-commit-check) covers everything that is committed.
+
+If you installed an earlier version, run `zero-token-guard install` again (with `--global` if
+you used it). `zero-token-guard doctor` tells you when this is needed.
 
 ### Can it undo or block an edit?
 
@@ -204,6 +223,8 @@ The hook only reports what it should, so silence usually has a reason:
   default. Medium rules (phone numbers, JSON Web Tokens) need `min_severity = "medium"`.
 - **It was already reported twice in this session.** After `repeat_limit` reports (2 by
   default), the hook stays silent about the same finding. A new session starts again.
+- **A shell command changed the file** in one of the few ways the hook cannot see. See
+  [Does it see files changed by shell commands?](#does-it-see-files-changed-by-shell-commands)
 - **The file was skipped.** Files are not scanned when they are in an excluded folder
   (`node_modules`, `.venv`, `dist`, `build`, `.git` and similar), match `ignore` in the config,
   are larger than `max_file_size` (1 MB by default), or are binary.

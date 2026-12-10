@@ -1,6 +1,6 @@
-"""How long the hook takes after one edit (issue #37). Results: docs/performance.md.
+"""How long the hook takes after one edit or command (issue #37). Results: docs/performance.md.
 
-    python scripts/benchmark_hook.py             # files, and dependency files offline/cached
+    python scripts/benchmark_hook.py             # files, commands, dependency files offline/cached
     python scripts/benchmark_hook.py --network   # also dependency files with an empty cache
     python scripts/benchmark_hook.py --runs 9    # more runs per case (the median is shown)
 
@@ -33,6 +33,8 @@ from zero_token_guard.detectors.packages import PackageCache, PackageInfo  # noq
 from zero_token_guard.session import CACHE_DIR_ENV  # noqa: E402
 
 SIZES = {"small": 50, "medium": 1_000, "large": 10_000}
+#: Files in the repository of the cases with shell commands.
+SHELL_FILES = 500
 
 #: Real, established packages that are not in the "popular" list, so every one is looked up.
 PYPI_PACKAGES = {
@@ -117,13 +119,19 @@ def package_json() -> str:
 # --- running the hook -----------------------------------------------------------------------
 
 
-def run_hook(path: Path, env: dict[str, str]) -> tuple[float, int]:
+def run_hook(
+    path: Path | None, env: dict[str, str], command: str = "", cwd: Path | None = None
+) -> tuple[float, int]:
+    """One run after an edit of `path`, or after a shell command in the folder `cwd`."""
     payload = {
         "hook_event_name": "PostToolUse",
         "session_id": f"benchmark-{time.time_ns()}",
-        "tool_name": "Write",
-        "tool_input": {"file_path": str(path)},
+        "tool_name": "Bash" if command else "Write",
+        "tool_input": {"command": command} if command else {"file_path": str(path)},
+        "duration_ms": 10,
     }
+    if cwd is not None:
+        payload["cwd"] = str(cwd)
     start = time.perf_counter()
     done = subprocess.run(
         [sys.executable, "-m", "zero_token_guard", "hook"],
@@ -133,6 +141,20 @@ def run_hook(path: Path, env: dict[str, str]) -> tuple[float, int]:
         timeout=60,
     )
     return time.perf_counter() - start, done.returncode
+
+
+def shell_repository(folder: Path) -> None:
+    """A git repository of ordinary size, for the cases with shell commands."""
+    for number in range(SHELL_FILES):
+        path = folder / f"pkg{number % 20}" / f"module{number}.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(python_source(20), encoding="utf-8")
+    for command in (
+        ["init", "-q"],
+        ["add", "."],
+        ["-c", "user.name=b", "-c", "user.email=b@example.com", "commit", "-qm", "files"],
+    ):
+        subprocess.run(["git", *command], cwd=folder, check=True, capture_output=True)
 
 
 def median_ms(times: list[float]) -> str:
@@ -207,6 +229,26 @@ def main(argv: list[str]) -> int:
                 path.write_text(source(lines), encoding="utf-8")
                 kb = path.stat().st_size / 1024
                 measure(f"{kind} file, {lines:,} lines", f"{kb:,.0f} KB", path, clean_env)
+
+        shell = Path(tmp) / "shell"
+        shell_repository(shell)
+        time.sleep(3)  # so the files of the repository are older than the commands
+        for label, command, written in (
+            ("Command that only reads (`ls`)", "ls", False),
+            ("Command that changes nothing (`npm test`)", "npm test", False),
+            ("Command that writes one file of 50 lines", "python make.py", True),
+        ):
+            times = []
+            for run in range(args.runs):
+                if written:
+                    path = shell / f"made{run}.py"
+                    path.write_text(python_source(50), encoding="utf-8")
+                env = env_for(cache, offline=True, project=shell)
+                seconds, code = run_hook(None, env, command, shell)
+                if code != 0:
+                    raise SystemExit(f"{label}: the hook exited with {code}")
+                times.append(seconds)
+            rows.append((label, f"{SHELL_FILES} files in git", median_ms(times)))
 
         deps = [
             ("requirements.txt", requirements(), len(PYPI_PACKAGES)),

@@ -6,7 +6,7 @@ Two locations (docs/hooks-notes.md): the project's `.claude/settings.json` (the 
 The hook entry (format checked in docs/hooks-notes.md):
 
     {"hooks": {"PostToolUse": [{
-        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell",
         "hooks": [{"type": "command", "command": "zero-token-guard hook", "timeout": 30}]
     }]}}
 
@@ -35,7 +35,10 @@ from zero_token_guard.config import home_dir
 from zero_token_guard.limits import HOOK_TIMEOUT
 
 HOOK_EVENT = "PostToolUse"
-MATCHER = "Write|Edit|MultiEdit|NotebookEdit"
+MATCHER = "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell"
+#: What earlier versions registered: files changed by shell commands were not scanned (#115).
+#: `install` replaces these. Any other matcher was chosen by the user and stays.
+OLD_MATCHERS = frozenset({"Write|Edit|MultiEdit|NotebookEdit"})
 HOOK_COMMAND = "zero-token-guard hook"
 EXECUTABLE = "zero-token-guard"
 #: Moves Claude Code's user folder (settings, history, plugins) away from `~/.claude`.
@@ -294,6 +297,22 @@ def installed_commands(data: dict[str, Any]) -> list[str]:
     return found
 
 
+def outdated_groups(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The groups with our hook that an earlier version registered, and nobody edited."""
+    hooks = data.get("hooks")
+    groups = hooks.get(HOOK_EVENT) if isinstance(hooks, dict) else None
+    found = []
+    for group in groups if isinstance(groups, list) else []:
+        if not isinstance(group, dict) or group.get("matcher") not in OLD_MATCHERS:
+            continue
+        inner = group.get("hooks")
+        # A group shared with other hooks stays: they were not meant to run after commands.
+        if isinstance(inner, list) and inner:
+            if all(isinstance(h, dict) and is_our_command(h.get("command")) for h in inner):
+                found.append(group)
+    return found
+
+
 # --- install ----------------------------------------------------------------------------------
 
 
@@ -312,8 +331,10 @@ TWICE_NOTE = (
 )
 
 
+# Correccion - Poll: una instalacion anterior se actualiza para cubrir tambien los comandos
 def install(path: Path, command: str | None = None, other: Path | None = None) -> Result:
-    """Add our hook to the settings file at `path`. Running it twice changes nothing.
+    """Add our hook to the settings file at `path`. Running it twice changes nothing, and an
+    entry from an earlier version is updated in place.
 
     `other` is the settings file of the other location (global for a project install and the
     other way round): if the hook is there too, the message says so.
@@ -323,17 +344,23 @@ def install(path: Path, command: str | None = None, other: Path | None = None) -
     notes = []
     if other is not None and other != path and is_installed(other):
         notes.append(TWICE_NOTE.format(other=other))
-    if installed_commands(data):
+    installed = installed_commands(data)
+    outdated = outdated_groups(data)
+    if outdated:
+        for group in outdated:
+            group["matcher"] = MATCHER
+        backup = _write(settings, data)
+        message = f"updated {path}: the hook now also checks files changed by shell commands"
+        message = "\n".join([message, f"backup of the previous file: {backup}", *notes])
+        return Result(path, True, backup, installed[0], message)
+    if installed:
         message = "\n".join([f"already installed in {path}", *notes])
         return Result(path, changed=False, message=message)
     command = command or hook_command()
     groups = _hook_groups(data, path, create=True)
     assert groups is not None
     groups.append(hook_entry(command))
-    try:
-        backup = settings.write(data)
-    except OSError as error:
-        raise SettingsError(f"{path}: cannot be written ({type(error).__name__})") from None
+    backup = _write(settings, data)
     where = "created" if not settings.existed else "updated"
     message = f"{where} {path}: added a {HOOK_EVENT} hook ({MATCHER}) that runs `{command}`"
     if backup:
@@ -345,6 +372,15 @@ def install(path: Path, command: str | None = None, other: Path | None = None) -
             message += "\n" + QUOTED_NOTE
     message = "\n".join([message, *notes])
     return Result(path, True, backup, command, message)
+
+
+def _write(settings: SettingsFile, data: dict[str, Any]) -> Path | None:
+    try:
+        return settings.write(data)
+    except OSError as error:
+        raise SettingsError(
+            f"{settings.path}: cannot be written ({type(error).__name__})"
+        ) from None
 
 
 # --- uninstall (#26) --------------------------------------------------------------------------

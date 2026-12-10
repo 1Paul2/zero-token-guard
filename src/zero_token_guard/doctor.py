@@ -31,6 +31,7 @@ from zero_token_guard.install import (
     SettingsFile,
     global_settings,
     installed_commands,
+    outdated_groups,
     project_settings,
 )
 from zero_token_guard.offline import NetworkMemory
@@ -73,10 +74,14 @@ def _shown(path: Path, cwd: Path) -> str:
 def check_claude_hook(cwd: Path, env: Mapping[str, str], which=shutil.which) -> Check:
     name = "Claude Code hook"
     found: dict[str, list[str]] = {}
+    outdated: set[str] = set()
     places = {"this project": project_settings(cwd), "global": global_settings(env)}
     for place, path in places.items():
         try:
-            found[place] = installed_commands(SettingsFile.read(path).data)
+            data = SettingsFile.read(path).data
+            found[place] = installed_commands(data)
+            if outdated_groups(data):
+                outdated.add(place)
         except SettingsError as error:
             return Check(WARN, name, str(error), f"edit {path}, then run zero-token-guard doctor")
     where = [place for place, commands in found.items() if commands]
@@ -103,6 +108,14 @@ def check_claude_hook(cwd: Path, env: Mapping[str, str], which=shutil.which) -> 
             name,
             f"installed ({place}), but the program it runs was not found: {command}",
             f"zero-token-guard uninstall{flag}, then zero-token-guard install{flag}",
+        )
+    if place in outdated:
+        return Check(
+            WARN,
+            name,
+            f"installed ({place}) by an earlier version, so files changed by shell commands "
+            "are not checked",
+            f"zero-token-guard install{flag}",
         )
     return Check(OK, name, f"installed ({place}: {_shown(places[place], cwd)})")
 
