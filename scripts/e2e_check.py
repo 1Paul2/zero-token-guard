@@ -238,6 +238,7 @@ def run(claude: str, keep_logs: Path | None = None, env: dict[str, str] | None =
         checks.check(
             "1. doctor sees the hook", "OK    Claude Code hook: installed (this project" in doctor
         )
+        checks.check("1. doctor runs the hook", "OK    hook test" in doctor)
 
         # 2 and 3. A vulnerable edit is reported, and Claude fixes it
         log = logs / "step2.log"

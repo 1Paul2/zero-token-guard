@@ -3,6 +3,9 @@
 One line per check, `OK`, `WARN` or `--` (optional or does not apply), with a one-line fix
 under each warning. The whole report fits on one screen. Exit code 1 if anything is WARN.
 
+The hook is silent when a file is clean and also when it fails, so this command does not trust
+the settings alone: it runs the installed hook on a file with a known problem (selftest.py).
+
 The only network traffic is the package checks: they ask PyPI and npm about one well-known
 package name each, and OSV about one version of it, exactly like the packages and
 vulnerabilities detectors do (privacy.py).
@@ -35,6 +38,7 @@ from zero_token_guard.install import (
     project_settings,
 )
 from zero_token_guard.offline import NetworkMemory
+from zero_token_guard.selftest import run_hook_test, trusted_start
 
 OK, WARN, INFO = "OK", "WARN", "--"
 
@@ -71,6 +75,21 @@ def _shown(path: Path, cwd: Path) -> str:
         return str(path)
 
 
+def hooks_turned_off_in(cwd: Path, env: Mapping[str, str]) -> Path | None:
+    """The settings file whose `disableAllHooks` keeps Claude Code from running any hook. The
+    most specific file that has the setting decides, so a project can turn them on again."""
+    project = project_settings(cwd)
+    for path in (project.with_name("settings.local.json"), project, global_settings(env)):
+        try:
+            data = SettingsFile.read(path).data
+        except SettingsError:
+            continue
+        if "disableAllHooks" in data:
+            return path if data["disableAllHooks"] is True else None
+    return None
+
+
+# Correccion - Poll: ya no dice OK cuando los hooks estan apagados en la configuracion
 def check_claude_hook(cwd: Path, env: Mapping[str, str], which=shutil.which) -> Check:
     name = "Claude Code hook"
     found: dict[str, list[str]] = {}
@@ -91,6 +110,15 @@ def check_claude_hook(cwd: Path, env: Mapping[str, str], which=shutil.which) -> 
             name,
             "not installed, so Claude's edits are not checked",
             "zero-token-guard install (this project) or zero-token-guard install --global",
+        )
+    off = hooks_turned_off_in(cwd, env)
+    if off is not None:
+        shown = _shown(off, cwd)
+        return Check(
+            WARN,
+            name,
+            f"installed, but disableAllHooks is on in {shown}, so it never runs",
+            f"remove disableAllHooks from {shown}",
         )
     if len(where) == 2:
         return Check(
@@ -117,6 +145,41 @@ def check_claude_hook(cwd: Path, env: Mapping[str, str], which=shutil.which) -> 
             f"zero-token-guard install{flag}",
         )
     return Check(OK, name, f"installed ({place}: {_shown(places[place], cwd)})")
+
+
+def check_hook_works(
+    cwd: Path,
+    env: Mapping[str, str],
+    which=shutil.which,
+    hook_test: Callable[[list[str]], str] = run_hook_test,
+) -> Check | None:
+    """Run the installed hook. None when there is nothing to run: check_claude_hook says why."""
+    name = "hook test"
+    commands: list[str] = []
+    for path in (project_settings(cwd), global_settings(env)):
+        try:
+            commands += installed_commands(SettingsFile.read(path).data)
+        except SettingsError:
+            continue
+    if not commands or not program_found(commands[0], which):
+        return None
+    start = trusted_start(commands[0], cwd, which)
+    if start is None:
+        return Check(
+            INFO,
+            name,
+            "not done, the hook runs another installation of zero-token-guard",
+            "run doctor with that installation to test it",
+        )
+    problem = hook_test(start)
+    if not problem:
+        return Check(OK, name, "a known problem is reported, and a clean file is not")
+    return Check(
+        WARN,
+        name,
+        f"{problem}, so edits are not checked",
+        "reinstall it (pip install --force-reinstall zero-token-guard), then run doctor again",
+    )
 
 
 def check_git_hook(cwd: Path) -> Check:
@@ -215,6 +278,7 @@ def run_checks(
     registry: packages.Registry | None = None,
     which=shutil.which,
     database: osv.VulnerabilityDatabase | None = None,
+    hook_test: Callable[[list[str]], str] = run_hook_test,
 ) -> list[Check]:
     env = os.environ if env is None else env
     config = load_config(cwd, env)
@@ -224,15 +288,17 @@ def run_checks(
     if WARN not in (registries.status, vulnerabilities.status):
         # The servers answer again: the hook must not keep skipping them (#94).
         NetworkMemory.default(env).forget()
-    return [
+    checks = [
         Check(OK, "version", f"zero-token-guard {__version__}, {python}"),
         check_claude_hook(cwd, env, which),
+        check_hook_works(cwd, env, which, hook_test),
         check_git_hook(cwd),
         *check_config(config, cwd),
         registries,
         vulnerabilities,
         check_email(cwd, config),
     ]
+    return [check for check in checks if check is not None]
 
 
 # --- the report -------------------------------------------------------------------------------
@@ -254,7 +320,8 @@ def run_doctor(
     registry: packages.Registry | None = None,
     which=shutil.which,
     database: osv.VulnerabilityDatabase | None = None,
+    hook_test: Callable[[list[str]], str] = run_hook_test,
 ) -> int:
-    checks = run_checks(cwd or Path.cwd(), env, registry, which, database)
+    checks = run_checks(cwd or Path.cwd(), env, registry, which, database, hook_test)
     out.write(format_report(checks))
     return 1 if any(check.status == WARN for check in checks) else 0

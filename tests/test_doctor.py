@@ -38,14 +38,20 @@ def project(tmp_path):
     return folder
 
 
+def works(start):
+    return ""
+
+
 def checks(project, env, **kwargs):
     kwargs.setdefault("which", on_path)
+    kwargs.setdefault("hook_test", works)
     return {c.name: c for c in run_checks(project, env, **kwargs)}
 
 
 def doctor(project, env, **kwargs):
     out = io.StringIO()
     kwargs.setdefault("which", on_path)
+    kwargs.setdefault("hook_test", works)
     code = run_doctor(out, project, env, **kwargs)
     return code, out.getvalue()
 
