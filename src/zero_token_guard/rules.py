@@ -46,12 +46,19 @@ OWASP_BY_CWE: dict[str, str] = {
     "CWE-259": "A07",  # hard-coded password
     "CWE-295": "A07",  # improper certificate validation
     "CWE-321": "A04",  # hard-coded cryptographic key
+    "CWE-347": "A04",  # signature not checked
     "CWE-352": "A01",  # cross-site request forgery
     "CWE-359": "A01",  # exposure of private personal information
+    "CWE-377": "A01",  # insecure temporary file
     "CWE-489": "A02",  # active debug code
     "CWE-502": "A08",  # deserialization of untrusted data
+    "CWE-601": "A01",  # open redirect
+    "CWE-613": "A07",  # session that does not expire
+    "CWE-636": "A10",  # check that passes when it fails
+    "CWE-732": "A01",  # wrong permissions for a file
     "CWE-798": "A07",  # hard-coded credentials
     "CWE-829": "A08",  # functionality from an untrusted control sphere
+    "CWE-916": "A04",  # password hash with too little effort
     "CWE-918": "A01",  # server-side request forgery
     "CWE-1357": "A03",  # reliance on an insufficiently trustworthy component
     "CWE-1395": "A03",  # dependency on a vulnerable third-party component

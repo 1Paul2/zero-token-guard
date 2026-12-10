@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 10)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 21)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -105,6 +105,17 @@ def test_eval_lookalikes(code):
         "el.insertAdjacentHTML('beforeend', row);",
         "document.write(message);",
         "<div dangerouslySetInnerHTML={{ __html: body }} />",
+        "frame.srcdoc = page;",
+        "$('#a').html(name);",
+        "jQuery('#a').empty().html(`<b>${name}</b>`);",
+        "$box.html(comment.text);",
+        "$.getJSON('/c', (c) => $('#c').html(c.text));",
+        "$('ul').append('<li>' + name + '</li>');",
+        "$(list).prepend(`<li>${item.name}</li>`);",
+        "app.get('/', (req, res) => { res.send(`<h1>Hi ${req.query.name}</h1>`); });",
+        "app.get('/', (req, res) => { res.status(404).send('<p>No ' + req.params.id + '</p>'); });",
+        "const { name } = req.body;\nres.send(`<h1>Hi ${name}</h1>`);",
+        "const page = `<h1>Hi ${req.query.name}</h1>`;\nres.end(page);",
     ],
 )
 def test_html_from_variables(code):
@@ -123,10 +134,50 @@ def test_html_from_variables(code):
         "el.textContent = html;",
         "el.insertAdjacentHTML('beforeend', '<hr>');",
         "<div dangerouslySetInnerHTML={{ __html: '<br>' }} />",
+        "frame.srcdoc = '<p>Loading</p>';",
+        "$('#a').text(name);",
+        "$('#a').html('');",
+        "$('#a').html('<p>Loading</p>');",
+        "const old = $('#a').html();",
+        "$('#a').html(DOMPurify.sanitize(name));",
+        "$('#a').html(escapeHtml(name));",
+        "$('#a').html(function (i, old) { return old; });",
+        "$('ul').append(item);",  # an element, not a text
+        "$('ul').append('<li>one</li>');",
+        "$('#a').before('total: ' + total);",  # no tags: plain text
+        "c.html(page);",  # not jQuery
+        "res.send(`Hi ${req.query.name}`.length);",
+        "res.send(`<h1>Hi ${escapeHtml(req.query.name)}</h1>`);",
+        "res.send(`<h1>${title}</h1>`);",  # not from the request
+        "res.type('text/plain').send(`<b> ${req.query.name}`);",
+        "res.json({ html: `<b>${req.query.name}</b>` });",
+        "const page = `<h1>${title}</h1>`;\nres.send(page);",
+        "res.send(page);",
     ],
 )
 def test_safe_html(code):
     assert ids(code, "app.jsx") == []
+
+
+def test_link_to_an_address_written_by_a_user():
+    found = JavaScriptRulesDetector().scan(
+        SourceFile(Path("a.jsx"), "<a href={user.website}>Site</a>")
+    )
+    # Medium, so it is not reported by default: React 19 blocks `javascript:` addresses.
+    assert [(f.rule_id, f.severity.name) for f in found] == [("ZTG-JS-010", "MEDIUM")]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "<a href='/home'>Home</a>",
+        "<a href={item.url}>Item</a>",  # too common to say who wrote it
+        "<a href={safeUrl(user.website)}>Site</a>",
+        "<a href={`/users/${user.id}`}>User</a>",
+    ],
+)
+def test_other_links(code):
+    assert ids(code, "a.jsx") == []
 
 
 # --- ZTG-JS-003 -----------------------------------------------------------------------------
@@ -157,6 +208,53 @@ def test_exec_with_built_command(code):
     ],
 )
 def test_exec_lookalikes(code):
+    assert ids(code) == []
+
+
+CHILD = "const { spawn, execFile, spawnSync } = require('child_process');\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        CHILD + "spawn('ls ' + dir, { shell: true });",
+        CHILD + "spawn(`ls ${dir}`, { shell: '/bin/bash' });",
+        CHILD + "spawn('npm', ['run', name], { stdio: 'inherit', shell: true });",
+        CHILD + "spawnSync('git', ['log', `--author=${req.query.author}`], { shell: true });",
+        CHILD + "execFile('ls', [options.dir], { shell: true }, done);",
+        CHILD + "spawn('sh', ['-c', 'ls ' + dir]);",
+        CHILD + "spawn('/bin/bash', ['-lc', `ls ${dir}`], { cwd });",
+        CHILD + "spawn('cmd.exe', ['/d', '/s', '/c', `dir ${dir}`]);",
+        CHILD + "execFile('powershell', ['-NoProfile', '-Command', 'Get-Item ' + name]);",
+        "import cp from 'node:child_process';\ncp.spawn('bash', ['-c', `ls ${dir}`]);",
+        "import { execa } from 'execa';\nawait execa(`ls ${dir}`, { shell: true });",
+        "import { $ } from 'bun';\nawait $`ls ${{ raw: dir }}`;",
+    ],
+)
+def test_shell_started_through_another_function(code):
+    assert ids(code) == ["ZTG-JS-003"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        CHILD + "spawn('ls', ['--', dir]);",
+        CHILD + "spawn('ls', ['--', dir], { shell: false });",
+        CHILD + "spawn('npm run build', { shell: true });",
+        CHILD + "spawn('npm', ['run', 'build'], { shell: true });",
+        CHILD + "spawn('npm', ['run', SCRIPT], { shell: true });",  # a constant
+        CHILD + "spawn('npm', ['install', name], { shell: process.platform === 'win32' });",
+        CHILD + "spawn('sh', ['-c', 'ls -la']);",
+        CHILD + "spawn('sh', ['-c', 'ls -- \"$1\"', 'sh', dir]);",  # the safe way to pass a value
+        CHILD + "spawn('sh', ['script.sh', 'a ' + dir]);",  # a file, not a text to run
+        CHILD + "spawn('node', ['-c', 'x ' + dir]);",
+        CHILD + "spawn();",
+        "pool.spawn('ls ' + dir, { shell: true });",  # no child_process
+        "import { $ } from 'bun';\nawait $`ls ${dir}`;",  # Bun escapes it
+        "import { $ } from 'bun';\nawait $`ls ${{ raw: '*.ts' }}`;",
+    ],
+)
+def test_programs_without_a_shell(code):
     assert ids(code) == []
 
 
@@ -487,6 +585,333 @@ def test_ssrf_reported(code):
 )
 def test_ssrf_not_reported(code):
     assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-011 passwords with a fast hash (#133) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "crypto.createHash('md5').update(password).digest('hex');",
+        "createHash('sha256').update(salt + req.body.password).digest('hex');",
+        "crypto.createHash('sha512').update(`${salt}${user.password}`).digest('hex');",
+        "const hash = crypto.createHash('sha1');\nhash.update(password);",
+        "const stored = md5(password);",
+        "const stored = CryptoJS.SHA256(password).toString();",
+        "await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password));",
+        "const stored = await bcrypt.hash(password, 5);",
+        "const ROUNDS = 4;\nconst stored = bcrypt.hashSync(password, ROUNDS);",
+        "const salt = await bcrypt.genSalt(8);",
+        "crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512');",
+    ],
+)
+def test_password_with_a_fast_hash(code):
+    assert ids(code + "\n") == ["ZTG-JS-011"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "crypto.createHash('md5').update(body).digest('hex');",
+        "crypto.createHash('sha256').update(token).digest('hex');",  # a long random value
+        "crypto.createHash('sha256').update(user.passwordHash).digest('hex');",
+        "function md5(password) {\n  return slow(password);\n}",
+        "const stored = await bcrypt.hash(password, 12);",
+        "const stored = await bcrypt.hash(password, rounds);",
+        "bcrypt.hash(createHash('sha256').update(password).digest('base64'), 12);",
+        "crypto.pbkdf2Sync(password, salt, 600000, 64, 'sha512');",
+        "crypto.scryptSync(password, salt, 64);",
+        "const digest = createHash('sha1').update(password).digest('hex');\n"
+        "fetch(`https://api.pwnedpasswords.com/range/${digest.slice(0, 5)}`);",
+        "// crypto.createHash('md5').update(password)",
+        "function token(password, scramble) {\n  return xor(sha1(password), scramble);\n}",
+    ],
+)
+def test_safe_password_hashes(code):
+    assert ids(code + "\n") == []
+
+
+def test_few_rounds_are_normal_in_tests():
+    assert ids("const stored = bcrypt.hashSync(password, 1);\n", "tests/login.js") == []
+
+
+# --- ZTG-JS-012 and ZTG-JS-013 session tokens (#136) ----------------------------------------
+
+JWT = "const jwt = require('jsonwebtoken');\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        JWT + "const user = jwt.decode(req.headers.authorization);",
+        JWT
+        + "const token = req.headers['authorization'].split(' ')[1];\nuser = jwt.decode(token);",
+        JWT + "const { token } = req.cookies;\nconst user = jwt.decode(token);",
+        JWT + "jwt.verify(token, key, { algorithms: ['none'] });",
+        "import jwt, { JwtPayload } from 'jsonwebtoken';\nconst user = jwt.decode(req.body.token);",
+        "import { decode } from 'jsonwebtoken';\nconst user = decode(req.cookies.session);",
+        "import { decodeJwt } from 'jose';\n"
+        "const user = decodeJwt(cookies().get('session').value);",
+    ],
+)
+def test_token_without_signature(code):
+    assert ids(code + "\n") == ["ZTG-JS-012"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        JWT + "const user = jwt.verify(req.headers.authorization, key, { algorithms: ['HS256'] });",
+        JWT + "const { kid } = jwt.decode(req.cookies.token, { complete: true }).header;\n"
+        "jwt.verify(req.cookies.token, keys[kid]);",
+        JWT + "const left = jwt.decode(answer.access_token).exp;",  # a token of its own server
+        "const name = he.decode(req.query.name);",
+        JWT + "jwt.sign({ sub: user.id }, key, { expiresIn: '15m' });",
+        JWT + "jwt.sign({ sub: user.id, exp: soon }, key);",
+        JWT + "jwt.sign({ sub: user.id }, key, options);",
+    ],
+)
+def test_safe_tokens(code):
+    assert ids(code + "\n") == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        JWT + "jwt.sign({ sub: user.id }, key);",
+        JWT + "jwt.sign({ sub: user.id }, key, { algorithm: 'HS256' });",
+        JWT + "jwt.verify(token, key, { ignoreExpiration: true });",
+    ],
+)
+def test_token_that_does_not_expire(code):
+    assert ids(code + "\n") == ["ZTG-JS-013"]
+
+
+# --- ZTG-JS-014 open redirect (#138) --------------------------------------------------------
+
+NEXT = "import { redirect } from 'next/navigation';\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "res.redirect(req.query.next);",
+        "res.redirect(302, req.body.url);",
+        "res.redirect(req.query.next || '/');",
+        "const { next } = req.query;\nres.redirect(next);",
+        "res.redirect(decodeURIComponent(req.query.next));",
+        "res.redirect(`https://${req.query.host}/home`);",
+        "const next = request.nextUrl.searchParams.get('next');\n"
+        "return NextResponse.redirect(next);",
+        "return NextResponse.redirect(new URL(searchParams.get('next'), request.url));",
+        NEXT
+        + "export default function Page({ searchParams }) {\n  redirect(searchParams.next);\n}",
+        "window.location = new URLSearchParams(location.search).get('next');",
+        "const params = new URLSearchParams(location.search);\nconst next = params.get('next');\n"
+        "window.location.href = next;",
+        "const params = new URLSearchParams(location.search);\n"
+        "location.assign(params.get('next'));",
+        "const { next } = req.query;\nif (!next) return;\nres.redirect(next);",
+    ],
+)
+def test_open_redirect(code):
+    assert ids(code + "\n") == ["ZTG-JS-014"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "res.redirect('/home');",
+        "res.redirect('/users/' + req.params.id);",
+        "res.redirect(`/login?next=${req.query.next}`);",
+        "res.redirect(`${APP_URL}/users/${req.params.id}`);",
+        "res.redirect(APP_URL + req.query.path);",
+        "res.redirect(`https://example.com/users/${req.params.id}`);",
+        "res.redirect(PAGES[req.query.page]);",
+        "res.redirect(safePath(req.query.next));",
+        "const { next } = req.query;\nif (!PAGES.includes(next)) return;\nres.redirect(next);",
+        "const next = req.query.next;\nres.redirect(next.startsWith('/') ? next : '/');",
+        "const next = isSafe(req.query.next) ? req.query.next : '/';\nres.redirect(next);",
+        "const url = new URL(req.query.next);\nif (url.host !== HOST) return;\n"
+        "res.redirect(req.query.next);",
+        "return NextResponse.redirect(new URL('/login', request.url));",
+        "const location = req.query.city;",
+        "window.location.href = '/home';",
+        "window.location = `/search?q=${params.get('q')}`;",
+        "const answer = redirect(req.query.next);",  # a function of the project
+    ],
+)
+def test_safe_redirects(code):
+    assert ids(code + "\n") == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const target = new URL(req.query.url);\n"
+        "if (!HOSTS.includes(target.hostname)) return;\nfetch(target);",
+        "const { url } = req.body;\nif (!isAllowedUrl(url)) return;\nfetch(url);",
+        "const { url } = req.body;\nvalidateUrl(url);\nfetch(url);",
+    ],
+)
+def test_checked_address_can_be_fetched(code):
+    assert ids(code + "\n") == []
+
+
+@pytest.mark.parametrize("check", ["!url", "!url.startsWith( 'https://')", "url.length > 100"])
+def test_condition_that_does_not_check_the_server(check):
+    code = f"const {{ url }} = req.body;\nif ({check}) return;\nfetch(url);\n"
+    assert ids(code) == ["ZTG-JS-009"]
+
+
+# --- ZTG-JS-015 archives (#144) -------------------------------------------------------------
+
+UNZIPPER = "const unzipper = require('unzipper');\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "for (const e of zip.getEntries()) fs.writeFileSync(path.join(dir, e.entryName), data);",
+        UNZIPPER + "entry.pipe(fs.createWriteStream(path.join(dir, entry.path)));",
+        UNZIPPER + "const to = path.join(dir, entry.path);\nentry.pipe(fs.createWriteStream(to));",
+        UNZIPPER + "fs.writeFile(`${dir}/${entry.path}`, data, done);",
+    ],
+)
+def test_archive_entry_written_anywhere(code):
+    assert ids(code + "\n") == ["ZTG-JS-015"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        UNZIPPER
+        + "const to = path.join(dir, entry.path);\nif (!to.startsWith(dir + path.sep)) return;\n"
+        "fs.writeFileSync(to, data);",
+        UNZIPPER + "if (entry.path.includes('..')) return;\n"
+        "fs.writeFileSync(path.join(dir, entry.path), data);",
+        UNZIPPER + "fs.writeFileSync(path.join(dir, path.basename(entry.path)), data);",
+        UNZIPPER + "fs.writeFileSync(path.join(dir, 'data.json'), entry.path);",
+        "fs.writeFileSync(path.join(dir, file.name), data);",  # no archive
+    ],
+)
+def test_safe_archives(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-016 regular expression written by the user (#147) -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("const pattern = new RegExp(req.query.q);", ["ZTG-JS-016"]),
+        ("const { q } = req.query;\nconst pattern = new RegExp(q, 'i');", ["ZTG-JS-016"]),
+        ("const pattern = RegExp(`^${req.params.name}`);", ["ZTG-JS-016"]),
+        ("const pattern = new RegExp(escapeRegExp(req.query.q), 'i');", []),
+        ("const q = escapeRegExp(req.query.q);\nconst pattern = new RegExp(q);", []),
+        ("new RegExp(req.query.q.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'));", []),
+        ("const pattern = new RegExp('^[a-z]+$');\npattern.test(req.query.q);", []),
+        ("const pattern = new RegExp(options.pattern);", []),
+    ],
+)
+def test_regular_expression_from_input(code, expected):
+    assert ids(code + "\n") == expected
+
+
+# --- ZTG-JS-017 prototype pollution (#147) --------------------------------------------------
+
+MERGE = (
+    "function merge(target, source) {\n  for (const key in source) {\n    CHECK\n"
+    "    if (typeof source[key] === 'object') merge(target[key], source[key]);\n"
+    "    else target[key] = source[key];\n  }\n}\n"
+)
+ARROW = (
+    "const extend = (a, b) => {\n  Object.keys(b).forEach((k) => {\n"
+    "    a[k] = isObject(b[k]) ? extend(a[k], b[k]) : b[k];\n  });\n  return a;\n};\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        (MERGE + "merge(settings, req.body);", ["ZTG-JS-017"]),
+        (ARROW + "const { data } = req.body;\nextend(settings, data);", ["ZTG-JS-017"]),
+        ("const { a, b } = req.body;\ndata[a][b] = 1;", ["ZTG-JS-017"]),
+        ("data[req.params.a][req.params.b] = req.body.value;", ["ZTG-JS-017"]),
+        (MERGE.replace("CHECK", "if (key === '__proto__') continue;") + "merge(s, req.body);", []),
+        (MERGE + "merge(settings, defaults);", []),
+        ("data[user.id][req.params.b] = 1;", []),
+        ("const { a, b } = req.body;\nif (!FIELDS.includes(a)) return;\ndata[a][b] = 1;", []),
+        ("const { a, b } = req.body;\nconst same = data[a][b] === 1;", []),
+        ("Object.assign(settings, req.body);", []),
+    ],
+)
+def test_prototype_pollution(code, expected):
+    assert ids(code + "\n") == expected
+
+
+# --- ZTG-JS-018 checks that pass when they fail (#148) --------------------------------------
+
+
+def guard(check, handler, after="next();"):
+    return (
+        "function requireUser(req, res, next) {\n"
+        f"  try {{\n    {check}\n  }} catch (e) {{\n    {handler}\n  }}\n  {after}\n}}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        guard("verifyToken(req.token);", ""),
+        guard("await auth.checkPermission(req.user);", "console.error(e);"),
+        guard("verifyToken(req.token);", "return next();", "return next();"),
+        guard("const ok = authorize(req.user);", "return true;", "return false;"),
+    ],
+)
+def test_check_that_passes_when_it_fails(code):
+    assert ids(code) == ["ZTG-JS-018"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        guard("verifyToken(req.token);", "return res.sendStatus(401);"),
+        guard("verifyToken(req.token);", "next(e);", ""),
+        guard("verifyToken(req.token);", "throw e;"),
+        guard("verifyToken(req.token);", "", "return false;"),
+        guard("verifyToken(req.token);", "", "throw new Error('no');"),
+        guard("req.user = verifyToken(req.token);", "req.user = null; return next();"),
+        guard("const ok = verifyToken(req.token);", "", "use(ok);"),
+        guard("cache.clear();", ""),  # not a check
+    ],
+)
+def test_checks_that_deny(code):
+    assert ids(code) == []
+
+
+# --- ZTG-JS-019 and ZTG-JS-020 small unsafe settings (#153) ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("new BrowserWindow({ webPreferences: { nodeIntegration: true } });", ["ZTG-JS-019"]),
+        ("const webPreferences = { contextIsolation: false };", ["ZTG-JS-019"]),
+        ("new BrowserWindow({ webPreferences: { webSecurity: false } });", ["ZTG-JS-019"]),
+        ("new BrowserWindow({ webPreferences: { nodeIntegration: false } });", []),
+        ("const options = { nodeIntegration: true };", []),  # not Electron
+        ("fs.chmodSync(folder, 0o777);", ["ZTG-JS-020"]),
+        ("await fs.promises.chmod(file, '666');", ["ZTG-JS-020"]),
+        ("fs.chmod(file, 0o755, done);", []),
+        ("fs.chmod(folder, 0o1777, done);", []),
+        ("fs.chmod(file, mode, done);", []),
+    ],
+)
+def test_small_unsafe_settings(code, expected):
+    assert ids(code + "\n") == expected
 
 
 def test_hook_end_to_end(tmp_path):

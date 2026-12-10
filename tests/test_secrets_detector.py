@@ -210,3 +210,82 @@ def test_hook_is_silent_on_clean_code(tmp_path):
         env={"CLAUDE_PROJECT_DIR": str(tmp_path)},
     )
     assert (code, stderr.getvalue()) == (0, b"")
+
+
+# --- ZTG-SEC-023 and ZTG-SEC-024 secrets that anyone can guess (#137) -----------------------
+
+
+def weak(code, name="app.py"):
+    found = SecretsDetector().scan(SourceFile(Path(name), code))
+    return [f.rule_id for f in found]
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        ('KEY = os.environ.get("JWT_SECRET", "dev")', "app.py"),
+        ('KEY = os.getenv("SECRET_KEY", "changeme")', "app.py"),
+        ('KEY = os.getenv("DB_PASSWORD") or "postgres"', "app.py"),
+        ('KEY = env("DJANGO_SECRET_KEY", default="not so secret")', "app.py"),
+        ("const key = process.env.JWT_SECRET || 'super-secret-dev-key-1';", "app.js"),
+        ("const key = process.env['SESSION_SECRET'] ?? `keyboard cat`;", "app.ts"),
+        ('const key = Deno.env.get("JWT_SECRET") ?? "dev";', "app.ts"),
+        ('class Settings(BaseSettings):\n    secret_key: str = "changeme"', "app.py"),
+        ('class S(BaseSettings):\n    db_password: SecretStr = SecretStr("postgres")', "app.py"),
+        ("      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}", "docker-compose.yml"),
+    ],
+)
+def test_secret_with_a_fallback(code, name):
+    assert weak(code + "\n", name) == ["ZTG-SEC-023"]
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        ('KEY = os.environ["JWT_SECRET"]', "app.py"),
+        ('KEY = os.environ.get("JWT_SECRET", "")', "app.py"),
+        ('LEVEL = os.environ.get("LOG_LEVEL", "info")', "app.py"),
+        ("const port = process.env.PORT || '3000';", "app.js"),
+        # The key of another service: a word here does not open anything.
+        ('KEY = os.environ.get("OPENAI_API_KEY", "missing")', "app.py"),
+        ("const id = process.env.GITHUB_CLIENT_SECRET || 'unset';", "app.js"),
+        ('class Body(BaseModel):\n    secret_key: str = "changeme"', "app.py"),
+        ("      TAG: ${TAG:-latest}", "docker-compose.yml"),
+        ('KEY = os.environ.get("JWT_SECRET", "dev")', "tests/conftest.py"),
+        ("      DB_PASSWORD: ${DB_PASSWORD:-postgres}", "docker-compose.dev.yml"),
+    ],
+)
+def test_other_defaults_not_reported(code, name):
+    assert weak(code + "\n", name) == []
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        ('DB_PASSWORD = "letmein"', "app.py"),
+        ('connect(user="root", password="root")', "app.py"),
+        ("const dbPassword: string = 'qwerty';", "app.ts"),
+        ('password := "hunter2"', "main.go"),
+        ('admin.password = "welcome"', "app.py"),
+    ],
+)
+def test_simple_password(code, name):
+    assert weak(code + "\n", name) == ["ZTG-SEC-024"]
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        ('PASSWORD = "password"', "app.py"),  # the name of a field
+        ("const password = '#login-password';", "app.js"),  # the selector of a page
+        ('password = "user_password"', "app.py"),
+        ('password_hash = "letmein"', "app.py"),
+        ('password = "your-password"', "app.py"),
+        ('if password == "letmein":\n    pass', "app.py"),
+        ('"password": "Contrasena"', "es.json"),
+        ('<input password="letmein">', "index.html"),
+        ('DB_PASSWORD = "letmein"', "tests/conftest.py"),
+    ],
+)
+def test_other_values_are_not_passwords(code, name):
+    assert weak(code + "\n", name) == []

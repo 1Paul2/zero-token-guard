@@ -62,8 +62,12 @@ def with_templates(views: Views, start: int, end: int) -> str:
 def top_level_code(views: Views, start: int, end: int) -> str:
     """The arguments as code, with the inside of nested calls blanked: `mask(token)` and
     `token.slice(0, 4)` hide the value. `${...}` parts of templates are kept."""
-    code = with_templates(views, start, end)
-    out, depth, previous = [], 0, ""
+    return outside_calls(with_templates(views, start, end))
+
+
+def outside_calls(code: str) -> str:
+    """The code with the inside of each call blanked: `mask(token) + id` -> `mask       + id`."""
+    out, depth, previous = [], 0, " "
     for char in code:
         if char == "(" and depth == 0 and (previous.isalnum() or previous in "_$"):
             depth = 1

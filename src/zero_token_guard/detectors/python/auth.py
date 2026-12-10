@@ -1,0 +1,265 @@
+"""Rules for passwords, sessions and permissions.
+
+- ZTG-PY-014 A password stored with a fast hash (`hashlib.md5(password.encode())`, also SHA-256
+  and SHA-512), bcrypt with few rounds, or PBKDF2 with few iterations. Files, ETags and calls
+  with `usedforsecurity=False` are not reported.
+- ZTG-PY-015 A session token (JWT) read without checking its signature, or with the algorithm
+  `none`, in a file that never checks one.
+- ZTG-PY-016 A session token that does not expire. Medium severity.
+- ZTG-PY-022 A check of permissions that passes when it raises an error: the `except` around
+  `verify(user)` is empty and the function goes on, or it returns `True`. Other empty `except`
+  are the work of a linter.
+"""
+
+from __future__ import annotations
+
+import ast
+
+from zero_token_guard.detectors.common.names import (
+    PROTOCOL_NAME,
+    is_password_name,
+    is_security_check,
+)
+from zero_token_guard.detectors.python.context import Context
+from zero_token_guard.detectors.python.nodes import is_constant, keyword_value, name_of
+from zero_token_guard.detectors.python.rule import python_rule
+from zero_token_guard.findings import Severity
+
+PASSWORD_RULE = python_rule(
+    "ZTG-PY-014",
+    "Password stored with a fast hash",
+    "CWE-916",
+    "A04",
+    "use a slow hash made for passwords: argon2-cffi, bcrypt (12 rounds) or hashlib.scrypt",
+    "Password_Storage_Cheat_Sheet",
+)
+
+SIGNATURE_RULE = python_rule(
+    "ZTG-PY-015",
+    "Session token accepted without checking its signature",
+    "CWE-347",
+    "A04",
+    'check the signature with a fixed algorithm: jwt.decode(token, key, algorithms=["HS256"])',
+    "JSON_Web_Token_for_Java_Cheat_Sheet",
+)
+EXPIRY_RULE = python_rule(
+    "ZTG-PY-016",
+    "Session token that does not expire",
+    "CWE-613",
+    "A07",
+    'add an "exp" date to the token, and do not turn off its check',
+    "Session_Management_Cheat_Sheet",
+    Severity.MEDIUM,
+)
+
+FAILS_OPEN_RULE = python_rule(
+    "ZTG-PY-022",
+    "Security check that passes when it fails",
+    "CWE-636",
+    "A10",
+    "deny the access in the except: return False, or let the error continue",
+    "Authorization_Cheat_Sheet",
+)
+
+#: Modules that read and write JWT (PyJWT and python-jose).
+JWT_MODULES = frozenset({"jwt", "jose"})
+OLD_HASHES = frozenset({"md5", "sha1"})
+FAST_HASHES = OLD_HASHES | {
+    "sha224", "sha256", "sha384", "sha512", "sha3_224", "sha3_256", "sha3_384", "sha3_512",
+    "blake2b", "blake2s",
+}  # fmt: skip
+#: Functions that store a password well. SHA-256 before bcrypt is a known way to accept long
+#: passwords, so it is not reported next to one of these.
+SLOW_HASHES = frozenset(
+    {"hashpw", "checkpw", "scrypt", "pbkdf2_hmac", "PasswordHasher", "Argon2id"}
+)
+#: Minimum that OWASP accepts for bcrypt, and far below what it asks for PBKDF2 (600,000).
+BCRYPT_ROUNDS = 10
+PBKDF2_ITERATIONS = 100_000
+
+
+def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
+    if name == "update" and isinstance(node.func, ast.Attribute):  # `h = md5()`, `h.update(...)`
+        hashes = _values(node.func.value, context)
+    else:
+        hashes = [node]
+    values = node.args[1:] if name == "new" else node.args
+    if any(_mentions_password(value) for value in values):
+        weak = any(_weak_hash(made, context) for made in hashes if isinstance(made, ast.Call))
+        if weak and not context.has_name(PROTOCOL_NAME):
+            context.report(PASSWORD_RULE, node)
+
+    if name == "gensalt":
+        few = _number(_argument(node, 0, "rounds"), context) < BCRYPT_ROUNDS
+    elif name == "pbkdf2_hmac":
+        few = _number(_argument(node, 3, "iterations"), context) < PBKDF2_ITERATIONS
+    else:
+        few = False
+    if few and not context.in_non_production_file():
+        context.report(PASSWORD_RULE, node)
+
+    if name == "decode" and _is_jwt(node, context):
+        if _unsigned(node, context) and not _checks_signatures(context):
+            context.report(SIGNATURE_RULE, node)
+        elif _option_off(node, "verify_exp", context):
+            context.report(EXPIRY_RULE, node)
+    elif name == "encode" and _is_jwt(node, context):
+        if _names_none(_argument(node, 2, "algorithm")):
+            context.report(SIGNATURE_RULE, node)
+        elif _without_expiry(_argument(node, 0, "payload"), context):
+            context.report(EXPIRY_RULE, node)
+
+
+def check_try(node: ast.Try, after: list[ast.stmt], context: Context) -> None:
+    calls = [
+        child
+        for statement in node.body
+        for child in ast.walk(statement)
+        if isinstance(child, ast.Call) and is_security_check(name_of(child.func))
+    ]
+    if not calls or context.in_non_production_file():
+        return
+    # `verify(user)`, alone: it says no with an error. In `ok = verify(user)` the value decides.
+    alone = any(
+        isinstance(statement, ast.Expr)
+        and any(
+            call in (statement.value, getattr(statement.value, "value", None)) for call in calls
+        )
+        for statement in node.body
+    )
+    for handler in node.handlers:
+        if any(
+            isinstance(child, ast.Return) and is_constant(child.value, True)
+            for statement in handler.body
+            for child in ast.walk(statement)
+        ) or (alone and _does_nothing(handler.body) and _goes_on([*node.orelse, *after])):
+            context.report(FAILS_OPEN_RULE, handler)
+
+
+def _does_nothing(body: list[ast.stmt]) -> bool:
+    """`pass`, `...`, or only a message in the log."""
+    return all(
+        isinstance(statement, ast.Pass)
+        or isinstance(statement, ast.Expr)
+        and isinstance(statement.value, ast.Constant | ast.Call)
+        and name_of(getattr(statement.value, "func", statement)) not in {"abort", "exit", "fail"}
+        for statement in body
+    )
+
+
+def _goes_on(after: list[ast.stmt]) -> bool:
+    if not after or isinstance(after[0], ast.Raise):
+        return False
+    return not (
+        isinstance(after[0], ast.Return)
+        and (after[0].value is None or is_constant(after[0].value) and not after[0].value.value)
+    )
+
+
+def _is_jwt(node: ast.Call, context: Context) -> bool:
+    """`jwt.decode(...)`, or `decode(...)` imported from its module."""
+    if isinstance(node.func, ast.Attribute):
+        return name_of(node.func.value) == "jwt"
+    return bool(context.modules & JWT_MODULES)
+
+
+def _unsigned(node: ast.Call, context: Context) -> bool:
+    return (
+        is_constant(keyword_value(node, "verify"), False)
+        or _option_off(node, "verify_signature", context)
+        or _names_none(_argument(node, 2, "algorithms"))
+    )
+
+
+def _checks_signatures(context: Context) -> bool:
+    """Some programs read a token first, to know which key checks it, and then check it."""
+    return any(
+        isinstance(node, ast.Call)
+        and name_of(node.func) == "decode"
+        and _is_jwt(node, context)
+        and not _unsigned(node, context)
+        for node in context.nodes
+    )
+
+
+def _option_off(node: ast.Call, option: str, context: Context) -> bool:
+    """`options={"verify_signature": False}`, also through a variable."""
+    options = keyword_value(node, "options")
+    return any(
+        is_constant(key, ...) and key.value == option and is_constant(value, False)
+        for found in (_values(options, context) if options is not None else [])
+        if isinstance(found, ast.Dict)
+        for key, value in zip(found.keys, found.values, strict=True)
+    )
+
+
+def _names_none(node: ast.expr | None) -> bool:
+    items = node.elts if isinstance(node, ast.List | ast.Tuple | ast.Set) else [node]
+    return any(
+        isinstance(item, ast.Constant)
+        and isinstance(item.value, str)
+        and item.value.casefold() == "none"
+        for item in items
+    )
+
+
+def _without_expiry(payload: ast.expr | None, context: Context) -> bool:
+    """The whole token is written in the code and the file never names "exp"."""
+    values = _values(payload, context) if payload is not None else []
+    return (
+        bool(values)
+        and all(isinstance(value, ast.Dict) and None not in value.keys for value in values)
+        and not any(
+            isinstance(node, ast.Constant)
+            and node.value == "exp"
+            or isinstance(node, ast.keyword)
+            and node.arg == "exp"
+            for node in context.nodes
+        )
+    )
+
+
+def _weak_hash(node: ast.Call, context: Context) -> bool:
+    """`hashlib.md5(...)`, `sha256(...)` imported from it, `hashlib.new("md5", ...)`."""
+    name = name_of(node.func)
+    if isinstance(node.func, ast.Attribute):
+        if name_of(node.func.value) != "hashlib":
+            return False
+        if name == "new" and node.args and isinstance(node.args[0], ast.Constant):
+            name = str(node.args[0].value).casefold().replace("-", "")
+    elif "hashlib" not in context.modules:
+        return False
+    if name not in FAST_HASHES or is_constant(keyword_value(node, "usedforsecurity"), False):
+        return False
+    if name == "sha1" and context.mentions("pwned"):
+        return False  # the service that looks for leaked passwords asks for SHA-1
+    return name in OLD_HASHES or not SLOW_HASHES & context.called_names()
+
+
+def _mentions_password(node: ast.AST) -> bool:
+    """`password.encode()`, `salt + user.password`, `form["password"]`."""
+    for child in ast.walk(node):
+        if isinstance(child, ast.Name | ast.Attribute) and is_password_name(name_of(child)):
+            return True
+        if isinstance(child, ast.Subscript) and isinstance(child.slice, ast.Constant):
+            if is_password_name(str(child.slice.value)):
+                return True
+    return False
+
+
+def _values(node: ast.AST, context: Context) -> list[ast.expr]:
+    return context.values_of(node.id) if isinstance(node, ast.Name) else [node]
+
+
+def _argument(node: ast.Call, index: int, name: str) -> ast.expr | None:
+    return node.args[index] if len(node.args) > index else keyword_value(node, name)
+
+
+def _number(node: ast.expr | None, context: Context) -> float:
+    """The number written in the code, also in a constant; infinity when it is not known."""
+    numbers = [
+        value.value
+        for value in (_values(node, context) if node is not None else [])
+        if isinstance(value, ast.Constant) and type(value.value) is int
+    ]
+    return max(numbers, default=float("inf"))

@@ -61,7 +61,6 @@ def find(name):
 [[case]]
 cwe = "CWE-89"
 name = "asyncpg fetch()"
-gap = 130
 vulnerable = '''
 async def find(conn, name):
     return await conn.fetch(f"SELECT * FROM users WHERE name = '{name}'")
@@ -76,7 +75,6 @@ async def find(conn, name):
 [[case]]
 cwe = "CWE-79"
 name = "Flask view that returns HTML"
-gap = 128
 vulnerable = '''
 from flask import Flask, request
 
@@ -102,7 +100,6 @@ def hi():
 [[case]]
 cwe = "CWE-79"
 name = "Django mark_safe()"
-gap = 128
 vulnerable = '''
 from django.utils.safestring import mark_safe
 
@@ -119,7 +116,6 @@ def show(request):
 [[case]]
 cwe = "CWE-79"
 name = "Django HttpResponse"
-gap = 128
 vulnerable = '''
 from django.http import HttpResponse
 
@@ -136,7 +132,6 @@ def show(request):
 [[case]]
 cwe = "CWE-1336"
 name = "Flask render_template_string()"
-gap = 129
 vulnerable = '''
 from flask import Flask, request, render_template_string
 
@@ -193,7 +188,6 @@ def listing(folder):
 [[case]]
 cwe = "CWE-78"
 name = "asyncio.create_subprocess_shell()"
-gap = 130
 vulnerable = '''
 import asyncio
 
@@ -295,7 +289,6 @@ def load(data):
 [[case]]
 cwe = "CWE-502"
 name = "torch.load() without weights_only"
-gap = 145
 vulnerable = '''
 import torch
 
@@ -312,7 +305,6 @@ def load(path):
 [[case]]
 cwe = "CWE-829"
 name = "Hugging Face model that runs its own code"
-gap = 145
 vulnerable = '''
 from transformers import AutoModel
 
@@ -386,7 +378,6 @@ def status(request):
 [[case]]
 cwe = "CWE-918"
 name = "FastAPI and httpx.AsyncClient"
-gap = 130
 vulnerable = '''
 from fastapi import FastAPI
 import httpx
@@ -415,7 +406,6 @@ async def preview(page: int):
 [[case]]
 cwe = "CWE-918"
 name = "FastAPI with a pydantic body"
-gap = 130
 vulnerable = '''
 from fastapi import FastAPI
 from pydantic import BaseModel
@@ -556,7 +546,6 @@ def upload():
 [[case]]
 cwe = "CWE-22"
 name = "archive extracted without a filter"
-gap = 144
 vulnerable = '''
 import tarfile
 
@@ -575,7 +564,6 @@ def unpack(upload, folder):
 [[case]]
 cwe = "CWE-377"
 name = "tempfile.mktemp()"
-gap = 153
 vulnerable = '''
 import tempfile
 
@@ -592,7 +580,6 @@ def scratch():
 [[case]]
 cwe = "CWE-732"
 name = "file anyone can write"
-gap = 153
 vulnerable = '''
 import os
 
@@ -611,7 +598,6 @@ def share(path):
 [[case]]
 cwe = "CWE-916"
 name = "password stored with MD5"
-gap = 133
 vulnerable = '''
 import hashlib
 
@@ -628,7 +614,6 @@ def checksum(data):
 [[case]]
 cwe = "CWE-916"
 name = "password stored with SHA-256"
-gap = 133
 vulnerable = '''
 import hashlib
 
@@ -686,7 +671,6 @@ def encrypt(key, data):
 [[case]]
 cwe = "CWE-347"
 name = "PyJWT without checking the signature"
-gap = 136
 vulnerable = '''
 import jwt
 
@@ -703,7 +687,6 @@ def user(token, key):
 [[case]]
 cwe = "CWE-798"
 name = "secret with a fallback in the code"
-gap = 137
 vulnerable = '''
 import os
 
@@ -719,7 +702,6 @@ LOG_LEVEL = os.environ.get("LOG_LEVEL", "info")
 [[case]]
 cwe = "CWE-259"
 name = "simple password in the code"
-gap = 137
 vulnerable = '''
 DB_PASSWORD = "letmein"
 '''
@@ -748,7 +730,6 @@ def get(url):
 [[case]]
 cwe = "CWE-295"
 name = "SSH that accepts any server"
-gap = 153
 vulnerable = '''
 import paramiko
 
@@ -768,7 +749,6 @@ client.set_missing_host_key_policy(paramiko.RejectPolicy())
 [[case]]
 cwe = "CWE-601"
 name = "Flask redirect to a given address"
-gap = 138
 vulnerable = '''
 from flask import Flask, request, redirect
 
@@ -895,7 +875,6 @@ def delete_user(user_id):
 [[case]]
 cwe = "CWE-636"
 name = "permission check that passes when it fails"
-gap = 148
 vulnerable = '''
 def check_permission(user, document):
     try:
@@ -975,7 +954,6 @@ def login(user, password):
 [[case]]
 cwe = "CWE-1333"
 name = "regular expression written by the user"
-gap = 147
 vulnerable = '''
 import re
 from flask import request

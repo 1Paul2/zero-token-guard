@@ -4,13 +4,16 @@ Finds API keys, tokens, private keys and passwords written directly in files. Th
 were written for this project from the token formats each provider publishes (prefixes and
 lengths); no pattern was copied from another tool.
 
-Two kinds of rules:
+Three kinds of rules:
 - **Provider rules** match a documented token format (`ghp_...`, `AKIA...`, `sk_live_...`).
   They are precise, so only templates (`xxxx`, `****`, `<...>`) and example values
   (`your-token-here`, AWS's documented `...EXAMPLE` keys) are skipped.
 - **Generic rules** (connection strings, `password = "..."`) match a variable name, so they
   also require the value to look like a real secret: no placeholder words, mixed characters
   and enough randomness (Shannon entropy).
+- **Weak value rules** are the opposite: a secret that anyone can guess or read in the code,
+  such as `os.environ.get("JWT_SECRET", "<value>")` or a password such as `letmein`. Files for tests
+  and local development are skipped.
 
 Environment files (`.env`, `.env.local`, `prod.env`, `.env.example`...) are scanned too: a
 real secret there leaks the moment the file is committed or shared. They get one extra
@@ -26,9 +29,12 @@ import bisect
 import math
 import re
 from collections import Counter
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 from zero_token_guard.detectors.base import Detector, SourceFile
+from zero_token_guard.detectors.common.files import for_development
+from zero_token_guard.detectors.common.names import is_password_name, is_secret_name
 from zero_token_guard.findings import Finding, Severity
 from zero_token_guard.privacy import mask
 from zero_token_guard.rules import OWASP_BY_CWE, Rule, register
@@ -37,6 +43,7 @@ HINT_TOKEN = "read it from an environment variable or a secrets manager, and rev
 HINT_PRIVATE_KEY = "load the key from a file outside the repository, and replace this key"
 HINT_CONNECTION = "build the connection URL from environment variables"
 HINT_PASSWORD = "read the value from an environment variable or a secrets manager"
+HINT_FALLBACK = "remove the default value, and stop with an error when the variable is missing"
 HINT_ENV_FILE = (
     "make sure this file is in .gitignore and never committed; share a .env.example "
     "with placeholders instead"
@@ -64,6 +71,10 @@ class SecretRule:
     generic: bool = False
     #: Rules that only make sense in environment files (`NAME=value` without quotes).
     env_only: bool = False
+    #: Weak value rules: decides with the name, the value and the file.
+    accepts: Callable[[str, str, SourceFile], bool] | None = None
+    #: The pattern is only tried in files that have one of these words, in lower case.
+    words: tuple[str, ...] = ()
 
     @property
     def rule_id(self) -> str:
@@ -109,6 +120,80 @@ def _rule(
         )
     )
     return SecretRule(meta, re.compile(pattern, flags), **kwargs)
+
+
+def _rules(
+    rule_id: str,
+    title: str,
+    patterns: tuple[tuple[str, Callable[[str, str, SourceFile], bool], tuple[str, ...]], ...],
+    fix_hint: str,
+) -> list[SecretRule]:
+    """One weak value rule that is written in several ways. Each pattern has the name in the
+    first group and the value in the second one; the last item is `SecretRule.words`."""
+    first = _rule(
+        rule_id, title, patterns[0][0], severity=Severity.HIGH, fix_hint=fix_hint, group=2
+    )
+    return [
+        replace(
+            first,
+            pattern=re.compile(pattern, re.MULTILINE),
+            accepts=accepts,
+            words=words,
+        )
+        for pattern, accepts, words in patterns
+    ]
+
+
+#: Secrets that the program itself chooses, so any default value works, also "changeme". A
+#: default for the key of another service (`OPENAI_API_KEY`) only matters if it is a real one.
+OWN_SECRET_NAME = re.compile(
+    r"(?:secret|password|passwd|pwd|passphrase)(?:_?key)?(?:_?base)?$"
+    r"|(?:encryption|signing|jwt|session|master|cookie)_?(?:secret_?)?key$",
+    re.IGNORECASE,
+)
+#: What someone else gives: an application registered in another service.
+OUTSIDE_SECRET_NAME = re.compile(r"client_?secret|webhook_?secret|api_?secret", re.IGNORECASE)
+#: Texts that are not a password, next to a variable named `password`.
+NOT_A_PASSWORD = frozenset(
+    {"none", "null", "true", "false", "text", "string", "str", "hidden", "required", "optional",
+     "missing", "invalid", "empty", "unset", "unknown", "basic", "bearer"}
+)  # fmt: skip
+#: Languages where `name = "value"` gives a value to a variable.
+CODE_EXTENSIONS = frozenset(
+    {".py", ".pyw", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".java", ".kt", ".cs", ".go",
+     ".rb", ".php", ".rs", ".swift", ".scala", ".sh", ".ps1", ".toml", ".ini", ".cfg", ".conf"}
+)  # fmt: skip
+
+
+def _is_fallback(name: str, value: str, source: SourceFile) -> bool:
+    if any(marker in value for marker in ("<", "$", "{", "%")) or for_development(source.path):
+        return False
+    if OWN_SECRET_NAME.search(name) and not OUTSIDE_SECRET_NAME.search(name):
+        return value.casefold() not in {"none", "null"}
+    return is_secret_name(name) and _looks_like_real_secret(value, name)
+
+
+def _is_settings_default(name: str, value: str, source: SourceFile) -> bool:
+    return "BaseSettings" in source.text and _is_fallback(name, value, source)
+
+
+def _is_compose_default(name: str, value: str, source: SourceFile) -> bool:
+    is_yaml = source.path.suffix.casefold() in {".yml", ".yaml"}
+    return is_yaml and _is_fallback(name, value, source)
+
+
+def _is_simple_password(name: str, value: str, source: SourceFile) -> bool:
+    """A password such as `letmein`, but not the name of a field (`user_password`),
+    the selector of a page (`password = "#login"`) or a type (`password = "text"`)."""
+    if source.path.suffix.casefold() not in CODE_EXTENSIONS or for_development(source.path):
+        return False
+    if not is_password_name(name) or _is_placeholder(value) or len(set(value)) == 1:
+        return False
+    lowered = value.casefold()
+    words = lowered.strip("0123456789!@#$*._-")
+    if lowered in NOT_A_PASSWORD or (words == lowered and is_password_name(value)):
+        return False
+    return re.fullmatch(r"[\w!@$*&?+.\-]+", value) is not None and not value.startswith((".", "-"))
 
 
 # Provider rules first: when a value matches a provider rule and a generic rule, only the
@@ -187,6 +272,7 @@ RULES: tuple[SecretRule, ...] = (
         fix_hint=HINT_CONNECTION,
         cwe=CWE_HARDCODED_PASSWORD,
         flags=re.IGNORECASE,
+        words=("://",),
         generic=True,
     ),
     # Placed before ZTG-SEC-020 so a quoted value in an environment file is reported once,
@@ -215,6 +301,17 @@ RULES: tuple[SecretRule, ...] = (
         fix_hint=HINT_PASSWORD,
         cwe=CWE_HARDCODED_PASSWORD,
         flags=re.IGNORECASE,
+        words=(
+            "password",
+            "passwd",
+            "pwd",
+            "secret",
+            "apikey",
+            "api_key",
+            "token",
+            "privatekey",
+            "private_key",
+        ),
         group=2,
         generic=True,
     ),
@@ -223,6 +320,57 @@ RULES: tuple[SecretRule, ...] = (
         "JSON Web Token",
         r"\b(eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,})",
         severity=Severity.MEDIUM,
+    ),
+    *_rules(
+        "ZTG-SEC-023",
+        "Secret with a fallback in the code",
+        (
+            # os.environ.get("JWT_SECRET", "<value>"), env("JWT_SECRET", default="<value>")
+            (
+                r"(?:\benviron\.get|\bgetenv|\benv(?:\.str)?|\bconfig)\(\s*[\"'](\w+)[\"']\s*,\s*"
+                r"(?:default\s*=\s*)?[\"']([^\"'\n]+)[\"']",
+                _is_fallback,
+                ("environ.get", "getenv", "env(", "env.str(", "config("),
+            ),
+            # os.environ.get("JWT_SECRET") or "<value>"
+            (
+                r"(?:\benviron\.get|\bgetenv)\(\s*[\"'](\w+)[\"']\s*\)\s*or\s*"
+                r"[\"']([^\"'\n]+)[\"']",
+                _is_fallback,
+                ("environ.get", "getenv"),
+            ),
+            # process.env.JWT_SECRET || '<value>', Deno.env.get("JWT_SECRET") ?? "<value>"
+            (
+                r"\benv(?:\.get\(\s*|\[|\.)[\"']?(\w+)[\"']?\s*[\])]?\s*(?:\|\||\?\?)\s*"
+                r"[\"'`]([^\"'`\n]+)[\"'`]",
+                _is_fallback,
+                ("env.", "env["),
+            ),
+            # class Settings(BaseSettings): secret_key: str = "<value>"
+            (
+                r"^[ \t]+(\w+)\s*:\s*[\w\[\]| .]+=\s*"
+                r"(?:(?:SecretStr|Field)\(\s*(?:default\s*=\s*)?)?"
+                r"[\"']([^\"'\n]+)[\"']",
+                _is_settings_default,
+                ("basesettings",),
+            ),
+            # Docker Compose: ${POSTGRES_PASSWORD:-postgres}
+            (r"\$\{(\w+):?-([^}\n]+)\}", _is_compose_default, ("${",)),
+        ),
+        fix_hint=HINT_FALLBACK,
+    ),
+    _rule(
+        "ZTG-SEC-024",
+        "Simple password in the code",
+        r"(?<![\w$-])([\w$]*(?:password|passwd|pwd|passphrase|passcode))(?:\s*:\s*\w+)?\s*:?=\s*"
+        r"[\"']([^\"'\s]{3,64})[\"']",
+        severity=Severity.HIGH,
+        fix_hint=HINT_PASSWORD,
+        cwe=CWE_HARDCODED_PASSWORD,
+        flags=re.IGNORECASE,
+        group=2,
+        accepts=_is_simple_password,
+        words=("password", "passwd", "pwd", "passphrase", "passcode"),
     ),
 )
 
@@ -258,16 +406,22 @@ class SecretsDetector(Detector):
         findings: list[Finding] = []
         covered: list[tuple[int, int]] = []
         env_kind = _env_file_kind(source.path.name)
+        lowered = text.casefold()
 
         for rule in RULES:
             if rule.env_only and env_kind is None:
+                continue
+            if rule.words and not any(word in lowered for word in rule.words):
                 continue
             for match in rule.pattern.finditer(text):
                 start, end = match.span(rule.group)
                 value = match.group(rule.group)
                 if any(start < c_end and c_start < end for c_start, c_end in covered):
                     continue
-                if rule.generic:
+                if rule.accepts:
+                    if not rule.accepts(match.group(1), value, source):
+                        continue
+                elif rule.generic:
                     # The variable name is group 1 when the value is in a later group.
                     name = match.group(1) if rule.group >= 2 else ""
                     if not _looks_like_real_secret(value, name):

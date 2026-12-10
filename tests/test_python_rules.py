@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 12)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 27)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -152,7 +152,7 @@ def test_tls_checks_disabled(code):
     ["requests.get(url)", "requests.get(url, verify='ca.pem')", "jwt.decode(t, verify=False)"],
 )
 def test_tls_checks_kept(code):
-    assert ids(code) == []
+    assert "ZTG-PY-004" not in ids(code)
 
 
 # --- ZTG-PY-005 deserialization -------------------------------------------------------------
@@ -304,6 +304,614 @@ def test_secret_name_words():
         assert is_secret_name(name), name
     for name in ["passwordHash", "token_count", "tokens", "keyboard", "secretary", "monkey"]:
         assert not is_secret_name(name), name
+
+
+# --- ZTG-PY-012 HTML with request data (#128) -----------------------------------------------
+
+
+def flask_view(body, route="/hi", signature=""):
+    lines = "\n".join("    " + line for line in body.splitlines())
+    return (
+        "from flask import Flask, request, make_response\nfrom markupsafe import Markup, escape\n"
+        f"app = Flask(__name__)\n\n@app.route('{route}')\ndef hi({signature}):\n{lines}\n"
+    )
+
+
+def django_view(body):
+    return f"from django.http import HttpResponse\n\ndef show(request):\n    {body}\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        flask_view("name = request.args.get('name')\nreturn f'<h1>Hi {name}</h1>'"),
+        flask_view("return '<h1>Hi ' + request.args['name'] + '</h1>'"),
+        flask_view("return '<h1>Hi %s</h1>' % request.args['name'], 404"),
+        flask_view("return '<h1>Hi {}</h1>'.format(request.args['name'])"),
+        flask_view("page = '<h1>Hi '\npage += request.form['name']\nreturn page"),
+        flask_view("return f'<h1>Hi {name}</h1>'", "/hi/<name>", "name"),
+        flask_view("return make_response(f\"<p>{request.args['q']}</p>\")"),
+        flask_view("text = Markup('<b>' + request.args['q'] + '</b>')"),
+        django_view("return HttpResponse('<b>' + request.GET['q'] + '</b>')"),
+        django_view("return HttpResponse(request.GET['q'])"),
+        django_view("return mark_safe('<b>%s</b>' % request.GET.get('q'))"),
+        "from fastapi import FastAPI\nfrom fastapi.responses import HTMLResponse\n"
+        "app = FastAPI()\n\n"
+        "@app.get('/hi/{name}', response_class=HTMLResponse)\ndef hi(name: str):\n"
+        "    return f'<h1>Hi {name}</h1>'\n",
+        "import jinja2\nfrom flask import Flask\nenv = jinja2.Environment(autoescape=False)\n",
+        "from fastapi import FastAPI\nfrom jinja2 import Environment\nenv = Environment()\n",
+        "from flask import Flask\napp = Flask(__name__)\napp.jinja_env.autoescape = False\n",
+    ],
+)
+def test_html_with_request_data(code):
+    assert ids(code) == ["ZTG-PY-012"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        flask_view("return '<h1>Hi</h1>'"),
+        flask_view("return f\"<h1>Hi {escape(request.args['name'])}</h1>\""),
+        flask_view("name = escape(request.args['name'])\nreturn f'<h1>Hi {name}</h1>'"),
+        flask_view("return f'<h1>{title}</h1>'"),  # not from the request
+        flask_view("return {'name': request.args['name']}"),  # JSON
+        flask_view("return f'<h1>Post {number}</h1>'", "/post/<int:number>", "number"),
+        flask_view("return f'<h1>Post {number}</h1>'", "/post/<number>", "number: int"),
+        flask_view("return make_response(request.get_json())"),
+        flask_view("return render_template('hi.html', name=request.args['name'])"),
+        django_view("return HttpResponse('ok')"),
+        django_view("return HttpResponse(request.GET['q'], content_type='text/plain')"),
+        django_view("return format_html('<b>{}</b>', request.GET['q'])"),
+        "def label(name):\n    return f'<b>{name}</b>'\n",  # not a view
+        "from fastapi import FastAPI\napp = FastAPI()\n\n@app.get('/hi/{name}')\n"
+        "def hi(name: str):\n    return f'<h1>Hi {name}</h1>'\n",  # sent as JSON
+        "from jinja2 import Environment\nenv = Environment()\n",  # it may write code, not HTML
+        "from flask import Flask\nfrom jinja2 import Environment\n"
+        "env = Environment(autoescape=True)\n",
+        "from flask import Flask\nfrom jinja2 import Environment\nenv = Environment(**options)\n",
+    ],
+)
+def test_safe_html_not_reported(code):
+    assert ids(code) == []
+
+
+# --- ZTG-PY-013 template injection (#129) ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def hi(name):\n    return render_template_string('<h1>Hi ' + name + '</h1>')\n",
+        "def hi(name):\n    page = f'<h1>Hi {name}</h1>'\n"
+        "    return render_template_string(page)\n",
+        "def hi():\n    return render_template_string(request.form['page'])\n",
+        "import jinja2\ndef hi(name):\n    return jinja2.Template(f'Hi {name}').render()\n",
+        "from jinja2 import Template\ndef hi(name):\n"
+        "    return Template('Hi %s' % name).render()\n",
+        "from mako.template import Template\ndef hi(name):\n"
+        "    return Template(text='Hi ' + name)\n",
+        "from jinja2 import Environment\ndef hi(name):\n"
+        "    return Environment().from_string('Hi ' + name).render()\n",
+        # A parameter with the name of a constant of the module is not the constant.
+        "NAME = 'Ana'\ndef hi(NAME):\n    return render_template_string('Hi ' + NAME)\n",
+    ],
+)
+def test_template_injection(code):
+    assert ids(code) == ["ZTG-PY-013"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def hi(name):\n    return render_template_string('<h1>Hi {{ name }}</h1>', name=name)\n",
+        "PAGE = '<h1>{{ name }}</h1>'\ndef hi(name):\n"
+        "    return render_template_string('<html>' + PAGE, name=name)\n",
+        "from jinja2 import Template\ndef hi(path):\n    return Template(path.read_text())\n",
+        "from string import Template\ndef hi(name):\n    return Template('Hi ' + name)\n",
+        "def hi(name):\n    return Template('Hi ' + name)\n",  # a class of the project
+        "def color(code):\n    return Color.from_string('#' + code)\n",
+    ],
+)
+def test_safe_templates_not_reported(code):
+    assert ids(code) == []
+
+
+def test_constant_of_the_module_in_a_query():
+    code = "TABLE = 'users'\ndef find(db):\n    db.execute(f'SELECT * FROM {TABLE}')\n"
+    assert ids(code) == []
+    assert ids(code.replace("find(db)", "find(db, TABLE)")) == ["ZTG-PY-001"]
+
+
+# --- input that the function checks (#130) --------------------------------------------------
+
+
+def fetch_view(*lines):
+    return flask_view("\n".join(["url = request.args['url']", *lines, "requests.get(url)"]))
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        fetch_view("if urlparse(url).hostname not in HOSTS:\n    abort(400)"),
+        fetch_view("host = urlparse(url).hostname", "if host not in HOSTS:\n    abort(400)"),
+        fetch_view("parts = urlparse(url)", "if parts.netloc != HOST:\n    abort(400)"),
+        fetch_view("if not is_safe_url(url):\n    abort(400)"),
+        fetch_view("validate_url(url)"),
+        fetch_view("if not url.startswith('https://api.example.com/'):\n    abort(400)"),
+        flask_view(
+            "path = (FOLDER / request.args['f']).resolve()\n"
+            "if not path.is_relative_to(FOLDER):\n    abort(400)\nreturn open(path).read()"
+        ),
+        flask_view("requests.get(f'{API_URL}/users/{name}')", "/u/<name>", "name"),
+        flask_view("requests.get(API_URL + '/users/' + name)", "/u/<name>", "name"),
+        flask_view("requests.get('%s/users/%s' % (API_URL, name))", "/u/<name>", "name"),
+        flask_view("requests.get('http://{}/u/{}'.format(HOST, name))", "/u/<name>", "name"),
+    ],
+)
+def test_checked_input_not_reported(code):
+    assert ids(code) == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        fetch_view("if not url:\n    abort(400)"),
+        fetch_view("if not url.startswith('https://'):\n    abort(400)"),
+        fetch_view("if len(url) > 100:\n    abort(400)"),
+        fetch_view("if user not in ALLOWED:\n    abort(400)"),
+        flask_view("requests.get(f'https://{name}/users')", "/u/<name>", "name"),
+        flask_view("requests.get(name + '/users')", "/u/<name>", "name"),
+    ],
+)
+def test_input_without_a_real_check(code):
+    assert ids(code) == ["ZTG-PY-010"]
+
+
+# --- FastAPI, async clients and drivers (#130) ----------------------------------------------
+
+
+def fastapi_view(signature, *lines, before=""):
+    body = "\n".join("    " + line for line in lines)
+    return (
+        "from enum import Enum\nfrom typing import Annotated, Literal\n"
+        "import aiohttp, httpx, requests\n"
+        "from fastapi import Depends, FastAPI, Query, Request\nfrom pydantic import BaseModel\n"
+        f"app = FastAPI()\n{before}\n@app.post('/preview')\nasync def preview({signature}):\n"
+        f"{body}\n"
+    )
+
+
+BODY = "class Body(BaseModel):\n    url: str\n    page: int\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        fastapi_view("url: str", "return requests.get(url).text"),
+        fastapi_view("url: str | None = None", "return requests.get(url).text"),
+        fastapi_view("url: str = Query(...)", "return httpx.Client().get(url).text"),
+        fastapi_view("url: str", "client = httpx.AsyncClient()", "return await client.get(url)"),
+        fastapi_view(
+            "url: str",
+            "async with aiohttp.ClientSession() as session:",
+            "    async with session.get(url) as answer:",
+            "        return await answer.text()",
+        ),
+        fastapi_view("url: str, client: httpx.AsyncClient", "return await client.get(url)"),
+        fastapi_view(
+            "url: str", "return await client.get(url)", before="client = httpx.AsyncClient()"
+        ),
+        fastapi_view("body: Body", "return requests.get(body.url).text", before=BODY),
+        fastapi_view("request: Body", "return requests.get(request.url).text", before=BODY),
+        fastapi_view("body: PreviewIn", "return requests.get(body.url).text"),  # another file
+    ],
+)
+def test_fastapi_input_reaches_the_server_request(code):
+    assert ids(code) == ["ZTG-PY-010"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        fastapi_view("page: int", "return requests.get(f'https://{page}.example.com')"),
+        fastapi_view("page: int | None", "return requests.get(f'https://{page}.example.com')"),
+        fastapi_view(
+            "kind: Literal['a', 'b']", "return requests.get(f'https://{kind}.example.com')"
+        ),
+        fastapi_view(
+            "kind: Kind",
+            "return requests.get(f'https://{kind}.example.com')",
+            before="class Kind(str, Enum):\n    A = 'a'\n",
+        ),
+        fastapi_view(
+            "kind: str = Query(pattern='^[a-z]+$')", "return requests.get(f'https://{kind}.a.com')"
+        ),
+        fastapi_view(
+            "body: Body", "return requests.get(f'https://{body.page}.a.com')", before=BODY
+        ),
+        fastapi_view(
+            "body: Body",
+            "return requests.get(body.url)",
+            before=BODY
+            + "    @field_validator('url')\n    def known(cls, url):\n        return check(url)\n",
+        ),
+        fastapi_view(
+            "body: Body",
+            "if body.url not in ALLOWED:",
+            "    raise Error()",
+            "return requests.get(body.url)",
+            before=BODY,
+        ),
+        fastapi_view("url: str = Depends(service_url)", "return requests.get(url)"),
+        fastapi_view("url: Annotated[str, Depends(service_url)]", "return requests.get(url)"),
+        fastapi_view(
+            "path: str", "client = httpx.AsyncClient(base_url=API)", "return await client.get(path)"
+        ),
+        fastapi_view("url: str", "return cache.get(url)"),
+        "def fetch(url: str):\n    return requests.get(url)\n",  # not a view
+        # The connection to a database of SQLAlchemy has the same name as the one of requests.
+        "import requests\nfrom fastapi import FastAPI\nfrom sqlalchemy.orm import Session\n"
+        "app = FastAPI()\n\n@app.get('/users')\ndef show(name: str):\n"
+        "    with Session() as db:\n        return db.get(name)\n",
+    ],
+)
+def test_safe_fastapi_views_not_reported(code):
+    assert ids(code) == []
+
+
+def test_upload_saved_with_the_name_of_the_client():
+    code = fastapi_view("file: UploadFile", "open(f'uploads/{file.filename}', 'wb')")
+    assert ids(code) == ["ZTG-PY-009"]
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("await conn.fetchrow(f'SELECT * FROM users WHERE name = {name}')", ["ZTG-PY-001"]),
+        ("await conn.fetchval('DELETE FROM users WHERE name = ' + name)", ["ZTG-PY-001"]),
+        ("await conn.fetch('SELECT * FROM users WHERE name = $1', name)", []),
+        ("await client.fetch(f'https://api.example.com/{name}')", []),
+        ("await asyncio.create_subprocess_shell(f'ping {name}')", ["ZTG-PY-003"]),
+        ("await asyncio.create_subprocess_shell('df -h')", []),
+        ("await asyncio.create_subprocess_exec('ping', name)", []),
+    ],
+)
+def test_async_drivers_and_commands(code, expected):
+    assert ids(f"async def run(conn, name):\n    {code}\n") == expected
+
+
+# --- ZTG-PY-014 passwords with a fast hash (#133) -------------------------------------------
+
+
+def store(*lines, before="import hashlib, bcrypt"):
+    return f"{before}\n\ndef store(user, password, salt):\n" + "".join(f"    {x}\n" for x in lines)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        store("return hashlib.md5(password.encode()).hexdigest()"),
+        store("return hashlib.sha512(f'{salt}{password}'.encode()).hexdigest()"),
+        store("return hashlib.new('sha256', user.password.encode()).hexdigest()"),
+        store("h = hashlib.sha1()", "h.update(password.encode())", "return h.hexdigest()"),
+        store("return md5(password.encode())", before="from hashlib import md5"),
+        store("return bcrypt.hashpw(password, bcrypt.gensalt(4))"),
+        store("return hashlib.pbkdf2_hmac('sha256', password, salt, 1000)"),
+        store(
+            "return hashlib.pbkdf2_hmac('sha256', password, salt, N)",
+            before="import hashlib\nN = 99",
+        ),
+        # bcrypt in the same file does not make MD5 good.
+        store("bcrypt.hashpw(password, salt)", "return hashlib.md5(password).hexdigest()"),
+    ],
+)
+def test_password_with_a_fast_hash(code):
+    assert ids(code, "app.py") == ["ZTG-PY-014"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        store("return hashlib.md5(user.avatar).hexdigest()"),
+        store("return hashlib.sha256(user.token.encode()).hexdigest()"),  # a long random value
+        store("return hashlib.sha256(user.password_hash.encode()).hexdigest()"),
+        store("return hashlib.md5(password, usedforsecurity=False).hexdigest()"),
+        store("return hashlib.scrypt(password, salt=salt, n=2**14, r=8, p=1)"),
+        store("return hashlib.pbkdf2_hmac('sha256', password, salt, 600_000)"),
+        store("return bcrypt.hashpw(password, bcrypt.gensalt())"),
+        store("return bcrypt.hashpw(hashlib.sha256(password).digest(), bcrypt.gensalt(12))"),
+        store(
+            "digest = hashlib.sha1(password.encode()).hexdigest()",
+            "return requests.get('https://api.pwnedpasswords.com/range/' + digest[:5])",
+        ),
+        store("return md5(password)", before="from project.tools import md5"),
+        "import hashlib\ndef digest(user, realm, password):\n"
+        "    return hashlib.md5(f'{user}:{realm}:{password}'.encode()).hexdigest()\n",
+    ],
+)
+def test_safe_password_hashes(code):
+    assert ids(code, "app.py") == []
+
+
+def test_few_rounds_are_normal_in_tests():
+    code = store("return bcrypt.hashpw(password, bcrypt.gensalt(4))")
+    assert ids(code, "tests/conftest.py") == []
+
+
+# --- ZTG-PY-015 and ZTG-PY-016 session tokens (#136) ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "jwt.decode(token, options={'verify_signature': False})",
+        "jwt.decode(token, key, verify=False)",
+        "jwt.decode(token, key, algorithms=['none'])",
+        "jwt.decode(token, key, algorithms=['HS256', 'None'])",
+        "jwt.encode({'sub': 1, 'exp': soon}, None, algorithm='none')",
+        "OPTIONS = {'verify_signature': False}\njwt.decode(token, options=OPTIONS)",
+    ],
+)
+def test_token_without_signature(code):
+    assert ids(f"import jwt\n{code}\n") == ["ZTG-PY-015"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "jwt.decode(token, key, algorithms=['HS256'])",
+        "jwt.decode(token, key, algorithms=['RS256'], options={'verify_aud': False})",
+        "jwt.get_unverified_header(token)",
+        # It reads who wrote the token to choose the key, and then checks it.
+        "issuer = jwt.decode(token, options={'verify_signature': False})['iss']\n"
+        "jwt.decode(token, KEYS[issuer], algorithms=['RS256'])",
+        "jwt.encode({'sub': 1, 'exp': soon}, key, algorithm='HS256')",
+        "payload = {'sub': 1}\npayload['exp'] = soon\njwt.encode(payload, key)",
+        "jwt.encode(payload, key)",
+        "jwt.encode({**claims, 'sub': 1}, key)",
+        "data.decode('utf-8')\ntext.encode('utf-8')",
+    ],
+)
+def test_safe_tokens(code):
+    assert ids(f"import jwt\n{code}\n") == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "jwt.encode({'sub': user.id}, key, algorithm='HS256')",
+        "payload = {'sub': user.id}\njwt.encode(payload, key)",
+        "jwt.decode(token, key, algorithms=['HS256'], options={'verify_exp': False})",
+    ],
+)
+def test_token_that_does_not_expire(code):
+    assert ids(f"import jwt\n{code}\n") == ["ZTG-PY-016"]
+
+
+# --- ZTG-PY-017 open redirect (#138) --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        flask_view("return redirect(request.args.get('next'))"),
+        flask_view("return redirect(request.args.get('next') or url_for('home'))"),
+        flask_view("url = request.form['next']\nreturn redirect(url, code=302)"),
+        flask_view("return redirect('https://' + request.args['host'])"),
+        flask_view("return redirect(f'https://example.com{name}')", "/go/<path:name>", "name"),
+        flask_view("url = request.args['next']\nif not url:\n    abort(400)\nreturn redirect(url)"),
+        django_view("return HttpResponseRedirect(request.GET['next'])"),
+        fastapi_view("next: str", "return RedirectResponse(url=next)"),
+    ],
+)
+def test_open_redirect(code):
+    assert ids(code) == ["ZTG-PY-017"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        flask_view("return redirect(url_for('home'))"),
+        flask_view("return redirect(url_for('login', next=request.args['next']))"),
+        flask_view("return redirect(url_for('login') + '?next=' + request.args['next'])"),
+        flask_view("return redirect(f'/users/{name}')", "/u/<name>", "name"),
+        flask_view("return redirect(f'https://example.com/users/{name}')", "/u/<name>", "name"),
+        flask_view("return redirect(request.url)"),
+        flask_view(
+            "url = request.args['next']\nif urlparse(url).netloc:\n    abort(400)\n"
+            "return redirect(url)"
+        ),
+        django_view(
+            "url = request.GET['next']\n"
+            "    if not url_has_allowed_host_and_scheme(url, HOSTS):\n        url = '/'\n"
+            "    return redirect(url)"
+        ),
+        fastapi_view("item: int", "return RedirectResponse(f'/items/{item}')"),
+    ],
+)
+def test_safe_redirects(code):
+    assert ids(code) == []
+
+
+# --- ZTG-PY-018 archives (#144) -------------------------------------------------------------
+
+
+def unpack(*lines, signature="upload, folder"):
+    body = "".join(f"    {line}\n" for line in lines)
+    return f"import tarfile, zipfile\n\ndef unpack({signature}):\n{body}"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        unpack("tarfile.open(upload).extractall(folder)"),
+        unpack(
+            "with tarfile.open(upload) as t:", "    t.extractall(folder, filter='fully_trusted')"
+        ),
+        unpack("t = tarfile.open(upload)", "t.extractall(folder, members=t.getmembers())"),
+        unpack("with tarfile.open(upload) as t:", "    t.extract('data.json', folder)"),
+        unpack("tar.extractall(folder)", signature="tar, folder"),
+        unpack("a.extractall(folder)", signature="a: tarfile.TarFile, folder"),
+    ],
+)
+def test_archive_without_a_filter(code):
+    assert ids(code) == ["ZTG-PY-018"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        unpack("with tarfile.open(upload) as t:", "    t.extractall(folder, filter='data')"),
+        unpack("with tarfile.open(upload) as t:", "    t.extractall(folder, filter=only_files)"),
+        unpack("with zipfile.ZipFile(upload) as z:", "    z.extractall(folder)"),  # it cleans them
+        unpack("with tarfile.open(upload) as t:", "    t.extractall(folder, members=good(t))"),
+        unpack(
+            "with tarfile.open(upload) as t:",
+            "    for m in t.getmembers():",
+            "        if not (folder / m.name).resolve().is_relative_to(folder):",
+            "            raise ValueError(m.name)",
+            "    t.extractall(folder)",
+        ),
+        "def links(page):\n    return page.extract('a')\n",
+    ],
+)
+def test_safe_archives(code):
+    assert ids(code) == []
+
+
+# --- ZTG-PY-019 and ZTG-PY-020 AI models (#145) ---------------------------------------------
+
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("torch.load(path, weights_only=False)", ["ZTG-PY-019"]),
+        ("np.load(path, allow_pickle=True)", ["ZTG-PY-019"]),
+        ("joblib.load(path)", ["ZTG-PY-019"]),
+        ("keras.models.load_model(path, safe_mode=False)", ["ZTG-PY-019"]),
+        ("keras.config.enable_unsafe_deserialization()", ["ZTG-PY-019"]),
+        ("AutoModel.from_pretrained(name, trust_remote_code=True)", ["ZTG-PY-020"]),
+        ("pipeline(model=name, trust_remote_code=True, revision='main')", ["ZTG-PY-020"]),
+        ("torch.load(path)", []),  # weights_only is on by default since version 2.6
+        ("torch.load(path, weights_only=True)", []),
+        ("np.load(path)", []),
+        ("joblib.load('models/prices.joblib')", []),  # a file of the project
+        ("json.load(path)", []),
+        ("AutoModel.from_pretrained(name)", []),
+        ("AutoModel.from_pretrained(name, trust_remote_code=False)", []),
+        (f"AutoModel.from_pretrained(n, trust_remote_code=True, revision='{COMMIT}')", []),
+    ],
+)
+def test_ai_models(code, expected):
+    assert ids(f"{code}\n") == expected
+
+
+# --- ZTG-PY-021 regular expression written by the user (#147) -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        (flask_view("re.search(request.args['q'], text)"), ["ZTG-PY-021"]),
+        (flask_view("q = request.args['q']\nre.compile(f'.*{q}.*')"), ["ZTG-PY-021"]),
+        (fastapi_view("q: str", "return re.findall(q, text)"), ["ZTG-PY-021"]),
+        (flask_view("re.search(re.escape(request.args['q']), text)"), []),
+        (flask_view("q = re.escape(request.args['q'])\nre.compile(f'.*{q}.*')"), []),
+        (flask_view("re.search('[a-z]+', request.args['q'])"), []),
+        (flask_view("index.search(request.args['q'])"), []),
+        ("def find(pattern, text):\n    return re.search(pattern, text)\n", []),
+    ],
+)
+def test_regular_expression_from_input(code, expected):
+    assert ids(code) == expected
+
+
+# --- ZTG-PY-022 checks that pass when they fail (#148) --------------------------------------
+
+
+def guard(check, handler, after="return True", errors="Exception"):
+    lines = f"try:\n    {check}\nexcept {errors}:\n    {handler}\n{after}"
+    return "def allowed(user):\n" + "".join(f"    {line}\n" for line in lines.splitlines())
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        guard("verify(user)", "pass"),
+        guard("check_permission(user)", "logger.warning('no permission')"),
+        guard("await auth.verify_token(user.token)", "...", "return load(user)"),
+        guard("verify(user)", "return True", "return False"),
+        guard("ok = authenticate(user)", "return True", "return ok"),
+    ],
+)
+def test_check_that_passes_when_it_fails(code):
+    assert ids(code.replace("def", "async def"), "app.py") == ["ZTG-PY-022"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        guard("verify(user)", "return False"),
+        guard("verify(user)", "raise Forbidden()"),
+        guard("verify(user)", "abort(403)"),
+        guard("verify(user)", "pass", "return False"),
+        guard("verify(user)", "pass", "raise Forbidden()"),
+        guard("ok = verify(user)", "ok = False", "return ok"),
+        guard("return verify(user)", "pass", "return None"),
+        guard("cache.clear()", "pass"),  # not a check
+        guard("validate_email(user.email)", "pass"),
+    ],
+)
+def test_checks_that_deny(code):
+    assert ids(code, "app.py") == []
+
+
+def test_ignored_check_is_normal_in_tests():
+    assert ids(guard("verify(user)", "pass"), "tests/test_login.py") == []
+
+
+# --- ZTG-PY-023 to ZTG-PY-026 small unsafe settings (#153) ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("client.set_missing_host_key_policy(paramiko.AutoAddPolicy())", ["ZTG-PY-023"]),
+        ("client.set_missing_host_key_policy(WarningPolicy)", ["ZTG-PY-023"]),
+        ("client.set_missing_host_key_policy(paramiko.RejectPolicy())", []),
+        ("client.set_missing_host_key_policy(KnownServers(path))", []),
+        ("import tempfile\nname = tempfile.mktemp('.txt')", ["ZTG-PY-024"]),
+        ("from tempfile import mktemp\nname = mktemp()", ["ZTG-PY-024"]),
+        ("import tempfile\nhandle, name = tempfile.mkstemp()", []),
+        ("import tempfile\nfolder = tempfile.mkdtemp()", []),
+        ("os.chmod(path, 0o777)", ["ZTG-PY-025"]),
+        ("Path(name).chmod(0o666)", ["ZTG-PY-025"]),
+        ("os.chmod(path, stat.S_IRUSR | stat.S_IWOTH)", ["ZTG-PY-025"]),
+        ("os.chmod(path, 0o755)", []),
+        ("os.chmod(path, 0o1777)", []),  # a shared folder, as /tmp
+        ("os.chmod(path, mode & ~stat.S_IWOTH)", []),  # it takes the permission away
+    ],
+)
+def test_small_unsafe_settings(code, expected):
+    assert ids(code + "\n", "app.py") == expected
+    if expected and expected != ["ZTG-PY-023"]:
+        assert ids(code + "\n", "tests/test_app.py") == []
+
+
+@pytest.mark.parametrize(
+    ("code", "name", "expected"),
+    [
+        ("ALLOWED_HOSTS = ['*']", "shop/settings.py", ["ZTG-PY-026"]),
+        ("ALLOWED_HOSTS = ['example.com']", "shop/settings.py", []),
+        ("ALLOWED_HOSTS = ['*']", "shop/settings/local.py", []),
+        ("ALLOWED_HOSTS = ['*']", "shop/views.py", []),
+    ],
+)
+def test_allowed_hosts(code, name, expected):
+    assert ids(code + "\n", name) == expected
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

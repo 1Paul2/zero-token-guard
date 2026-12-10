@@ -3,13 +3,19 @@
 - ZTG-PY-001 SQL built with an f-string, `+`, `%` or `.format()` and passed to `execute`
   (also through a variable assigned in the same function).
 - ZTG-PY-002 `eval` / `exec` on anything but a constant.
-- ZTG-PY-003 `shell=True` (or `os.system` / `os.popen`) with a command that is not constant.
+- ZTG-PY-003 `shell=True` (or `os.system`, `os.popen`, `asyncio.create_subprocess_shell`) with a
+  command that is not constant.
 - ZTG-PY-005 `pickle` / `marshal` / `dill` loads, and `yaml.load` without a safe loader.
+- ZTG-PY-013 A template whose text has input (`render_template_string("<h1>" + name)`):
+  Jinja2 and Mako run what is between `{{ }}`. The input must be a variable of the template.
+- ZTG-PY-021 A regular expression written by the user (`re.search(request.args["q"], text)`): a
+  short text can keep the server busy for minutes.
 """
 
 from __future__ import annotations
 
 import ast
+import re
 
 from zero_token_guard.detectors.python.context import Context
 from zero_token_guard.detectors.python.nodes import is_constant, keyword_value, name_of
@@ -48,14 +54,46 @@ DESERIALIZATION_RULE = python_rule(
     "Deserialization_Cheat_Sheet",
 )
 
+TEMPLATE_RULE = python_rule(
+    "ZTG-PY-013",
+    "Template injection",
+    "CWE-1336",
+    "A05",
+    "keep the text of the template constant and pass the value as a variable: "
+    "render_template_string('Hi {{ name }}', name=name)",
+    "Injection_Prevention_Cheat_Sheet",
+)
+
+REGEX_RULE = python_rule(
+    "ZTG-PY-021",
+    "Regular expression written by the user",
+    "CWE-1333",
+    "A05",
+    "search the text with the operator in, or escape the value with re.escape first",
+    "Denial_of_Service_Cheat_Sheet",
+)
+
+REGEX_FUNCTIONS = frozenset(
+    {"compile", "search", "match", "fullmatch", "findall", "finditer", "split", "sub", "subn"}
+)
 SQL_METHODS = frozenset(
     {"execute", "executemany", "executescript", "mogrify", "raw", "read_sql", "read_sql_query"}
 )
 SQL_WRAPPERS = frozenset({"text", "sql", "SQL"})
+#: Methods of asyncpg. Other clients have a `fetch` too, so the text must be a query.
+ASYNCPG_METHODS = frozenset({"fetch", "fetchrow", "fetchval"})
+SQL_START = re.compile(r"^\s*(?:SELECT|INSERT|UPDATE|DELETE|WITH|CALL)\b", re.IGNORECASE)
 SUBPROCESS_FUNCTIONS = frozenset({"run", "call", "check_call", "check_output", "Popen"})
-SHELL_FUNCTIONS = frozenset({"system", "popen"})
+SHELL_FUNCTIONS = {
+    "os": frozenset({"system", "popen"}),
+    "asyncio": frozenset({"create_subprocess_shell"}),
+}
 UNSAFE_LOADERS = frozenset({"Loader", "UnsafeLoader", "FullLoader"})
 PICKLE_MODULES = frozenset({"pickle", "cPickle", "_pickle", "dill", "marshal", "cloudpickle"})
+
+
+#: Modules whose `Template(text)` runs code; the one of `string` only replaces names.
+TEMPLATE_MODULES = frozenset({"jinja2", "mako"})
 
 
 def _is_constant_command(node: ast.AST) -> bool:
@@ -67,10 +105,15 @@ def _is_constant_command(node: ast.AST) -> bool:
     return False
 
 
+# Correccion - Poll: tambien las consultas de asyncpg y los comandos de asyncio
 def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
     first = node.args[0] if node.args else None
 
-    if name in SQL_METHODS and isinstance(node.func, ast.Attribute) and first is not None:
+    if name in ASYNCPG_METHODS and isinstance(node.func, ast.Attribute) and first is not None:
+        if context.builds_string(first) and SQL_START.match(context.constant_text(first)):
+            context.report(SQL_RULE, node)
+
+    elif name in SQL_METHODS and isinstance(node.func, ast.Attribute) and first is not None:
         query = first
         if isinstance(query, ast.Call) and name_of(query.func) in SQL_WRAPPERS and query.args:
             query = query.args[0]
@@ -88,9 +131,17 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
             if not _is_constant_command(command):
                 context.report(SHELL_RULE, node)
 
-    elif name in SHELL_FUNCTIONS and owner == "os" and first is not None:
+    elif name in SHELL_FUNCTIONS.get(owner, ()) and first is not None:
         if not _is_constant_command(first):
             context.report(SHELL_RULE, node)
+
+    if name in REGEX_FUNCTIONS and owner in {"re", "regex"}:
+        if context.from_request(first or keyword_value(node, "pattern")):
+            context.report(REGEX_RULE, node)
+
+    text = _template_text(node, name, owner, context)
+    if text is not None and (context.builds_string(text) or context.from_request(text)):
+        context.report(TEMPLATE_RULE, node)
 
     if name in {"loads", "load", "Unpickler"} and owner in PICKLE_MODULES:
         context.report(DESERIALIZATION_RULE, node)
@@ -101,3 +152,21 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
         loader = keyword_value(node, "Loader") or (node.args[1] if len(node.args) > 1 else None)
         if loader is None or name_of(loader) in UNSAFE_LOADERS:
             context.report(DESERIALIZATION_RULE, node)
+
+
+def _template_text(node: ast.Call, name: str, owner: str, context: Context) -> ast.expr | None:
+    """The text of a template: `render_template_string(text)`, `jinja2.Template(text)`,
+    `env.from_string(text)`; None for any other call."""
+    templates = bool(context.modules & TEMPLATE_MODULES)
+    if name == "from_string":
+        known = templates or "flask" in context.modules
+    elif name == "Template":
+        known = owner in {"jinja2", "template"} or not owner and "string" not in context.modules
+        known = known and templates
+    else:
+        known = name == "render_template_string"
+    if not known:
+        return None
+    return (
+        node.args[0] if node.args else keyword_value(node, "source") or keyword_value(node, "text")
+    )
