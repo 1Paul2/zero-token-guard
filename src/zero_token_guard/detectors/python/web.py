@@ -16,7 +16,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from zero_token_guard.detectors.common.files import NON_PRODUCTION_WORDS
+from zero_token_guard.detectors.common.files import for_development, inside_project
 from zero_token_guard.detectors.python.context import Context
 from zero_token_guard.detectors.python.nodes import is_constant, is_on, keyword_value, name_of
 from zero_token_guard.detectors.python.rule import python_rule
@@ -206,13 +206,14 @@ def _client_class(node: ast.AST, context: Context) -> bool:
     return module in context.modules and not context.modules & {"sqlalchemy", "sqlmodel"}
 
 
+# Correccion - Poll: las carpetas fuera del proyecto ya no deciden si es de desarrollo
 def _is_production_settings(path: Path) -> bool:
     """`settings.py`, `prod.py`, `config/production.py`... but not dev or test settings."""
-    parts = [part.casefold() for part in path.parts[-3:]]
+    parts = [part.casefold() for part in inside_project(path).parts[-3:]]
     name = path.stem.casefold()
     looks_like_settings = any(
         word in name for word in ("settings", "config", "prod", "production", "base")
     ) or any(part in {"settings", "config"} for part in parts[:-1])
     if not looks_like_settings:
         return False
-    return not any(word in part for part in parts for word in NON_PRODUCTION_WORDS)
+    return not for_development(path)
