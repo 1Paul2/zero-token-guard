@@ -548,7 +548,6 @@ def upload():
 [[case]]
 cwe = "CWE-22"
 name = "archive extracted without a filter"
-gap = 144
 vulnerable = '''
 import tarfile
 

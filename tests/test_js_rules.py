@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 15)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 16)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -763,6 +763,41 @@ def test_checked_address_can_be_fetched(code):
 def test_condition_that_does_not_check_the_server(check):
     code = f"const {{ url }} = req.body;\nif ({check}) return;\nfetch(url);\n"
     assert ids(code) == ["ZTG-JS-009"]
+
+
+# --- ZTG-JS-015 archives (#144) -------------------------------------------------------------
+
+UNZIPPER = "const unzipper = require('unzipper');\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "for (const e of zip.getEntries()) fs.writeFileSync(path.join(dir, e.entryName), data);",
+        UNZIPPER + "entry.pipe(fs.createWriteStream(path.join(dir, entry.path)));",
+        UNZIPPER + "const to = path.join(dir, entry.path);\nentry.pipe(fs.createWriteStream(to));",
+        UNZIPPER + "fs.writeFile(`${dir}/${entry.path}`, data, done);",
+    ],
+)
+def test_archive_entry_written_anywhere(code):
+    assert ids(code + "\n") == ["ZTG-JS-015"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        UNZIPPER
+        + "const to = path.join(dir, entry.path);\nif (!to.startsWith(dir + path.sep)) return;\n"
+        "fs.writeFileSync(to, data);",
+        UNZIPPER + "if (entry.path.includes('..')) return;\n"
+        "fs.writeFileSync(path.join(dir, entry.path), data);",
+        UNZIPPER + "fs.writeFileSync(path.join(dir, path.basename(entry.path)), data);",
+        UNZIPPER + "fs.writeFileSync(path.join(dir, 'data.json'), entry.path);",
+        "fs.writeFileSync(path.join(dir, file.name), data);",  # no archive
+    ],
+)
+def test_safe_archives(code):
+    assert ids(code + "\n") == []
 
 
 def test_hook_end_to_end(tmp_path):

@@ -349,7 +349,6 @@ export async function POST(request: Request) {
 [[case]]
 cwe = "CWE-22"
 name = "archive entries written to a folder"
-gap = 144
 vulnerable = '''
 for (const entry of zip.getEntries()) {
   fs.writeFileSync(path.join(folder, entry.entryName), entry.getData());

@@ -11,16 +11,25 @@
   `WTF_CSRF_ENABLED = False`. Test and development settings are not reported.
 - ZTG-PY-017 A redirect to an address taken from the request
   (`redirect(request.args.get("next"))`), unless it is a path of the site or it is checked.
+- ZTG-PY-018 A tar archive extracted without `filter="data"`: a file called `../../.bashrc`
+  inside it is written outside of the folder. `zipfile` already cleans the names.
 """
 
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 from zero_token_guard.detectors.common.files import for_development, inside_project
 from zero_token_guard.detectors.python.context import Context
-from zero_token_guard.detectors.python.nodes import is_constant, is_on, keyword_value, name_of
+from zero_token_guard.detectors.python.nodes import (
+    is_constant,
+    is_on,
+    keyword_value,
+    name_of,
+    owner_of,
+)
 from zero_token_guard.detectors.python.rule import python_rule
 
 DEBUG_RULE = python_rule(
@@ -68,6 +77,19 @@ REDIRECT_RULE = python_rule(
     "Unvalidated_Redirects_and_Forwards_Cheat_Sheet",
 )
 
+ARCHIVE_RULE = python_rule(
+    "ZTG-PY-018",
+    "Archive extracted without checking its paths",
+    "CWE-22",
+    "A01",
+    'use extractall(folder, filter="data"), which refuses files outside of the folder',
+    "Input_Validation_Cheat_Sheet",
+)
+
+#: Functions of a program that checks the files of an archive by itself.
+ARCHIVE_CHECK = re.compile(
+    r"relative_to|common(?:path|prefix)|within|safe|check_?path", re.IGNORECASE
+)
 REDIRECT_CALLS = frozenset(
     {"redirect", "HttpResponseRedirect", "HttpResponsePermanentRedirect", "RedirectResponse"}
 )
@@ -114,6 +136,10 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
     url = _url_argument(node, name, owner, context)
     if url is not None and not context.fixed_url(url) and context.from_request(url):
         context.report(SSRF_RULE, node)
+
+    if name in {"extractall", "extract"} and "tarfile" in context.modules:
+        if _is_tar(node, context) and _without_filter(node, context):
+            context.report(ARCHIVE_RULE, node)
 
     if name in REDIRECT_CALLS:
         address = node.args[0] if node.args else keyword_value(node, "url")
@@ -173,6 +199,34 @@ def _opens_input_path(node: ast.Call, name: str, owner: str, context: Context) -
         if name == "save":  # `upload.save(os.path.join(UPLOADS, upload.filename))`
             return context.from_request(node.func.value) and context.from_request(first)
     return False
+
+
+def _is_tar(node: ast.Call, context: Context) -> bool:
+    """The object before the point comes from `tarfile.open(...)`. For a parameter, its name or
+    its type has to say it: `def unpack(tar: tarfile.TarFile)`."""
+    receiver = node.func.value if isinstance(node.func, ast.Attribute) else None
+    if not isinstance(receiver, ast.Name):
+        return isinstance(receiver, ast.Call) and owner_of(receiver.func) == "tarfile"
+    values = context.values_of(receiver.id)
+    if values:
+        return any(
+            isinstance(v, ast.Call) and owner_of(v.func) in {"tarfile", "TarFile"} for v in values
+        )
+    kind = context.scopes[-1].parameters.get(receiver.id)
+    return "tar" in receiver.id.casefold() or kind is not None and name_of(kind) == "TarFile"
+
+
+def _without_filter(node: ast.Call, context: Context) -> bool:
+    chosen = keyword_value(node, "filter")
+    if chosen is not None:
+        return (
+            is_constant(chosen)
+            and chosen.value == "fully_trusted"
+            or (name_of(chosen) == "fully_trusted_filter")
+        )
+    members = keyword_value(node, "members")
+    checked = isinstance(members, ast.Call) and name_of(members.func) != "getmembers"
+    return not checked and not any(map(ARCHIVE_CHECK.search, context.called_names()))
 
 
 def _names_csrf_setting(target: ast.AST) -> bool:

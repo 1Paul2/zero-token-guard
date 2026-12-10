@@ -12,6 +12,8 @@
   `http.get`), unless the scheme and host are written in the code.
 - ZTG-JS-010 A link to an address that a user wrote (`<a href={user.website}>`), where
   `javascript:...` runs code. Medium severity: React 19 and later block it.
+- ZTG-JS-015 A file of an archive written at the path that the archive says
+  (`path.join(folder, entry.entryName)`), which can be `../../.bashrc`.
 """
 
 from __future__ import annotations
@@ -81,6 +83,15 @@ LINK_RULE = js_rule(
     Severity.MEDIUM,
 )
 
+ARCHIVE_RULE = js_rule(
+    "ZTG-JS-015",
+    "Archive extracted without checking its paths",
+    "CWE-22",
+    "A01",
+    "resolve the path and check that it starts with the folder and path.sep before writing",
+    "Input_Validation_Cheat_Sheet",
+)
+
 HTML_ASSIGN = re.compile(r"\.(?:innerHTML|outerHTML|srcdoc)\s*\+?=(?!=)")
 HTML_CALL = re.compile(r"(?:\bdocument\s*\.\s*write(?:ln)?|\.insertAdjacentHTML)\s*\(")
 DANGEROUS_HTML = re.compile(r"dangerouslySetInnerHTML\s*=\s*\{\s*\{\s*__html\s*:")
@@ -111,6 +122,14 @@ FILE_CALL = re.compile(
 )
 #: `{ root: folder }`: Express then refuses paths that leave the folder.
 ROOT_OPTION = re.compile(r"\broot\s*:")
+#: A file that reads archives, and the name of each entry.
+ARCHIVE = re.compile(
+    r"""['"](?:adm-zip|unzipper|yauzl|yauzl-promise|tar|tar-stream|tar-fs|jszip|node-stream-zip)['"]"""
+    r"""|\.\s*getEntries\s*\("""
+)
+ENTRY_NAME = re.compile(
+    r"(?<![\w$.])(?:[a-z]*[eE]ntry|header|file|item|e)\s*\.\s*(?:entryName|fileName|path|name)\b"
+)
 #: HTTP clients that fetch the URL in their first argument.
 FETCH_CALL = re.compile(
     r"(?<![\w$.])(?:fetch|axios(?:\s*\.\s*(?:get|post|put|patch|delete|head|request))?"
@@ -168,6 +187,15 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
         checked = checked_values(views) if checked is None else checked
         if carries_input(arguments, inputs, checked):
             yield PATH_RULE, match.start()
+
+    if ARCHIVE.search(text):
+        entries = input_names(views, ENTRY_NAME)
+        for match in FILE_CALL.finditer(code):
+            span = call_arguments(views, match.end())
+            path = with_templates(views, span[0], first_argument_end(views, *span)) if span else ""
+            if not PATH_CHECK.search(path):
+                if carries_input(path, entries, guarded_values(views), ENTRY_NAME):
+                    yield ARCHIVE_RULE, match.start()
 
     for match in FETCH_CALL.finditer(code):
         span = call_arguments(views, match.end())

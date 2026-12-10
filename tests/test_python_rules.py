@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 18)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 19)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -731,6 +731,52 @@ def test_open_redirect(code):
     ],
 )
 def test_safe_redirects(code):
+    assert ids(code) == []
+
+
+# --- ZTG-PY-018 archives (#144) -------------------------------------------------------------
+
+
+def unpack(*lines, signature="upload, folder"):
+    body = "".join(f"    {line}\n" for line in lines)
+    return f"import tarfile, zipfile\n\ndef unpack({signature}):\n{body}"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        unpack("tarfile.open(upload).extractall(folder)"),
+        unpack(
+            "with tarfile.open(upload) as t:", "    t.extractall(folder, filter='fully_trusted')"
+        ),
+        unpack("t = tarfile.open(upload)", "t.extractall(folder, members=t.getmembers())"),
+        unpack("with tarfile.open(upload) as t:", "    t.extract('data.json', folder)"),
+        unpack("tar.extractall(folder)", signature="tar, folder"),
+        unpack("a.extractall(folder)", signature="a: tarfile.TarFile, folder"),
+    ],
+)
+def test_archive_without_a_filter(code):
+    assert ids(code) == ["ZTG-PY-018"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        unpack("with tarfile.open(upload) as t:", "    t.extractall(folder, filter='data')"),
+        unpack("with tarfile.open(upload) as t:", "    t.extractall(folder, filter=only_files)"),
+        unpack("with zipfile.ZipFile(upload) as z:", "    z.extractall(folder)"),  # it cleans them
+        unpack("with tarfile.open(upload) as t:", "    t.extractall(folder, members=good(t))"),
+        unpack(
+            "with tarfile.open(upload) as t:",
+            "    for m in t.getmembers():",
+            "        if not (folder / m.name).resolve().is_relative_to(folder):",
+            "            raise ValueError(m.name)",
+            "    t.extractall(folder)",
+        ),
+        "def links(page):\n    return page.extract('a')\n",
+    ],
+)
+def test_safe_archives(code):
     assert ids(code) == []
 
 

@@ -317,7 +317,7 @@ pairs of vulnerable and safe programs.
 
 | Category | Status | Rules or reason |
 |---|---|---|
-| A01 Broken Access Control | Covered | [14 rules](docs/rules.md): ZTG-JS ×3, ZTG-PII ×7, ZTG-PY ×4 |
+| A01 Broken Access Control | Covered | [16 rules](docs/rules.md): ZTG-JS ×4, ZTG-PII ×7, ZTG-PY ×5 |
 | A02 Security Misconfiguration | Covered | [ZTG-PY-006](docs/rules.md#ztg-py-006-debug-mode-hardcoded-on) |
 | A03 Software Supply Chain Failures | Covered | [ZTG-PKG-001](docs/rules.md#ztg-pkg-001-package-does-not-exist), [ZTG-PKG-002](docs/rules.md#ztg-pkg-002-package-is-very-new), [ZTG-PKG-003](docs/rules.md#ztg-pkg-003-name-close-to-a-popular-package), [ZTG-PKG-004](docs/rules.md#ztg-pkg-004-dependency-version-has-known-vulnerabilities) |
 | A04 Cryptographic Failures | Covered | [5 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×2, ZTG-SEC ×1 |
@@ -337,7 +337,7 @@ pairs of vulnerable and safe programs.
 | 3 | CWE-352 Cross-site request forgery | Covered | [ZTG-PY-011](docs/rules.md#ztg-py-011-csrf-protection-turned-off) |
 | 4 | CWE-862 Missing authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 5 | CWE-787 Out-of-bounds write | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
-| 6 | CWE-22 Path traversal | Covered | [ZTG-JS-008](docs/rules.md#ztg-js-008-path-traversal), [ZTG-PY-009](docs/rules.md#ztg-py-009-path-traversal) |
+| 6 | CWE-22 Path traversal | Covered | [ZTG-JS-008](docs/rules.md#ztg-js-008-path-traversal), [ZTG-JS-015](docs/rules.md#ztg-js-015-archive-extracted-without-checking-its-paths), [ZTG-PY-009](docs/rules.md#ztg-py-009-path-traversal), [ZTG-PY-018](docs/rules.md#ztg-py-018-archive-extracted-without-checking-its-paths) |
 | 7 | CWE-416 Use after free | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 8 | CWE-125 Out-of-bounds read | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 9 | CWE-78 OS command injection | Covered | [ZTG-JS-003](docs/rules.md#ztg-js-003-os-command-injection), [ZTG-PY-003](docs/rules.md#ztg-py-003-os-command-injection) |
