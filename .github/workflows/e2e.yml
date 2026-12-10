@@ -1,21 +1,36 @@
 name: End-to-end check
 
-# Runs the end-to-end checklist (docs/e2e-checklist.md, issue #35) with real Claude Code
-# sessions on Linux, macOS and Windows: install, a vulnerable edit is reported, Claude fixes
-# it, a clean edit produces no message, uninstall.
+# Runs the end-to-end checklist (docs/e2e-checklist.md, issue #35) with the real Claude Code
+# program on Linux, macOS and Windows: install, a vulnerable edit is reported and fixed, a clean
+# edit produces no message, shell commands, package installs, the last review, uninstall.
 #
-# Started by hand only (Actions > End-to-end check > Run workflow). It needs the repository
-# secret ANTHROPIC_API_KEY and uses three short Haiku sessions per system.
+# - Every pull request to main runs it with a fake model (issue #191): a local server with
+#   scripted answers. It needs no key and costs nothing.
+# - By hand (Actions > End-to-end check > Run workflow) it does the same, unless "real_model" is
+#   checked: then it uses the repository secret ANTHROPIC_API_KEY and five short Haiku sessions
+#   per system, which are paid with that key's API credit.
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      real_model:
+        description: "Use a real model (Haiku). Costs API credit"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   e2e:
-    name: ${{ matrix.os }}
+    name: Claude Code on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -42,7 +57,12 @@ jobs:
           npm install -g @anthropic-ai/claude-code
           claude --version
 
-      - name: Run the checklist
+      - name: Run the checklist with the fake model (free)
+        if: ${{ !inputs.real_model }}
+        run: python scripts/e2e_check.py --fake-model --logs e2e-logs | tee result.txt
+
+      - name: Run the checklist with a real model (API credit)
+        if: ${{ inputs.real_model }}
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |

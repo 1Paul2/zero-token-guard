@@ -17,13 +17,33 @@ against Claude Code's hook debug log. It prints one line per check and a row for
 table:
 
 ```bash
-python scripts/e2e_check.py                  # uses `claude` from PATH
+python scripts/e2e_check.py --fake-model     # free: no key, no account, no tokens
+python scripts/e2e_check.py                  # a real model, with your Claude usage
 ```
 
-The **End-to-end check** GitHub workflow runs the same script on Linux, macOS and Windows.
-Add a repository secret `ANTHROPIC_API_KEY` (*Settings > Secrets and variables > Actions*),
-then start it from *Actions > End-to-end check > Run workflow*. The result of each system is
-shown in the run's summary; copy the rows into the table at the end of this page.
+Both use the real Claude Code program (`claude` from `PATH`). The difference is who answers it:
+
+| | `--fake-model` | Real model |
+|---|---|---|
+| Claude Code runs the hook at every step | yes | yes |
+| The hook message reaches the model | yes | yes |
+| The model decides to fix the problem | no, the fix is scripted | yes |
+| Cost | none | five short Haiku sessions |
+
+With `--fake-model`, Claude Code connects to a small server on your own machine
+(`scripts/fake_model.py`) that answers with scripted tool calls. It only fixes the file when the
+hook message is in the conversation it received, so a lost message makes the check fail. Your
+Claude settings and account are not used.
+
+The **End-to-end check** GitHub workflow runs the script on Linux, macOS and Windows:
+
+- **With the fake model**, on every pull request to `main`, and when it is started by hand.
+- **With a real model**, only by hand: add a repository secret `ANTHROPIC_API_KEY` (*Settings >
+  Secrets and variables > Actions*), then check *Use a real model* in *Actions > End-to-end
+  check > Run workflow*. It is paid with the API credit of that key.
+
+The result of each system is shown in the run's summary; copy the rows into the table at the end
+of this page.
 
 The steps below are the same checks, done by hand.
 
