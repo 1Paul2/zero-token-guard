@@ -31,7 +31,7 @@ from zero_token_guard.install import (
     SettingsFile,
     global_settings,
     installed_commands,
-    outdated_groups,
+    is_outdated,
     project_settings,
 )
 from zero_token_guard.offline import NetworkMemory
@@ -80,7 +80,7 @@ def check_claude_hook(cwd: Path, env: Mapping[str, str], which=shutil.which) -> 
         try:
             data = SettingsFile.read(path).data
             found[place] = installed_commands(data)
-            if outdated_groups(data):
+            if is_outdated(data):
                 outdated.add(place)
         except SettingsError as error:
             return Check(WARN, name, str(error), f"edit {path}, then run zero-token-guard doctor")
@@ -113,8 +113,8 @@ def check_claude_hook(cwd: Path, env: Mapping[str, str], which=shutil.which) -> 
         return Check(
             WARN,
             name,
-            f"installed ({place}) by an earlier version, so files changed by shell commands "
-            "are not checked",
+            f"installed ({place}) by an earlier version, so some checks around shell commands "
+            "do not run",
             f"zero-token-guard install{flag}",
         )
     return Check(OK, name, f"installed ({place}: {_shown(places[place], cwd)})")

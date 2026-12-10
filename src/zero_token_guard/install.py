@@ -3,12 +3,21 @@
 Two locations (docs/hooks-notes.md): the project's `.claude/settings.json` (the default,
 `--project`) protects one project; the user's settings (`--global`) protect every project.
 
-The hook entry (format checked in docs/hooks-notes.md):
+The hook entries (format checked in docs/hooks-notes.md):
 
-    {"hooks": {"PostToolUse": [{
+    {"hooks": {
+      "PostToolUse": [{
         "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell",
         "hooks": [{"type": "command", "command": "zero-token-guard hook", "timeout": 30}]
-    }]}}
+      }],
+      "PreToolUse": [{
+        "matcher": "Bash|PowerShell",
+        "hooks": [{"type": "command", "if": "Bash(np*)", "command": ..., "timeout": 30}, ...]
+      }]
+    }}
+
+The second one checks packages before they are installed (#116). Its `if` filters keep every
+other command from starting the hook.
 
 The settings file is merged, never replaced: other settings and other hooks stay as they
 are, our entry is never added twice, and the file is backed up before it changes. A file
@@ -41,6 +50,15 @@ MATCHER = "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell"
 OLD_MATCHERS = frozenset({"Write|Edit|MultiEdit|NotebookEdit"})
 HOOK_COMMAND = "zero-token-guard hook"
 EXECUTABLE = "zero-token-guard"
+
+#: The event before a shell command, for the packages it installs (installs.py).
+INSTALL_EVENT = "PreToolUse"
+SHELLS = ("Bash", "PowerShell")
+#: The commands that may install packages: one filter for each, as `if` holds a single rule.
+#: They say only the start of the program's name because Claude Code also runs the longer ones,
+#: such as `npm install *`, for every command with `$(...)` in it. The first one looks
+#: anywhere: `python -m pip`, `.venv/bin/pip`, `pipx`.
+INSTALL_FILTERS = ("*pip*", "np*", "pnp*", "yarn*", "bun*", "uv*", "poetry*")
 #: Moves Claude Code's user folder (settings, history, plugins) away from `~/.claude`.
 CONFIG_DIR_ENV = "CLAUDE_CONFIG_DIR"
 
@@ -179,6 +197,23 @@ def hook_entry(command: str) -> dict[str, Any]:
     }
 
 
+def install_check_entry(command: str) -> dict[str, Any]:
+    """The entry that checks packages before they are installed."""
+    return {
+        "matcher": "|".join(SHELLS),
+        "hooks": [
+            {
+                "type": "command",
+                "if": f"{shell}({pattern})",
+                "command": command,
+                "timeout": HOOK_TIMEOUT,
+            }
+            for shell in SHELLS
+            for pattern in INSTALL_FILTERS
+        ],
+    }
+
+
 # --- reading and writing the settings file ----------------------------------------------------
 
 
@@ -266,28 +301,25 @@ def _indent_of(raw: str) -> int | str:
     return 2
 
 
-def _hook_groups(data: dict[str, Any], path: Path, create: bool) -> list[Any] | None:
+def _hook_groups(data: dict[str, Any], path: Path, event: str) -> list[Any]:
+    """The list of groups of `event`, created when it is not there."""
     hooks = data.get("hooks")
     if hooks is None:
-        if not create:
-            return None
         hooks = data["hooks"] = {}
     if not isinstance(hooks, dict):
         raise SettingsError(f'{path}: "hooks" is not an object; it was not changed')
-    groups = hooks.get(HOOK_EVENT)
+    groups = hooks.get(event)
     if groups is None:
-        if not create:
-            return None
-        groups = hooks[HOOK_EVENT] = []
+        groups = hooks[event] = []
     if not isinstance(groups, list):
-        raise SettingsError(f'{path}: "hooks.{HOOK_EVENT}" is not a list; it was not changed')
+        raise SettingsError(f'{path}: "hooks.{event}" is not a list; it was not changed')
     return groups
 
 
-def installed_commands(data: dict[str, Any]) -> list[str]:
-    """Our hook commands found in parsed settings."""
+def installed_commands(data: dict[str, Any], event: str = HOOK_EVENT) -> list[str]:
+    """Our hook commands found in parsed settings, for one event."""
     hooks = data.get("hooks")
-    groups = hooks.get(HOOK_EVENT) if isinstance(hooks, dict) else None
+    groups = hooks.get(event) if isinstance(hooks, dict) else None
     found = []
     for group in groups if isinstance(groups, list) else []:
         inner = group.get("hooks") if isinstance(group, dict) else None
@@ -313,6 +345,12 @@ def outdated_groups(data: dict[str, Any]) -> list[dict[str, Any]]:
     return found
 
 
+def is_outdated(data: dict[str, Any]) -> bool:
+    """True when an earlier version installed the hook and `install` would add something."""
+    missing = installed_commands(data) and not installed_commands(data, INSTALL_EVENT)
+    return bool(missing or outdated_groups(data))
+
+
 # --- install ----------------------------------------------------------------------------------
 
 
@@ -326,15 +364,14 @@ def is_installed(path: Path) -> bool:
 
 #: Shown when the hook is in both the project and the user settings.
 TWICE_NOTE = (
-    "note: the hook is also installed in {other}, so it runs twice after each edit; "
-    "keep only one of them"
+    "note: the hook is also installed in {other}, so it runs twice each time; keep only one of them"
 )
 
 
-# Correccion - Poll: una instalacion anterior se actualiza para cubrir tambien los comandos
+# Correccion - Poll: se agregan las dos entradas, y una instalacion anterior se actualiza
 def install(path: Path, command: str | None = None, other: Path | None = None) -> Result:
-    """Add our hook to the settings file at `path`. Running it twice changes nothing, and an
-    entry from an earlier version is updated in place.
+    """Add our hook to the settings file at `path`. Running it twice changes nothing, and what
+    an earlier version installed is updated in place.
 
     `other` is the settings file of the other location (global for a project install and the
     other way round): if the hook is there too, the message says so.
@@ -345,24 +382,32 @@ def install(path: Path, command: str | None = None, other: Path | None = None) -
     if other is not None and other != path and is_installed(other):
         notes.append(TWICE_NOTE.format(other=other))
     installed = installed_commands(data)
-    outdated = outdated_groups(data)
-    if outdated:
-        for group in outdated:
+    if is_outdated(data):
+        for group in outdated_groups(data):
             group["matcher"] = MATCHER
+        if not installed_commands(data, INSTALL_EVENT):
+            groups = _hook_groups(data, path, INSTALL_EVENT)
+            groups.append(install_check_entry(installed[0]))
         backup = _write(settings, data)
-        message = f"updated {path}: the hook now also checks files changed by shell commands"
+        message = (
+            f"updated {path}: the hook now also checks files changed by shell commands, and "
+            "packages before they are installed"
+        )
         message = "\n".join([message, f"backup of the previous file: {backup}", *notes])
         return Result(path, True, backup, installed[0], message)
     if installed:
         message = "\n".join([f"already installed in {path}", *notes])
         return Result(path, changed=False, message=message)
     command = command or hook_command()
-    groups = _hook_groups(data, path, create=True)
-    assert groups is not None
-    groups.append(hook_entry(command))
+    _hook_groups(data, path, HOOK_EVENT).append(hook_entry(command))
+    if not installed_commands(data, INSTALL_EVENT):
+        _hook_groups(data, path, INSTALL_EVENT).append(install_check_entry(command))
     backup = _write(settings, data)
     where = "created" if not settings.existed else "updated"
-    message = f"{where} {path}: added a {HOOK_EVENT} hook ({MATCHER}) that runs `{command}`"
+    message = (
+        f"{where} {path}: added `{command}`, which runs after edits and shell commands, and "
+        "before commands that install packages"
+    )
     if backup:
         message += f"\nbackup of the previous file: {backup}"
     if command != HOOK_COMMAND:
@@ -389,14 +434,24 @@ def _write(settings: SettingsFile, data: dict[str, Any]) -> Path | None:
 OTHER_NOTE = "note: the hook is still installed in {other}"
 
 
+# Correccion - Poll: se quita de todos los eventos, no solo de PostToolUse
 def remove_our_hooks(data: dict[str, Any]) -> int:
     """Remove our hook from parsed settings, in place. Returns how many entries went.
 
     Only our hook is removed: a group that also holds other hooks keeps them, and a group,
-    the `PostToolUse` list or the `hooks` object is removed only when ours left it empty.
+    the list of an event or the `hooks` object is removed only when ours left it empty.
     """
     hooks = data.get("hooks")
-    groups = hooks.get(HOOK_EVENT) if isinstance(hooks, dict) else None
+    if not isinstance(hooks, dict):
+        return 0
+    removed = sum(_remove_from(hooks, event) for event in list(hooks))
+    if removed and not hooks:
+        del data["hooks"]
+    return removed
+
+
+def _remove_from(hooks: dict[str, Any], event: str) -> int:
+    groups = hooks[event]
     if not isinstance(groups, list):
         return 0
     removed = 0
@@ -412,13 +467,10 @@ def remove_our_hooks(data: dict[str, Any]) -> int:
             group["hooks"] = kept
             kept_groups.append(group)
     if removed:
-        assert isinstance(hooks, dict)
         if kept_groups:
-            hooks[HOOK_EVENT] = kept_groups
+            hooks[event] = kept_groups
         else:
-            del hooks[HOOK_EVENT]
-        if not hooks:
-            del data["hooks"]
+            del hooks[event]
     return removed
 
 

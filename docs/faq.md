@@ -12,6 +12,7 @@ work. If your question is not here, ask in
   - [How do I skip a finding?](#how-do-i-skip-a-finding)
   - [Does it see files changed by shell commands?](#does-it-see-files-changed-by-shell-commands)
   - [Can it undo or block an edit?](#can-it-undo-or-block-an-edit)
+  - [It stopped an install I want](#it-stopped-an-install-i-want)
   - [Does it work on Windows?](#does-it-work-on-windows)
   - [Does it work with other agents?](#does-it-work-with-other-agents)
 - [Troubleshooting](#troubleshooting)
@@ -40,8 +41,8 @@ cheapest to fix.
 ### Does it send my code anywhere?
 
 No. Every check runs on your machine. The only network traffic is the names of the packages in
-your dependency files (and their versions, when they are pinned), sent to PyPI, npm and the
-public OSV vulnerability database. No file content, no paths, no telemetry. A test makes sure
+your dependency files and in the commands that install them (and their versions, when they are
+pinned), sent to PyPI, npm and the public OSV vulnerability database. No file content, no paths, no telemetry. A test makes sure
 no other part of the program can use the network. Details are in the README's
 [Privacy](../README.md#privacy) section.
 
@@ -134,6 +135,30 @@ a commit that contains a finding. See the README's
 
 If anything goes wrong inside the hook (a bug, a broken config file, a check that runs out of
 time), it ends quietly and the edit stays as it was. It never breaks the session.
+
+Commands that install packages are the exception: those are stopped before they run, because an
+install script runs at once (next question).
+
+### It stopped an install I want
+
+Before `pip install`, `npm install`, `npx`, `uv add` and similar commands, the hook checks the
+packages in the command. It stops the command only when a package does not exist, is very new,
+has a name one typo away from a popular one, or is pinned to a version with known
+vulnerabilities. The model gets the reason and usually corrects the name.
+
+If the package is the one you want, tell the model so. The same command runs with a comment that
+names the rule:
+
+```bash
+npm install our-new-package   # ztg-ignore: ZTG-PKG-002
+```
+
+Without network, the command always runs. Nothing is checked, and no name is sent anywhere, when
+the package may come from a private registry: an option such as `--index-url` or `--registry`, an
+environment variable such as `PIP_INDEX_URL`, or a setting in `.npmrc`, `pip.conf`, `uv.toml` and
+similar files. Local paths, git addresses and packages of your own workspace are skipped too.
+
+To turn this check off, set `packages = false` and `vulnerabilities = false` in `[detectors]`.
 
 ### Does it work on Windows?
 
@@ -241,8 +266,8 @@ zero-token-guard scan app.py --min-severity low
 
 ### The package check is slow
 
-Editing `requirements.txt`, `pyproject.toml` or `package.json` makes the hook ask PyPI, npm and
-OSV about the packages in it:
+Editing `requirements.txt`, `pyproject.toml` or `package.json`, or running a command that
+installs packages, makes the hook ask PyPI, npm and OSV about those packages:
 
 - **Online, first time:** about 1 to 2 seconds for 20 to 30 packages.
 - **Online, after that:** about 0.2 seconds. The answers are cached: a week for packages that

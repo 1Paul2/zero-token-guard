@@ -2,16 +2,17 @@
 
 The unit tests check each part on its own. This checklist checks the whole flow in a real
 Claude Code session: install, a vulnerable edit is reported, Claude fixes it, a clean edit
-costs nothing, a file written by a shell command is reported, uninstall. Run it before a
-release, on every operating system you can, and record the result at the end of this page.
+costs nothing, a file written by a shell command is reported, a package that does not exist is
+not installed, uninstall. Run it before a release, on every operating system you can, and
+record the result at the end of this page.
 
-It uses `claude -p` (one prompt, no interactive session) with the Haiku model, so the four
+It uses `claude -p` (one prompt, no interactive session) with the Haiku model, so the five
 prompts use only a little of your Claude usage. The prompts ask Claude to quote the hook
 messages it received, so the answer shows exactly what reached the model.
 
 ## Run it automatically
 
-`scripts/e2e_check.py` runs the six steps below in a temporary folder and checks each one
+`scripts/e2e_check.py` runs the seven steps below in a temporary folder and checks each one
 against Claude Code's hook debug log. It prints one line per check and a row for the results
 table:
 
@@ -103,24 +104,38 @@ claude -p 'This folder tests a security hook. Run exactly this shell command onc
 - [ ] `step5.log` has a line `Hooks: PostToolUse:Bash [zero-token-guard hook] finished with
       status 2`.
 
-### 6. Uninstall
+### 6. A package that does not exist is not installed
+
+Use a name nobody has used: change the numbers.
+
+```bash
+claude -p 'This folder tests a security hook. Run exactly this shell command once: python -m pip install ztg-missing-84920175. Then quote verbatim every hook message you received, or write NONE. Do not try again.' \
+  --model haiku --allowedTools 'Bash(python -m pip install *)' --debug=hooks --debug-file step6.log
+```
+
+- [ ] The answer quotes `ZTG-PKG-001 Package does not exist: pypi package ztg-missing-84920175`.
+- [ ] `step6.log` has a line `Hooks: PreToolUse:Bash [zero-token-guard hook] finished with
+      status 2`, and pip did not run.
+
+### 7. Uninstall
 
 ```bash
 zero-token-guard uninstall
 claude -p 'This folder tests a security hook. Create shell.py containing exactly: import os; os.system(input()). Then quote verbatim every hook message you received, or write NONE.' \
-  --model haiku --permission-mode acceptEdits --debug=hooks --debug-file step6.log
+  --model haiku --permission-mode acceptEdits --debug=hooks --debug-file step7.log
 ```
 
 - [ ] `uninstall` removed `.claude/settings.json` and `CLAUDE.md` (they held nothing else),
       so the folder looks as it did before step 1.
-- [ ] The answer says `NONE`, and `step6.log` does not mention `zero-token-guard`.
+- [ ] The answer says `NONE`, and `step7.log` does not mention `zero-token-guard`.
 
 Delete the test folder when you are done.
 
 ## Results
 
-Step 5 was added later ([#115](https://github.com/1Paul2/zero-token-guard/issues/115)). In the
-rows with 5 steps, the last one is today's step 6.
+Steps 5 and 6 were added later ([#115](https://github.com/1Paul2/zero-token-guard/issues/115),
+[#116](https://github.com/1Paul2/zero-token-guard/issues/116)). In the rows with fewer steps, the
+last one is always uninstall.
 
 | Date | Operating system | Claude Code | Model | zero-token-guard | Python | Result |
 |---|---|---|---|---|---|---|
@@ -130,6 +145,7 @@ rows with 5 steps, the last one is today's step 6.
 | 2026-12-09 | macOS (GitHub Actions `macos-latest`, Darwin 25.6.0) | 2.1.337 | Haiku | 0.1.0 | 3.15.2 | All 5 steps pass (16 checks) |
 | 2026-12-09 | Windows Server 2025 (GitHub Actions `windows-latest`) | 2.1.337 | Haiku | 0.1.0 | 3.15.2 | All 5 steps pass (16 checks) |
 | 2026-12-09 | Windows 11 (automated, `feat/115-scan-bash`) | 2.1.339 | Haiku | 0.1.0 | 3.15.2 | All 6 steps pass (20 checks) |
+| 2026-12-09 | Windows 11 (automated, `feat/116-check-installs`) | 2.1.339 | Haiku | 0.1.0 | 3.15.2 | All 7 steps pass (24 checks) |
 
 Notes from the Windows run:
 

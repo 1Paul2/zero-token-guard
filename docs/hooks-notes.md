@@ -273,6 +273,38 @@ runs after every command, so the detectors are loaded only when there is a file 
 **Not seen:** files ignored by git, files committed by the same command, commands that fail or run
 in the background, and everything after the 50 most recent files.
 
+## 11. Checking packages before they are installed (#116)
+
+Docs: <https://code.claude.com/docs/en/hooks#common-fields> and
+<https://code.claude.com/docs/en/hooks#pretooluse-decision-control>.
+
+`PreToolUse` runs before the command. "A hook that blocks by exiting 2 routes the same way as
+`"deny"`: Claude sees the stderr message as the denial reason." Any other exit lets the command
+follow the usual permission rules.
+
+The `if` field keeps the hook from starting for other commands. It takes one permission rule,
+with no list of rules, so each tool needs its own entry. What we saw in real sessions (Claude Code
+2.1.339):
+
+| Command | `Bash(np*)`, `Bash(npm *)` | `Bash(* install *)`, `Bash(npm i *)` |
+|---|---|---|
+| `cd x && npm i y` | runs | runs |
+| `echo $HOME` | no | no |
+| `echo $(date)` | no | **runs** |
+| `git log \|\| echo $(date)` | **runs** | **runs** |
+
+- A rule with more than the name of a command also runs for every command with `$(...)`, such as
+  `git commit -m "$(cat ...)"`. So the rules only have the start of the name, and one rule looks
+  anywhere (`*pip*`, for `python -m pip` and `.venv/bin/pip`). `npm test` starts the hook too; it
+  ends in about 0.1 seconds.
+- Claude Code starts **one process for each rule that matches**, at the same time, even when their
+  command is the same. `pip install x && npm install y` would be answered twice, so the first
+  process leaves a mark with the `tool_use_id` in the cache folder and the others end.
+- `PowerShell(np*)` works in the same way.
+- In the result of `claude -p`, a command stopped by a hook is listed in `permission_denials`.
+- With the note about `ztg-ignore` in the message, Claude did not use it on its own: it asked the
+  user to confirm the package first.
+
 ## Experiment: real payloads and the feedback loop
 
 **Setup.** An empty folder, Claude Code 2.1.337 in non-interactive mode (`claude -p`, model
