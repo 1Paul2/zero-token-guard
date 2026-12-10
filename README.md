@@ -46,6 +46,9 @@ Built-in detectors scan ONLY those files, locally
                       -> Claude fixes it -> the hook checks again
 ```
 
+Before Claude finishes, every file changed in the session is checked once more, so a problem
+that was ignored is fixed or explained to you.
+
 It is not a server or a background program: the hook runs for a moment after each edit or
 command and exits.
 
@@ -102,10 +105,10 @@ zero-token-guard is built so that it can never leak what it protects:
 - **Warnings** name the check that failed and the type of error, never the error text.
 - **The only files it writes** are small caches in your user cache folder, outside the
   repository: hashes of findings already reported in the current session (so they are not
-  repeated), the registry answers for package names (exists or not, first release date) and
-  the OSV answers for pinned versions (advisory IDs), and for 5 minutes after a failed
-  lookup, the time until which the network checks are skipped. They never store code or
-  secrets.
+  repeated) and the paths, inside the project, of the files changed in it, the registry
+  answers for package names (exists or not, first release date) and the OSV answers for pinned
+  versions (advisory IDs), and for 5 minutes after a failed lookup, the time until which the
+  network checks are skipped. They never store code or secrets.
 
 ## Installing the hook
 
@@ -262,6 +265,7 @@ max_findings = 5         # findings listed in one message; the rest are counted 
 max_file_size = 1000000  # bytes; larger files are skipped
 time_budget = 5          # seconds the hook may spend on one edit (up to 15)
 repeat_limit = 2         # times the same finding is reported per session; 0 = every time
+review_at_end = true     # check the changed files once more before Claude finishes
 ignore = ["generated/", "*.min.js", "docs/legacy/"]  # files and folders never scanned
 
 [detectors]              # every built-in detector is on by default
@@ -287,6 +291,7 @@ allow = ["me@mycompany.com"]
 | `max_file_size` | `1000000` | Files larger than this many bytes are skipped. |
 | `time_budget` | `5` | Seconds the hook may spend on one edit. Checks still running are skipped, never the edit. |
 | `repeat_limit` | `2` | After reporting the same finding this many times in a session, the hook stays silent about it. `0` reports it every time. Manual scans and the pre-commit check always report everything. |
+| `review_at_end` | `true` | Before Claude (or a subagent) finishes, the files changed in the session are checked once more. Claude continues only once for the same finding, to fix it or to explain it. |
 | `ignore` | `[]` | Patterns of files never scanned. Without `/` they match any file or folder name (`*.min.js`, `vendor`); with `/` they match the path from the project root (`generated/`, `src/legacy/*.py`). |
 | `[detectors]` | all `true` | Turn a built-in detector off with `false`. |
 | `[personal-data] allow` | `[]` | Email addresses or whole domains that are meant to be public and must not be reported. |

@@ -113,8 +113,7 @@ def check_claude_hook(cwd: Path, env: Mapping[str, str], which=shutil.which) -> 
         return Check(
             WARN,
             name,
-            f"installed ({place}) by an earlier version, so some checks around shell commands "
-            "do not run",
+            f"installed ({place}) by an earlier version, so some checks do not run",
             f"zero-token-guard install{flag}",
         )
     return Check(OK, name, f"installed ({place}: {_shown(places[place], cwd)})")

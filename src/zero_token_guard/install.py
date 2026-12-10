@@ -13,11 +13,14 @@ The hook entries (format checked in docs/hooks-notes.md):
       "PreToolUse": [{
         "matcher": "Bash|PowerShell",
         "hooks": [{"type": "command", "if": "Bash(np*)", "command": ..., "timeout": 30}, ...]
-      }]
+      }],
+      "Stop": [{"hooks": [{"type": "command", "command": ..., "timeout": 30}]}],
+      "SubagentStop": [the same]
     }}
 
 The second one checks packages before they are installed (#116). Its `if` filters keep every
-other command from starting the hook.
+other command from starting the hook. The last two review the changed files before Claude, or a
+subagent, finishes (#117).
 
 The settings file is merged, never replaced: other settings and other hooks stay as they
 are, our entry is never added twice, and the file is backed up before it changes. A file
@@ -51,6 +54,8 @@ OLD_MATCHERS = frozenset({"Write|Edit|MultiEdit|NotebookEdit"})
 HOOK_COMMAND = "zero-token-guard hook"
 EXECUTABLE = "zero-token-guard"
 
+#: The events when Claude, or a subagent, is about to finish (review.py).
+STOP_EVENTS = ("Stop", "SubagentStop")
 #: The event before a shell command, for the packages it installs (installs.py).
 INSTALL_EVENT = "PreToolUse"
 SHELLS = ("Bash", "PowerShell")
@@ -214,6 +219,16 @@ def install_check_entry(command: str) -> dict[str, Any]:
     }
 
 
+def entries(command: str) -> dict[str, dict[str, Any]]:
+    """Everything `install` adds: one entry for each event."""
+    stop = {"hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT}]}
+    return {
+        HOOK_EVENT: hook_entry(command),
+        INSTALL_EVENT: install_check_entry(command),
+        **{event: json.loads(json.dumps(stop)) for event in STOP_EVENTS},
+    }
+
+
 # --- reading and writing the settings file ----------------------------------------------------
 
 
@@ -347,8 +362,14 @@ def outdated_groups(data: dict[str, Any]) -> list[dict[str, Any]]:
 
 def is_outdated(data: dict[str, Any]) -> bool:
     """True when an earlier version installed the hook and `install` would add something."""
-    missing = installed_commands(data) and not installed_commands(data, INSTALL_EVENT)
-    return bool(missing or outdated_groups(data))
+    missing = any(not installed_commands(data, event) for event in entries(HOOK_COMMAND))
+    return bool(installed_commands(data)) and (missing or bool(outdated_groups(data)))
+
+
+def _add_missing(data: dict[str, Any], path: Path, command: str) -> None:
+    for event, entry in entries(command).items():
+        if not installed_commands(data, event):
+            _hook_groups(data, path, event).append(entry)
 
 
 # --- install ----------------------------------------------------------------------------------
@@ -368,7 +389,7 @@ TWICE_NOTE = (
 )
 
 
-# Correccion - Poll: se agregan las dos entradas, y una instalacion anterior se actualiza
+# Correccion - Poll: se agregan todas las entradas, y una instalacion anterior se actualiza
 def install(path: Path, command: str | None = None, other: Path | None = None) -> Result:
     """Add our hook to the settings file at `path`. Running it twice changes nothing, and what
     an earlier version installed is updated in place.
@@ -385,13 +406,11 @@ def install(path: Path, command: str | None = None, other: Path | None = None) -
     if is_outdated(data):
         for group in outdated_groups(data):
             group["matcher"] = MATCHER
-        if not installed_commands(data, INSTALL_EVENT):
-            groups = _hook_groups(data, path, INSTALL_EVENT)
-            groups.append(install_check_entry(installed[0]))
+        _add_missing(data, path, installed[0])
         backup = _write(settings, data)
         message = (
-            f"updated {path}: the hook now also checks files changed by shell commands, and "
-            "packages before they are installed"
+            f"updated {path}: the hook now also checks files changed by shell commands, packages "
+            "before they are installed, and the changed files once more before Claude finishes"
         )
         message = "\n".join([message, f"backup of the previous file: {backup}", *notes])
         return Result(path, True, backup, installed[0], message)
@@ -399,14 +418,12 @@ def install(path: Path, command: str | None = None, other: Path | None = None) -
         message = "\n".join([f"already installed in {path}", *notes])
         return Result(path, changed=False, message=message)
     command = command or hook_command()
-    _hook_groups(data, path, HOOK_EVENT).append(hook_entry(command))
-    if not installed_commands(data, INSTALL_EVENT):
-        _hook_groups(data, path, INSTALL_EVENT).append(install_check_entry(command))
+    _add_missing(data, path, command)
     backup = _write(settings, data)
     where = "created" if not settings.existed else "updated"
     message = (
-        f"{where} {path}: added `{command}`, which runs after edits and shell commands, and "
-        "before commands that install packages"
+        f"{where} {path}: added `{command}`, which runs after edits and shell commands, before "
+        "commands that install packages, and when Claude finishes"
     )
     if backup:
         message += f"\nbackup of the previous file: {backup}"

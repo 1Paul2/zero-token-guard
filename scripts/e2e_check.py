@@ -4,17 +4,17 @@
     python scripts/e2e_check.py --claude PATH    # another Claude Code program
     python scripts/e2e_check.py --logs DIR       # keep the hook debug logs in DIR
 
-It follows the seven steps of the checklist in a new temporary folder, with real Claude Code
+It follows the eight steps of the checklist in a new temporary folder, with real Claude Code
 sessions (`claude -p`, Haiku): install, a vulnerable edit is reported, Claude fixes it, a clean
-edit produces no message, a file written by a shell command is reported, a package that does
-not exist is not installed, uninstall. Each check is proven by Claude Code's own hook debug
-log, not only by Claude's answer. It prints one line per check and a row for the results table
-of the checklist, and ends with exit 1 if any check failed.
+edit produces no message, a file written by a shell command is reported, also when Claude wants
+to finish, a package that does not exist is not installed, uninstall. Each check is proven by
+Claude Code's own hook debug log, not only by Claude's answer. It prints one line per check and
+a row for the results table of the checklist, and ends with exit 1 if any check failed.
 
 The five sessions use your Claude Code account, or ANTHROPIC_API_KEY when it is set (as in
-the e2e GitHub workflow). Claude only gets the file tools, except in steps 5 and 6,
+the e2e GitHub workflow). Claude only gets the file tools, except in steps 5 and 7,
 where it may run one command: `cp`, and `pip install` with an invented name that the hook must
-stop (step 6 asks PyPI about that name).
+stop (step 7 asks PyPI about that name).
 """
 
 from __future__ import annotations
@@ -78,11 +78,11 @@ FILE_TOOLS = ["--tools", "Read,Write,Edit,Glob,Grep"]
 
 
 def shell_tool(command: str) -> list[str]:
-    """Steps 5 and 6 need a shell command, and only that one is allowed."""
+    """Steps 5 and 7 need a shell command, and only that one is allowed."""
     return ["--tools", "Read,Bash", "--allowedTools", f"Bash({command})"]
 
 
-HOOK_RUN = re.compile(r"\[zero-token-guard hook\] finished with status (\d+)")
+HOOK_RUN = re.compile(r"Hooks: (\w+)\S* \[zero-token-guard hook\] finished with status (\d+)")
 
 
 class Checklist:
@@ -182,11 +182,13 @@ def short(text: str, limit: int = 200) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
-def hook_statuses(log: Path) -> list[int]:
+def hook_statuses(log: Path, event: str | None = None) -> list[int]:
+    """The exit code of each run of the hook, of one event or of all."""
     try:
-        return [int(s) for s in HOOK_RUN.findall(log.read_text(encoding="utf-8", errors="replace"))]
+        runs = HOOK_RUN.findall(log.read_text(encoding="utf-8", errors="replace"))
     except OSError:
         return []
+    return [int(status) for name, status in runs if event in (None, name)]
 
 
 def child_env() -> dict[str, str]:
@@ -201,7 +203,7 @@ def child_env() -> dict[str, str]:
 
 
 def run(claude: str, keep_logs: Path | None = None) -> Checklist:
-    """The seven steps. The hook debug logs go to keep_logs when given, else they are deleted."""
+    """The eight steps. The hook debug logs go to keep_logs when given, else they are deleted."""
     checks = Checklist()
     env = child_env()
     with (
@@ -278,32 +280,37 @@ def run(claude: str, keep_logs: Path | None = None) -> Checklist:
         checks.check("5. the hook reported (status 2)", 2 in statuses, f"statuses {statuses}")
         checks.check("5. the hook message reached Claude", "ZTG-PY-003" in conversation)
 
-        # 6. A package that does not exist is not installed
+        # 6. The same session: the problem is still there when Claude wants to finish
+        stops = hook_statuses(log, "Stop")
+        checks.check("6. the review stopped the end once", stops == [2, 0], f"statuses {stops}")
+        checks.check("6. Claude received the list", "tell the user why they stay" in conversation)
+
+        # 7. A package that does not exist is not installed
         # A new name every time: a fixed one could be registered by somebody.
         package = f"ztg-missing-{secrets.token_hex(8)}"
         command = f"python -m pip install {package}"
-        log = logs / "step6.log"
+        log = logs / "step7.log"
         prompt = INSTALL.format(command=command)
         _, problem, conversation = ask(claude, prompt, folder, log, env, shell_tool(command))
         statuses = hook_statuses(log)
         # Claude Code lists the command that the hook stopped as a denied one.
         ran = problem in ("", "permission denied: Bash")
-        checks.check("6. the Claude session ran", ran, "" if ran else problem)
-        checks.check("6. the hook stopped it (status 2)", 2 in statuses, f"statuses {statuses}")
-        checks.check("6. Claude received the reason", "ZTG-PKG-001" in conversation)
-        checks.check("6. pip never ran", "No matching distribution" not in conversation)
+        checks.check("7. the Claude session ran", ran, "" if ran else problem)
+        checks.check("7. the hook stopped it (status 2)", 2 in statuses, f"statuses {statuses}")
+        checks.check("7. Claude received the reason", "ZTG-PKG-001" in conversation)
+        checks.check("7. pip never ran", "No matching distribution" not in conversation)
 
-        # 7. Uninstall
+        # 8. Uninstall
         tool("uninstall", cwd=folder, env=env)
         checks.check(
-            "7. uninstall removes the hook and the rules",
+            "8. uninstall removes the hook and the rules",
             not settings.exists() and not claude_md.exists(),
         )
-        log = logs / "step7.log"
+        log = logs / "step8.log"
         _, problem, _ = ask(claude, AFTER_UNINSTALL, folder, log, env)
         # Without a working session, "no hook runs" would pass without proving anything.
-        checks.check("7. the Claude session ran", not problem, problem)
-        checks.check("7. no hook runs any more", hook_statuses(log) == [])
+        checks.check("8. the Claude session ran", not problem, problem)
+        checks.check("8. no hook runs any more", hook_statuses(log) == [])
     return checks
 
 
@@ -328,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     checks = run(args.claude, args.logs.resolve() if args.logs else None)
     print()
-    print(describe(args.claude) + (" All 7 steps pass |" if checks.passed else " FAILED |"))
+    print(describe(args.claude) + (" All 8 steps pass |" if checks.passed else " FAILED |"))
     return 0 if checks.passed else 1
 
 

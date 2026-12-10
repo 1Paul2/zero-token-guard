@@ -5,7 +5,8 @@ and sends a JSON payload on stdin (format documented in docs/hooks-notes.md). Th
 the changed files, scans them and reports the result through the exit code.
 
 Before a shell command that installs packages it runs too (`PreToolUse`), and checks those
-packages first (installs.py).
+packages first (installs.py). When Claude is about to finish (`Stop`), every file changed in the
+session is reviewed once (review.py).
 
 Nothing here may break the user's session: any input it does not understand, and any internal
 error, ends with exit 0 and no output.
@@ -26,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 from zero_token_guard.agents import adapted_paths
-from zero_token_guard.shell_changes import MAX_FILES, SHELL_TOOLS, changed_files
+from zero_token_guard.shell_changes import MAX_FILES, SHELL_TOOLS, SLACK, changed_files
 
 if TYPE_CHECKING:
     from zero_token_guard.config import Config
@@ -142,6 +143,8 @@ def main(
             return EXIT_OK
         if payload.get("hook_event_name") == "PreToolUse":
             return _before_command(payload, out, env, config)
+        if payload.get("hook_event_name") in ("Stop", "SubagentStop"):
+            return _at_the_end(payload, out, env, config, detectors)
         paths = edited_paths(payload, env)
         if not paths:
             return EXIT_OK
@@ -167,15 +170,17 @@ def main(
             result.errors.append(f"{len(files) - MAX_FILES} more changed files")
         # The threshold comes first, so findings below it never use up the repeat limit.
         findings = at_least(result.findings, min_severity)
-        memory = None
-        if repeat_limit is not None and findings:
-            memory = SessionMemory.for_session(payload.get("session_id"), env)
+        memory = SessionMemory.for_session(payload.get("session_id"), env)
         if memory is not None:
-            findings = memory.select(findings, repeat_limit)
+            if config.review_at_end:
+                agent = payload.get("agent_id")
+                memory.record(files, project_root(env), agent, _started(payload))
+            if repeat_limit is not None:
+                findings = memory.select(findings, repeat_limit)
+            if memory.changed:
+                memory.save()
         message = format_findings(findings, root=project_root(env), limit=config.max_findings)
         if message:
-            if memory is not None:
-                memory.save()
             _write(out, message)
             return EXIT_FINDINGS
         warnings = [config.warning()] if config.problems else []
@@ -205,6 +210,30 @@ def _before_command(
         return EXIT_OK
     _write(out, message)
     return EXIT_FINDINGS
+
+
+def _at_the_end(
+    payload: Mapping[str, Any],
+    out: BinaryIO,
+    env: Mapping[str, str] | None,
+    config: Config | None,
+    detectors: Sequence[Detector] | None,
+) -> int:
+    """Exit 2 makes Claude continue, with stderr as the reason."""
+    from zero_token_guard.review import review
+
+    message = review(payload, env, config, detectors)
+    if not message:
+        return EXIT_OK
+    _write(out, message)
+    return EXIT_FINDINGS
+
+
+def _started(payload: Mapping[str, Any]) -> float:
+    """When the tool call of `payload` started, more or less."""
+    duration = payload.get("duration_ms")
+    known = isinstance(duration, int | float) and not isinstance(duration, bool)
+    return time.time() - (duration / 1000 if known else 0) - SLACK
 
 
 def _stderr_bytes() -> BinaryIO:

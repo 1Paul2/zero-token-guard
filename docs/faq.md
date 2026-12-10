@@ -11,6 +11,7 @@ work. If your question is not here, ask in
   - [What if it reports a false positive?](#what-if-it-reports-a-false-positive)
   - [How do I skip a finding?](#how-do-i-skip-a-finding)
   - [Does it see files changed by shell commands?](#does-it-see-files-changed-by-shell-commands)
+  - [Why does Claude continue when it was done?](#why-does-claude-continue-when-it-was-done)
   - [Can it undo or block an edit?](#can-it-undo-or-block-an-edit)
   - [It stopped an install I want](#it-stopped-an-install-i-want)
   - [Does it work on Windows?](#does-it-work-on-windows)
@@ -113,17 +114,25 @@ Yes. After each `Bash` or `PowerShell` command, the hook looks for the files tha
 changed (with `git status` and their dates) and scans them like any other edit. A command that
 changes nothing, such as `ls` or a test run, ends silently in about 0.1 seconds.
 
-Some changes are not seen this way:
-
-- files that git ignores, such as build output;
-- files that the same command already committed;
-- commands that fail, or that run in the background;
-- more than 50 files changed at once: only the 50 most recent are scanned.
+Some changes are not seen at that moment: commands that fail or run in the background, and
+everything after the 50 most recent files. They are checked before Claude finishes (next
+question). Two kinds are never seen by the hook: files that git ignores, such as build output,
+and files that the same command already committed.
 
 The [pre-commit check](../README.md#pre-commit-check) covers everything that is committed.
 
 If you installed an earlier version, run `zero-token-guard install` again (with `--global` if
 you used it). `zero-token-guard doctor` tells you when this is needed.
+
+### Why does Claude continue when it was done?
+
+Before Claude finishes, the hook checks once more every file changed in the session. If a problem
+is still there, Claude gets the list and continues, to fix it or to tell you why it stays. When
+nothing is left there is no output and no cost.
+
+It happens at most once for the same finding, so you can always finish. Files that changed before
+the session are not checked. To turn it off, set `review_at_end = false` in
+`.zero-token-guard.toml`.
 
 ### Can it undo or block an edit?
 

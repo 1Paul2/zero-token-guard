@@ -47,6 +47,9 @@ Los detectores incluidos revisan SOLO esos archivos, localmente
                        -> Claude lo corrige -> el hook vuelve a revisar
 ```
 
+Antes de que Claude termine, se revisan una vez más todos los archivos cambiados en la sesión,
+así un problema ignorado se corrige o se te explica.
+
 No es un servidor ni un programa en segundo plano: el hook se ejecuta un momento después de
 cada edición o comando y termina.
 
@@ -106,10 +109,11 @@ zero-token-guard está hecho para que nunca pueda filtrar lo que protege:
 - **Los avisos** nombran la revisión que falló y el tipo de error, nunca el texto del error.
 - **Los únicos archivos que escribe** son pequeñas cachés en tu carpeta de caché de usuario,
   fuera del repositorio: hashes de los hallazgos ya reportados en la sesión actual (para no
-  repetirlos), las respuestas de los registros sobre nombres de paquetes (si existe, fecha de
-  la primera versión), las respuestas de OSV para versiones fijadas (IDs de avisos) y, durante
-  5 minutos después de una consulta fallida, la hora hasta la que se omiten las revisiones de
-  red. Nunca guardan código ni secretos.
+  repetirlos) y las rutas, dentro del proyecto, de los archivos cambiados en ella, las
+  respuestas de los registros sobre nombres de paquetes (si existe, fecha de la primera
+  versión), las respuestas de OSV para versiones fijadas (IDs de avisos) y, durante 5 minutos
+  después de una consulta fallida, la hora hasta la que se omiten las revisiones de red. Nunca
+  guardan código ni secretos.
 
 ## Instalar el hook
 
@@ -271,6 +275,7 @@ max_findings = 5         # hallazgos listados en un mensaje; el resto se cuenta 
 max_file_size = 1000000  # bytes; los archivos más grandes se omiten
 time_budget = 5          # segundos que el hook puede usar por edición (hasta 15)
 repeat_limit = 2         # veces que se reporta el mismo hallazgo por sesión; 0 = siempre
+review_at_end = true     # revisa los archivos cambiados una vez más antes de que Claude termine
 ignore = ["generated/", "*.min.js", "docs/legacy/"]  # archivos y carpetas que nunca se revisan
 
 [detectors]              # todos los detectores incluidos están activos por defecto
@@ -296,6 +301,7 @@ allow = ["me@mycompany.com"]
 | `max_file_size` | `1000000` | Los archivos de más de esta cantidad de bytes se omiten. |
 | `time_budget` | `5` | Segundos que el hook puede usar por edición. Las revisiones que siguen corriendo se omiten, nunca la edición. |
 | `repeat_limit` | `2` | Después de reportar el mismo hallazgo esta cantidad de veces en una sesión, el hook no vuelve a mencionarlo. `0` lo reporta siempre. Las revisiones manuales y la revisión pre-commit siempre reportan todo. |
+| `review_at_end` | `true` | Antes de que Claude (o un subagente) termine, los archivos cambiados en la sesión se revisan una vez más. Claude continúa solo una vez por el mismo hallazgo, para corregirlo o explicarlo. |
 | `ignore` | `[]` | Patrones de archivos que nunca se revisan. Sin `/` coinciden con cualquier nombre de archivo o carpeta (`*.min.js`, `vendor`); con `/` coinciden con la ruta desde la raíz del proyecto (`generated/`, `src/legacy/*.py`). |
 | `[detectors]` | todos `true` | Desactiva un detector incluido con `false`. |
 | `[personal-data] allow` | `[]` | Direcciones de correo o dominios completos que deben ser públicos y no deben reportarse. |

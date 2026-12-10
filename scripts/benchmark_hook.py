@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -134,6 +135,8 @@ def run_hook(
         "tool_input": {"command": command} if command else {"file_path": str(path)},
         "duration_ms": 10,
     }
+    if event == "Stop":
+        payload |= {"stop_hook_active": False, "transcript_path": str(path)}
     if cwd is not None:
         payload["cwd"] = str(cwd)
     start = time.perf_counter()
@@ -256,6 +259,26 @@ def main(argv: list[str]) -> int:
                 if code != 0:
                     raise SystemExit(f"{label}: the hook exited with {code}")
                 times.append(seconds)
+            rows.append((label, f"{SHELL_FILES} files in git", median_ms(times)))
+
+        # When Claude finishes: nothing changed, and 50 files changed.
+        transcript = Path(tmp) / "transcript.jsonl"
+        stamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        transcript.write_text(json.dumps({"timestamp": stamp}), encoding="utf-8")
+        for made in shell.glob("made*.py"):
+            made.unlink()
+        for count in (0, 50):
+            for number in range(count):
+                changed = shell / f"pkg{number % 20}" / f"module{number}.py"
+                changed.write_text(python_source(200), encoding="utf-8")
+            times = []
+            for _ in range(args.runs):
+                env = env_for(cache, offline=True, project=shell)
+                seconds, code = run_hook(transcript, env, cwd=shell, event="Stop")
+                if code != 0:
+                    raise SystemExit(f"Stop: the hook exited with {code}")
+                times.append(seconds)
+            label = f"When Claude finishes, {count or 'no'} files of 200 lines changed"
             rows.append((label, f"{SHELL_FILES} files in git", median_ms(times)))
 
         deps = [
