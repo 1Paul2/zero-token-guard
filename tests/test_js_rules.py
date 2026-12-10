@@ -8,7 +8,7 @@ import pytest
 
 from zero_token_guard.detectors import JavaScriptRulesDetector, SourceFile, default_detectors
 from zero_token_guard.detectors.common.views import Views
-from zero_token_guard.detectors.js_rules import tokenize
+from zero_token_guard.detectors.javascript.lexer import tokenize
 from zero_token_guard.hook import main
 from zero_token_guard.rules import all_rules
 
