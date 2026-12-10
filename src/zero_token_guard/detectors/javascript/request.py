@@ -32,6 +32,12 @@ def input_names(views: Views, source: re.Pattern[str] = REQUEST_INPUT) -> set[st
     """Variables declared from request input anywhere in the file: `const file =
     req.query.file`, `const { name } = req.body`. A checked value (`path.basename(...)`) is
     not input any more. `source` is what counts as input."""
+    if source.pattern not in views.known:
+        views.known[source.pattern] = _input_names(views, source)
+    return views.known[source.pattern]
+
+
+def _input_names(views: Views, source: re.Pattern[str]) -> set[str]:
     names: set[str] = set()
     for match in DECLARATION.finditer(with_templates(views, 0, len(views.code))):
         value = blank_brackets(match.group("value"))

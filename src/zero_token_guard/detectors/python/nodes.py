@@ -58,10 +58,10 @@ def is_on(node: ast.AST | None) -> bool:
     return isinstance(node, ast.Constant) and node.value in (True, 1) and node.value is not False
 
 
-def imported_modules(tree: ast.Module) -> set[str]:
+def imported_modules(nodes: list[ast.AST]) -> set[str]:
     """`import flask`, `from flask.views import ...` anywhere in the module -> {"flask"}."""
     found = set()
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Import):
             found |= {alias.name.split(".")[0] for alias in node.names}
         elif isinstance(node, ast.ImportFrom) and not node.level:

@@ -9,7 +9,7 @@ With them, `Views` gives two texts with the same offsets as the file:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -37,6 +37,8 @@ class Views:
     tokens: list[Token]
     path: Path = Path()
     _starts: dict[int, Token] | None = None
+    #: Answers that several rules need and that are the same for the whole file.
+    known: dict[str, set[str]] = field(default_factory=dict)
 
     @classmethod
     def of(cls, source: str, tokens: list[Token], path: Path = Path()) -> Views:

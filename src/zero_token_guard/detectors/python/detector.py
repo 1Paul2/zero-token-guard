@@ -101,22 +101,14 @@ class _Visitor(ast.NodeVisitor):
         for check in CALL_CHECKS:
             check(node, name, owner, self.context)
 
-    def generic_visit(self, node: ast.AST) -> None:
-        super().generic_visit(node)
-        body = getattr(node, "body", None)
-        for index, statement in enumerate(body if isinstance(body, list) else ()):
-            if isinstance(statement, ast.Try):
-                for check in TRY_CHECKS:
-                    check(statement, body[index + 1 :], self.context)
-
     def visit_Return(self, node: ast.Return) -> None:
         self.generic_visit(node)
         for check in RETURN_CHECKS:
             check(node, self.context)
 
     def visit_Module(self, node: ast.Module) -> None:
-        self.context.tree = node
-        self.context.modules = imported_modules(node)
+        self.context.nodes = list(ast.walk(node))
+        self.context.modules = imported_modules(self.context.nodes)
         self.context.class_definitions = {
             statement.name: statement
             for statement in node.body
@@ -125,6 +117,12 @@ class _Visitor(ast.NodeVisitor):
         self.generic_visit(node)
         for check in MODULE_CHECKS:
             check(node, self.context)
+        for block in self.context.nodes:
+            body = getattr(block, "body", None)
+            for index, statement in enumerate(body if isinstance(body, list) else ()):
+                if isinstance(statement, ast.Try):
+                    for check in TRY_CHECKS:
+                        check(statement, body[index + 1 :], self.context)
 
 
 class PythonRulesDetector(Detector):

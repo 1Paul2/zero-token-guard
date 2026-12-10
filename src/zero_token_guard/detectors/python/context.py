@@ -102,7 +102,8 @@ class Context:
         self.path = path
         self.findings: list[Finding] = []
         self.scopes = [Scope()]
-        self.tree = ast.Module([], [])
+        #: Every node of the file.
+        self.nodes: list[ast.AST] = []
         self._called: set[str] | None = None
         #: Names of the modules that the file imports (`flask`, `jinja2`).
         self.modules: set[str] = set()
@@ -276,7 +277,7 @@ class Context:
     def called_names(self) -> set[str]:
         """The functions that the file calls: `bcrypt.hashpw(...)` -> "hashpw"."""
         if self._called is None:
-            calls = [node for node in ast.walk(self.tree) if isinstance(node, ast.Call)]
+            calls = [node for node in self.nodes if isinstance(node, ast.Call)]
             self._called = {name_of(call.func) for call in calls}
         return self._called
 
@@ -284,7 +285,7 @@ class Context:
         """A variable or a parameter of the file has a name like this."""
         return any(
             pattern.search(node.arg if isinstance(node, ast.arg) else node.id)
-            for node in ast.walk(self.tree)
+            for node in self.nodes
             if isinstance(node, ast.arg | ast.Name)
         )
 
@@ -294,7 +295,7 @@ class Context:
             isinstance(node, ast.Constant)
             and isinstance(node.value, str)
             and word in node.value.casefold()
-            for node in ast.walk(self.tree)
+            for node in self.nodes
         )
 
     def in_non_production_file(self) -> bool:

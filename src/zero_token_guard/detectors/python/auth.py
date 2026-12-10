@@ -178,7 +178,7 @@ def _checks_signatures(context: Context) -> bool:
         and name_of(node.func) == "decode"
         and _is_jwt(node, context)
         and not _unsigned(node, context)
-        for node in ast.walk(context.tree)
+        for node in context.nodes
     )
 
 
@@ -214,7 +214,7 @@ def _without_expiry(payload: ast.expr | None, context: Context) -> bool:
             and node.value == "exp"
             or isinstance(node, ast.keyword)
             and node.arg == "exp"
-            for node in ast.walk(context.tree)
+            for node in context.nodes
         )
     )
 

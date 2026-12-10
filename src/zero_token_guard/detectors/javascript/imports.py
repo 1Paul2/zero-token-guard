@@ -24,6 +24,8 @@ def _imports(module: str) -> re.Pattern[str]:
 def module_calls(views: Views, module: str, functions: frozenset[str]) -> list[re.Match[str]]:
     """Calls of these `functions` of `module` (imports are read in `text`, where module names
     are still visible; calls are found in `code`). Each match ends after the `(`."""
+    if module not in views.text:
+        return []
     owners: set[str] = {module} if module.isidentifier() else set()
     bare: set[str] = set()
     for match in _imports(module).finditer(views.text):

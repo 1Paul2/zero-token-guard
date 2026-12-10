@@ -99,6 +99,8 @@ def _escaped(views: Views) -> set[str]:
 
 def _merge_functions(views: Views) -> Iterator[str]:
     """Functions that call themselves to copy every key, without skipping `__proto__`."""
+    if not (KEYS_LOOP.search(views.code) and KEY_COPY.search(views.code)):
+        return
     for match in FUNCTION.finditer(views.code):
         name = match.group("name") or match.group("name2")
         span = call_arguments(views, match.end())  # up to the bracket that closes the function

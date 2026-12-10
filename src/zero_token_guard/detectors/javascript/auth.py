@@ -66,6 +66,7 @@ FAILS_OPEN_RULE = js_rule(
 
 TRY = re.compile(r"\btry\s*\{")
 CATCH = re.compile(r"\s*\}\s*catch\s*(?:\([^)]*\)\s*)?\{")
+CALLED = re.compile(r"([\w$]+)\s*\(")
 CALL = re.compile(r"(?P<before>[^;{}]*?)(?<![\w$])(?P<name>[\w$]+)\s*\(")
 #: `verify(user);` alone: it says no with an error. In `ok = verify(user)` the value decides.
 ALONE = re.compile(r"\s*(?:await\s+)?(?:[\w$]+\s*\.\s*)*")
@@ -81,6 +82,7 @@ NONE_ALGORITHM = re.compile(r"""\balgorithms?\s*:\s*(?:\[[^\]]*)?['"`]none['"`]"
 IGNORED_EXPIRY = re.compile(r"\bignoreExpiration\s*:\s*true\b")
 HAS_EXPIRY = re.compile(r"\bexpiresIn\b|\bexp\b|\bsetExpirationTime\b")
 FAST_HASH = r"(?:md5|sha-?1|sha-?(?:224|256|384|512))"
+ANY_HASH = re.compile(FAST_HASH, re.IGNORECASE)
 #: `crypto.createHash('md5').update(`
 NODE_HASH = re.compile(
     rf"""\bcreateHash\s*\(\s*['"`](?P<hash>{FAST_HASH})['"`]\s*\)\s*\.\s*update\s*\(""",
@@ -117,7 +119,7 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
     yield from _session_tokens(views)
     if not for_development(views.path):
         yield from _failed_checks(views)
-    if not for_development(views.path):
+    if re.search(r"bcrypt|pbkdf2", views.code) and not for_development(views.path):
         for pattern, index, minimum in COSTS:
             for match in pattern.finditer(views.code):
                 span = call_arguments(views, match.end())
@@ -158,6 +160,8 @@ def _session_tokens(views: Views) -> Iterator[tuple[Rule, int]]:
 
 
 def _failed_checks(views: Views) -> Iterator[tuple[Rule, int]]:
+    if not any(map(is_security_check, set(CALLED.findall(views.code)))):
+        return
     for match in TRY.finditer(views.code):
         tried = call_arguments(views, match.end())
         caught = CATCH.match(views.code, tried[1]) if tried else None
@@ -179,7 +183,7 @@ def _failed_checks(views: Views) -> Iterator[tuple[Rule, int]]:
 
 
 def _fast_hashes(views: Views) -> Iterator[tuple[Rule, int]]:
-    if PROTOCOL_NAME.search(views.code):
+    if not ANY_HASH.search(views.text) or PROTOCOL_NAME.search(views.code):
         return
     found = [
         *NODE_HASH.finditer(views.text),

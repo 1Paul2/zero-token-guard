@@ -48,7 +48,7 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
     if ELECTRON.search(views.text):
         for match in ELECTRON_OPTION.finditer(views.code):
             yield ELECTRON_RULE, match.start()
-    if for_development(views.path):
+    if "chmod" not in views.code or for_development(views.path):
         return
     for match in CHMOD.finditer(views.code):
         span = call_arguments(views, match.end())

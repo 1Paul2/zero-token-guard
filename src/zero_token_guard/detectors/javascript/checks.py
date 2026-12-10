@@ -44,6 +44,12 @@ def is_check(text: str) -> bool:
 
 def guarded_values(views: Views) -> set[str]:
     """Variables and fields, without spaces: `target`, `req.query.url`."""
+    if "guarded" not in views.known:
+        views.known["guarded"] = _guarded_values(views)
+    return views.known["guarded"]
+
+
+def _guarded_values(views: Views) -> set[str]:
     found: set[str] = set()
     for match in CONDITION.finditer(views.code):
         span = call_arguments(views, match.end())

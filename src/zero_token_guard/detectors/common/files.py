@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from functools import cache
 from pathlib import Path
 
 #: Words in the name of a file, folder or class for tests or local development.
@@ -39,9 +40,14 @@ def inside_project(path: Path) -> Path:
     in `C:/dev/test-shop/settings.py`, only `settings.py` counts."""
     if not path.is_absolute():
         return path
-    parents = list(path.parents)
-    top = next((p for p in parents if (p / ".git").exists()), None) or next(
-        (p for p in parents if any((p / mark).exists() for mark in PROJECT_MARKS)), None
-    )
+    top = _project_folder(path.parent)
     # Without a known project, the folder of the file is still a good sign: `tests/app.py`.
     return path.relative_to(top) if top else Path(*path.parts[-2:])
+
+
+@cache
+def _project_folder(folder: Path) -> Path | None:
+    parents = [folder, *folder.parents]
+    return next((p for p in parents if (p / ".git").exists()), None) or next(
+        (p for p in parents if any((p / mark).exists() for mark in PROJECT_MARKS)), None
+    )

@@ -56,6 +56,8 @@ KEEPING_CALL = re.compile(r"\b(?:decodeURIComponent|decodeURI|String|new\s+URL)(
 
 
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
+    if "redirect" not in views.code and "location" not in views.code:
+        return
     places: list[tuple[int, int, int]] = []
     calls = [
         *REDIRECT_CALL.finditer(views.code),
@@ -76,7 +78,9 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
     names = input_names(views, ADDRESS_INPUT)
     if names:  # `const params = new URLSearchParams(...)`, `const next = params.get('next')`
         known = "|".join(map(re.escape, sorted(names)))
-        names |= input_names(views, re.compile(rf"(?<![\w$.])(?:{known})\s*\??\.\s*get\s*\("))
+        names = names | input_names(
+            views, re.compile(rf"(?<![\w$.])(?:{known})\s*\??\.\s*get\s*\(")
+        )
     guarded = guarded_values(views)
     for position, start, end in places:
         text = views.text[start:end]

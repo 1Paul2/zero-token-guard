@@ -12,7 +12,7 @@ Three kinds of rules:
   also require the value to look like a real secret: no placeholder words, mixed characters
   and enough randomness (Shannon entropy).
 - **Weak value rules** are the opposite: a secret that anyone can guess or read in the code,
-  such as `os.environ.get("JWT_SECRET", "dev")` or `DB_PASSWORD = "letmein"`. Files for tests
+  such as `os.environ.get("JWT_SECRET", "<value>")` or a password such as `letmein`. Files for tests
   and local development are skipped.
 
 Environment files (`.env`, `.env.local`, `prod.env`, `.env.example`...) are scanned too: a
@@ -73,6 +73,8 @@ class SecretRule:
     env_only: bool = False
     #: Weak value rules: decides with the name, the value and the file.
     accepts: Callable[[str, str, SourceFile], bool] | None = None
+    #: The pattern is only tried in files that have one of these words, in lower case.
+    words: tuple[str, ...] = ()
 
     @property
     def rule_id(self) -> str:
@@ -123,17 +125,22 @@ def _rule(
 def _rules(
     rule_id: str,
     title: str,
-    patterns: tuple[tuple[str, Callable[[str, str, SourceFile], bool]], ...],
+    patterns: tuple[tuple[str, Callable[[str, str, SourceFile], bool], tuple[str, ...]], ...],
     fix_hint: str,
 ) -> list[SecretRule]:
     """One weak value rule that is written in several ways. Each pattern has the name in the
-    first group and the value in the second one."""
+    first group and the value in the second one; the last item is `SecretRule.words`."""
     first = _rule(
         rule_id, title, patterns[0][0], severity=Severity.HIGH, fix_hint=fix_hint, group=2
     )
     return [
-        replace(first, pattern=re.compile(pattern, re.MULTILINE), accepts=accepts)
-        for pattern, accepts in patterns
+        replace(
+            first,
+            pattern=re.compile(pattern, re.MULTILINE),
+            accepts=accepts,
+            words=words,
+        )
+        for pattern, accepts, words in patterns
     ]
 
 
@@ -176,7 +183,7 @@ def _is_compose_default(name: str, value: str, source: SourceFile) -> bool:
 
 
 def _is_simple_password(name: str, value: str, source: SourceFile) -> bool:
-    """`DB_PASSWORD = "letmein"`, but not the name of a field (`password = "user_password"`),
+    """A password such as `letmein`, but not the name of a field (`user_password`),
     the selector of a page (`password = "#login"`) or a type (`password = "text"`)."""
     if source.path.suffix.casefold() not in CODE_EXTENSIONS or for_development(source.path):
         return False
@@ -265,6 +272,7 @@ RULES: tuple[SecretRule, ...] = (
         fix_hint=HINT_CONNECTION,
         cwe=CWE_HARDCODED_PASSWORD,
         flags=re.IGNORECASE,
+        words=("://",),
         generic=True,
     ),
     # Placed before ZTG-SEC-020 so a quoted value in an environment file is reported once,
@@ -293,6 +301,17 @@ RULES: tuple[SecretRule, ...] = (
         fix_hint=HINT_PASSWORD,
         cwe=CWE_HARDCODED_PASSWORD,
         flags=re.IGNORECASE,
+        words=(
+            "password",
+            "passwd",
+            "pwd",
+            "secret",
+            "apikey",
+            "api_key",
+            "token",
+            "privatekey",
+            "private_key",
+        ),
         group=2,
         generic=True,
     ),
@@ -306,33 +325,37 @@ RULES: tuple[SecretRule, ...] = (
         "ZTG-SEC-023",
         "Secret with a fallback in the code",
         (
-            # os.environ.get("JWT_SECRET", "dev"), env("JWT_SECRET", default="dev")
+            # os.environ.get("JWT_SECRET", "<value>"), env("JWT_SECRET", default="<value>")
             (
                 r"(?:\benviron\.get|\bgetenv|\benv(?:\.str)?|\bconfig)\(\s*[\"'](\w+)[\"']\s*,\s*"
                 r"(?:default\s*=\s*)?[\"']([^\"'\n]+)[\"']",
                 _is_fallback,
+                ("environ.get", "getenv", "env(", "env.str(", "config("),
             ),
-            # os.environ.get("JWT_SECRET") or "dev"
+            # os.environ.get("JWT_SECRET") or "<value>"
             (
                 r"(?:\benviron\.get|\bgetenv)\(\s*[\"'](\w+)[\"']\s*\)\s*or\s*"
                 r"[\"']([^\"'\n]+)[\"']",
                 _is_fallback,
+                ("environ.get", "getenv"),
             ),
-            # process.env.JWT_SECRET || 'dev', Deno.env.get("JWT_SECRET") ?? "dev"
+            # process.env.JWT_SECRET || '<value>', Deno.env.get("JWT_SECRET") ?? "<value>"
             (
                 r"\benv(?:\.get\(\s*|\[|\.)[\"']?(\w+)[\"']?\s*[\])]?\s*(?:\|\||\?\?)\s*"
                 r"[\"'`]([^\"'`\n]+)[\"'`]",
                 _is_fallback,
+                ("env.", "env["),
             ),
-            # class Settings(BaseSettings): secret_key: str = "dev"
+            # class Settings(BaseSettings): secret_key: str = "<value>"
             (
                 r"^[ \t]+(\w+)\s*:\s*[\w\[\]| .]+=\s*"
                 r"(?:(?:SecretStr|Field)\(\s*(?:default\s*=\s*)?)?"
                 r"[\"']([^\"'\n]+)[\"']",
                 _is_settings_default,
+                ("basesettings",),
             ),
             # Docker Compose: ${POSTGRES_PASSWORD:-postgres}
-            (r"\$\{(\w+):?-([^}\n]+)\}", _is_compose_default),
+            (r"\$\{(\w+):?-([^}\n]+)\}", _is_compose_default, ("${",)),
         ),
         fix_hint=HINT_FALLBACK,
     ),
@@ -347,6 +370,7 @@ RULES: tuple[SecretRule, ...] = (
         flags=re.IGNORECASE,
         group=2,
         accepts=_is_simple_password,
+        words=("password", "passwd", "pwd", "passphrase", "passcode"),
     ),
 )
 
@@ -382,9 +406,12 @@ class SecretsDetector(Detector):
         findings: list[Finding] = []
         covered: list[tuple[int, int]] = []
         env_kind = _env_file_kind(source.path.name)
+        lowered = text.casefold()
 
         for rule in RULES:
             if rule.env_only and env_kind is None:
+                continue
+            if rule.words and not any(word in lowered for word in rule.words):
                 continue
             for match in rule.pattern.finditer(text):
                 start, end = match.span(rule.group)
