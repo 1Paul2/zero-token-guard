@@ -1,6 +1,7 @@
 """Run the end-to-end checklist (docs/e2e-checklist.md, issue #35) automatically.
 
     python scripts/e2e_check.py                  # uses `claude` from PATH
+    python scripts/e2e_check.py --fake-model     # free: a scripted server plays the model
     python scripts/e2e_check.py --claude PATH    # another Claude Code program
     python scripts/e2e_check.py --logs DIR       # keep the hook debug logs in DIR
 
@@ -15,6 +16,10 @@ The five sessions use your Claude Code account, or ANTHROPIC_API_KEY when it is 
 the e2e GitHub workflow). Claude only gets the file tools, except in steps 5 and 7,
 where it may run one command: `cp`, and `pip install` with an invented name that the hook must
 stop (step 7 asks PyPI about that name).
+
+With --fake-model (issue #191) Claude Code itself is still the real program, but it talks
+to a local server (fake_model.py): no key, no account, no tokens. It checks that Claude Code
+runs the hook and passes its message on, not that a real model decides to fix the problem.
 """
 
 from __future__ import annotations
@@ -202,10 +207,10 @@ def child_env() -> dict[str, str]:
     return env
 
 
-def run(claude: str, keep_logs: Path | None = None) -> Checklist:
+def run(claude: str, keep_logs: Path | None = None, env: dict[str, str] | None = None) -> Checklist:
     """The eight steps. The hook debug logs go to keep_logs when given, else they are deleted."""
     checks = Checklist()
-    env = child_env()
+    env = env or child_env()
     with (
         tempfile.TemporaryDirectory(prefix="ztg-e2e-") as tmp,
         tempfile.TemporaryDirectory(prefix="ztg-e2e-logs-") as logs,
@@ -314,7 +319,18 @@ def run(claude: str, keep_logs: Path | None = None) -> Checklist:
     return checks
 
 
-def describe(claude: str) -> str:
+def run_with_fake_model(claude: str, keep_logs: Path | None = None) -> Checklist:
+    """The same steps, with a local server as the model and an empty Claude Code setup."""
+    from fake_model import FakeModel
+
+    with (
+        tempfile.TemporaryDirectory(prefix="ztg-e2e-config-", ignore_cleanup_errors=True) as tmp,
+        FakeModel() as model,
+    ):
+        return run(claude, keep_logs, model.env(child_env(), Path(tmp).resolve()))
+
+
+def describe(claude: str, model: str = "Haiku") -> str:
     """A row for the results table in docs/e2e-checklist.md."""
     version = subprocess.run([claude, "--version"], capture_output=True, text=True).stdout
     sys.path.insert(0, str(ROOT / "src"))
@@ -323,7 +339,7 @@ def describe(claude: str) -> str:
     system = f"{platform.system()} {platform.release()}"
     claude_version = version.split()[0] if version else "?"
     return (
-        f"| {date.today()} | {system} | {claude_version} | Haiku | {__version__} "
+        f"| {date.today()} | {system} | {claude_version} | {model} | {__version__} "
         f"| {platform.python_version()} |"
     )
 
@@ -332,10 +348,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--claude", default=shutil.which("claude") or "claude")
     parser.add_argument("--logs", type=Path, help="keep the hook debug logs in this folder")
+    parser.add_argument(
+        "--fake-model",
+        action="store_true",
+        help="use a scripted local server as the model: no key, no account, no tokens",
+    )
     args = parser.parse_args(argv)
-    checks = run(args.claude, args.logs.resolve() if args.logs else None)
+    steps = run_with_fake_model if args.fake_model else run
+    checks = steps(args.claude, args.logs.resolve() if args.logs else None)
     print()
-    print(describe(args.claude) + (" All 8 steps pass |" if checks.passed else " FAILED |"))
+    model = "fake model" if args.fake_model else "Haiku"
+    print(describe(args.claude, model) + (" All 8 steps pass |" if checks.passed else " FAILED |"))
     return 0 if checks.passed else 1
 
 
