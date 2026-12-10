@@ -35,6 +35,7 @@ import re
 from pathlib import Path
 
 from zero_token_guard.detectors.base import PYTHON_EXTENSIONS, Detector, SourceFile
+from zero_token_guard.detectors.common.names import is_secret_name
 from zero_token_guard.findings import Finding, Severity
 from zero_token_guard.rules import Rule, register
 
@@ -157,13 +158,6 @@ PICKLE_MODULES = frozenset({"pickle", "cPickle", "_pickle", "dill", "marshal", "
 LOG_METHODS = frozenset(
     {"debug", "info", "warning", "warn", "error", "critical", "exception", "fatal", "log"}
 )
-#: The last word of a name that holds a secret: `password`, `user.password`, `access_token`.
-SECRET_WORDS = frozenset(
-    {"password", "passwd", "pwd", "passphrase", "secret", "token", "apikey", "credential",
-     "credentials"}
-)  # fmt: skip
-#: Two-word endings that hold a secret: `api_key`, `SECRET_KEY`, `privateKey`.
-SECRET_PAIRS = frozenset({("api", "key"), ("secret", "key"), ("private", "key"), ("access", "key")})
 #: Calls whose result still shows the value they get (anything else, such as `len` or `mask`,
 #: is taken to hide it).
 SHOWING_CALLS = frozenset({"str", "repr", "format", "dumps", "dict"})
@@ -245,18 +239,6 @@ def _owner(node: ast.AST) -> str:
     if isinstance(node, ast.Attribute):
         return _name(node.value)
     return ""
-
-
-WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
-
-
-def is_secret_name(name: str) -> bool:
-    """`password`, `user_password`, `accessToken`, `SECRET_KEY`: yes. `password_hash`,
-    `token_count`, `tokenizer`: no (the last word decides)."""
-    words = [w.casefold() for w in WORD.findall(name)]
-    if not words:
-        return False
-    return words[-1] in SECRET_WORDS or tuple(words[-2:]) in SECRET_PAIRS
 
 
 def _shown_secret(node: ast.AST) -> bool:

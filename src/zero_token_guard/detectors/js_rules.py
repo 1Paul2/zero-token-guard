@@ -40,9 +40,18 @@ from __future__ import annotations
 
 import bisect
 import re
-from dataclasses import dataclass
 
 from zero_token_guard.detectors.base import Detector, SourceFile
+from zero_token_guard.detectors.common.names import is_secret_name
+from zero_token_guard.detectors.common.views import (
+    Token,
+    Views,
+    argument_after_comma,
+    blank_brackets,
+    call_arguments,
+    first_argument_end,
+    skip_space,
+)
 from zero_token_guard.findings import Finding, Severity
 from zero_token_guard.rules import Rule, register
 
@@ -133,13 +142,6 @@ STACK_RULE = _register(
 
 
 # --- lexer ------------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Token:
-    kind: str  # "comment", "string", "template" or "regex"
-    start: int
-    end: int  # exclusive
 
 
 #: After these characters a `/` starts a regex literal, not a division.
@@ -265,56 +267,13 @@ def _regex_end(text: str, i: int) -> int:
     return j
 
 
-def _blank(text: str, spans: list[tuple[int, int]]) -> str:
-    """Replace each span with spaces, keeping newlines so offsets and lines stay put."""
-    chars = list(text)
-    for start, end in spans:
-        for k in range(start, min(end, len(chars))):
-            if chars[k] != "\n":
-                chars[k] = " "
-    return "".join(chars)
-
-
-@dataclass
-class Views:
-    text: str  # comments blanked
-    code: str  # comments and string contents blanked
-    tokens: list[Token]
-    _starts: dict[int, Token] | None = None
-
-    @classmethod
-    def of(cls, source: str) -> Views:
-        tokens = tokenize(source)
-        comments = [(t.start, t.end) for t in tokens if t.kind == "comment"]
-        text = _blank(source, comments)
-        inner = [(t.start + 1, t.end - 1) for t in tokens if t.kind != "comment"]
-        return cls(text, _blank(text, inner), tokens)
-
-    def literal_at(self, position: int) -> Token | None:
-        """The string/template token starting at `position`, if any."""
-        token = self.starts.get(position)
-        return token if token is not None and token.kind in {"string", "template"} else None
-
-    @property
-    def starts(self) -> dict[int, Token]:
-        if self._starts is None:
-            self._starts = {token.start: token for token in self.tokens}
-        return self._starts
-
-
 # --- argument helpers -------------------------------------------------------------------------
-
-
-def _skip_space(text: str, i: int) -> int:
-    while i < len(text) and text[i].isspace():
-        i += 1
-    return i
 
 
 def _plain_literal(views: Views, i: int) -> int | None:
     """If a constant literal (string, or template without `${`) starts at `i`, the position
     after it; otherwise None."""
-    i = _skip_space(views.text, i)
+    i = skip_space(views.text, i)
     token = views.literal_at(i)
     if token is None:
         return None
@@ -328,36 +287,20 @@ def _is_constant_value(views: Views, i: int, stops: str) -> bool:
     end = _plain_literal(views, i)
     if end is None:
         return False
-    end = _skip_space(views.text, end)
+    end = skip_space(views.text, end)
     return end >= len(views.text) or views.text[end] in stops
 
 
 def _built_string(views: Views, i: int) -> bool:
     """True if the value at `i` is a template with `${` or a literal joined with `+`."""
-    i = _skip_space(views.text, i)
+    i = skip_space(views.text, i)
     token = views.literal_at(i)
     if token is None:
         return False
     if token.kind == "template" and "${" in views.text[token.start : token.end]:
         return True
-    after = _skip_space(views.text, token.end)
+    after = skip_space(views.text, token.end)
     return views.text[after : after + 1] == "+"
-
-
-def _argument_after_comma(views: Views, i: int) -> int | None:
-    """Position of the second argument of the call whose `(` is at `i - 1`."""
-    depth = 0
-    for j in range(i, len(views.code)):
-        char = views.code[j]
-        if char in "([{":
-            depth += 1
-        elif char in ")]}":
-            if depth == 0:
-                return None
-            depth -= 1
-        elif char == "," and depth == 0:
-            return j + 1
-    return None
 
 
 # --- rules ------------------------------------------------------------------------------------
@@ -404,35 +347,6 @@ RESPONSE_CALL = re.compile(
 )
 #: A member chain such as `req.body.password`, not followed by a call.
 CHAIN = re.compile(r"(?<![\w$.])[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*(?![\w$])")
-#: The last word of a name that holds a secret: `password`, `accessToken`, `API_KEY`.
-SECRET_WORDS = frozenset(
-    {"password", "passwd", "pwd", "passphrase", "secret", "token", "apikey", "credential",
-     "credentials"}
-)  # fmt: skip
-SECRET_PAIRS = frozenset({("api", "key"), ("secret", "key"), ("private", "key"), ("access", "key")})
-WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
-
-
-def is_secret_name(name: str) -> bool:
-    """`password`, `accessToken`, `API_KEY`: yes. `passwordHash`, `tokenCount`: no."""
-    words = [w.casefold() for w in WORD.findall(name)]
-    if not words:
-        return False
-    return words[-1] in SECRET_WORDS or tuple(words[-2:]) in SECRET_PAIRS
-
-
-def _call_arguments(views: Views, i: int) -> tuple[int, int] | None:
-    """The span of the arguments of the call whose `(` is at `i - 1`."""
-    depth = 0
-    for j in range(i, len(views.code)):
-        char = views.code[j]
-        if char in "([{":
-            depth += 1
-        elif char in ")]}":
-            if depth == 0:
-                return i, j
-            depth -= 1
-    return None
 
 
 def _with_templates(views: Views, start: int, end: int) -> str:
@@ -518,41 +432,13 @@ FETCH_CALL = re.compile(
 FIXED_HOST = re.compile(r"""^\s*['"`][a-z][a-z0-9+.\-]*://[^/'"`$]+/""", re.IGNORECASE)
 
 
-def _first_argument(views: Views, start: int, end: int) -> int:
-    """Where the first argument of a call ends (its top-level comma, or `end`)."""
-    depth = 0
-    for j in range(start, end):
-        char = views.code[j]
-        if char in "([{":
-            depth += 1
-        elif char in ")]}":
-            depth -= 1
-        elif char == "," and depth == 0:
-            return j
-    return end
-
-
-def _blank_brackets(code: str) -> str:
-    """`FILES[req.params.id]`: a value used as a key picks from a fixed set, so it is blanked."""
-    out, depth = [], 0
-    for char in code:
-        if char == "[":
-            depth += 1
-        elif char == "]" and depth:
-            depth -= 1
-            out.append(" ")
-            continue
-        out.append(" " if depth and char != "\n" else char)
-    return "".join(out)
-
-
 def _input_names(views: Views) -> set[str]:
     """Variables declared from request input anywhere in the file: `const file =
     req.query.file`, `const { name } = req.body`. A checked value (`path.basename(...)`) is
     not input any more."""
     names: set[str] = set()
     for match in DECLARATION.finditer(_with_templates(views, 0, len(views.code))):
-        value = _blank_brackets(match.group("value"))
+        value = blank_brackets(match.group("value"))
         if not REQUEST_INPUT.search(value) or PATH_CHECK.search(value):
             continue
         if FIXED_HOST.match(views.text[match.start("value") : match.end("value")]):
@@ -602,7 +488,7 @@ def _checked_values(views: Views) -> set[str]:
         safe = (
             token is not None and _is_path_safe_allow_list(views.text[token.start : token.end])
         ) or (name is not None and name.group(1) in safe_names)
-        span = _call_arguments(views, match.end())
+        span = call_arguments(views, match.end())
         if safe and span:
             checked.add(re.sub(r"\s+", "", views.code[span[0] : span[1]]))
     return checked
@@ -613,7 +499,7 @@ def _carries_input(code: str, names: set[str], checked: set[str] = frozenset()) 
     """True if `code` holds request input, directly or through a variable from
     `_input_names`, outside of `[...]` keys. Values in `checked` (`_checked_values`) are
     not input any more."""
-    code = _blank_brackets(code)
+    code = blank_brackets(code)
     for value in checked:
         pattern = r"\s*\.\s*".join(re.escape(part) for part in value.split("."))
         code = re.sub(rf"(?<![\w$.]){pattern}(?![\w$])", " ", code)
@@ -629,7 +515,7 @@ class JavaScriptRulesDetector(Detector):
     # Correccion - Poll: el SQL armado con `+` o `+=` tambien se reporta, y `$${n}` (el numero
     # de un parametro) ya no cuenta como un valor dentro de la consulta
     def scan(self, source: SourceFile) -> list[Finding]:
-        views = Views.of(source.text)
+        views = Views.of(source.text, tokenize(source.text))
         line_starts = [0] + [m.end() for m in re.finditer("\n", source.text)]
         findings: list[Finding] = []
 
@@ -651,7 +537,7 @@ class JavaScriptRulesDetector(Detector):
         for match in HTML_CALL.finditer(code):
             value = match.end()
             if "insertAdjacentHTML" in match.group(0):
-                value = _argument_after_comma(views, match.end())
+                value = argument_after_comma(views, match.end())
                 if value is None:
                     continue
             if not _is_constant_value(views, value, "),") and not _sanitized(text, value):
@@ -682,18 +568,18 @@ class JavaScriptRulesDetector(Detector):
             report(TLS_RULE, match.start())
 
         for match in LOG_CALL.finditer(code):
-            span = _call_arguments(views, match.end())
+            span = call_arguments(views, match.end())
             if span and _shows_secret(views, *span):
                 report(LOG_SECRET_RULE, match.start())
         for match in RESPONSE_CALL.finditer(code):
-            span = _call_arguments(views, match.end())
+            span = call_arguments(views, match.end())
             if span and _sends_stack(views, *span):
                 report(STACK_RULE, match.start())
 
         inputs: set[str] | None = None
         checked: set[str] | None = None
         for match in FILE_CALL.finditer(code):
-            span = _call_arguments(views, match.end())
+            span = call_arguments(views, match.end())
             if span is None:
                 continue
             arguments = _with_templates(views, *span)
@@ -705,10 +591,10 @@ class JavaScriptRulesDetector(Detector):
                 report(PATH_RULE, match.start())
 
         for match in FETCH_CALL.finditer(code):
-            span = _call_arguments(views, match.end())
+            span = call_arguments(views, match.end())
             if span is None:
                 continue
-            start, end = span[0], _first_argument(views, *span)
+            start, end = span[0], first_argument_end(views, *span)
             if FIXED_HOST.match(text[start:end]):
                 continue
             inputs = _input_names(views) if inputs is None else inputs
@@ -788,14 +674,14 @@ def _concatenation(views: Views, i: int) -> tuple[str, bool]:
     should receive as a parameter."""
     words, has_value = "", False
     while True:
-        i = _skip_space(views.text, i)
+        i = skip_space(views.text, i)
         token = views.literal_at(i)
         if token is not None:
             body = views.text[token.start + 1 : token.end - 1]
             has_value |= token.kind == "template" and _has_value(body)
             words += body
             # `'?, '.repeat(n)`: a call on a constant text.
-            after = _skip_space(views.code, token.end)
+            after = skip_space(views.code, token.end)
             end = _part_end(views.code, after) if views.code[after : after + 1] == "." else after
         else:
             end = _part_end(views.code, i)
@@ -803,7 +689,7 @@ def _concatenation(views: Views, i: int) -> tuple[str, bool]:
                 return words, has_value
             has_value |= not _is_safe_part(views, i, end, words)
             words += " "
-        i = _skip_space(views.text, end)
+        i = skip_space(views.text, end)
         if views.text[i : i + 1] != "+" or views.text[i : i + 2] in {"++", "+="}:
             return words, has_value
         i += 1
@@ -824,7 +710,7 @@ def _concatenated_queries(views: Views) -> list[int]:
         words, has_value = _concatenation(views, token.start)
         if not _looks_like_sql(words):
             continue
-        joined = views.text[_skip_space(views.text, token.end) :][:1] == "+"
+        joined = views.text[skip_space(views.text, token.end) :][:1] == "+"
         if has_value and joined:
             found.append(token.start)
         name = QUERY_NAME.search(before)
@@ -836,7 +722,7 @@ def _concatenated_queries(views: Views) -> list[int]:
             rf"(?<![\w$.]){re.escape(name)}\s*(?:\+=|=\s*{re.escape(name)}\s*\+(?![+=]))"
         )
         for match in added.finditer(views.code):
-            start = _skip_space(views.text, match.end())
+            start = skip_space(views.text, match.end())
             # Another variable (`sql += where`) is usually a clause made of placeholders.
             if views.literal_at(start) and _concatenation(views, start)[1]:
                 found.append(match.start())
