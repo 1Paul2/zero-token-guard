@@ -227,9 +227,11 @@ zero-token-guard/
 │   ├── formatter.py      # compact messages, masking
 │   ├── detectors/
 │   │   ├── secrets.py
-│   │   ├── packages.py
-│   │   ├── python_rules.py
-│   │   └── js_rules.py
+│   │   ├── personal_data.py
+│   │   ├── common/       # what the rules of several languages share
+│   │   ├── python/       # one file for each family of rules
+│   │   ├── javascript/   # JavaScript and TypeScript, with the same families
+│   │   └── packages/     # invented packages and known vulnerabilities
 │   └── runner.py         # reads each file once, runs all detectors
 ├── tests/
 ├── examples/
