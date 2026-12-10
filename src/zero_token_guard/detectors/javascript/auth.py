@@ -5,6 +5,8 @@
 - ZTG-JS-012 A session token (JWT) of the request read without checking its signature
   (`jwt.decode` instead of `jwt.verify`), or accepted with the algorithm `none`.
 - ZTG-JS-013 A session token that does not expire. Medium severity.
+- ZTG-JS-018 A check of permissions that passes when it throws an error: the `catch` around
+  `verifyToken(...)` is empty and the function goes on, or it calls `next()` or returns `true`.
 """
 
 from __future__ import annotations
@@ -13,7 +15,11 @@ import re
 from collections.abc import Iterator
 
 from zero_token_guard.detectors.common.files import for_development
-from zero_token_guard.detectors.common.names import PROTOCOL_NAME, is_password_name
+from zero_token_guard.detectors.common.names import (
+    PROTOCOL_NAME,
+    is_password_name,
+    is_security_check,
+)
 from zero_token_guard.detectors.common.views import Views, call_arguments, split_values
 from zero_token_guard.detectors.javascript.imports import module_calls
 from zero_token_guard.detectors.javascript.request import carries_input, input_names
@@ -49,6 +55,23 @@ EXPIRY_RULE = js_rule(
     Severity.MEDIUM,
 )
 
+FAILS_OPEN_RULE = js_rule(
+    "ZTG-JS-018",
+    "Security check that passes when it fails",
+    "CWE-636",
+    "A10",
+    "deny the access in the catch: answer 401 or 403, return false, or throw the error again",
+    "Authorization_Cheat_Sheet",
+)
+
+TRY = re.compile(r"\btry\s*\{")
+CATCH = re.compile(r"\s*\}\s*catch\s*(?:\([^)]*\)\s*)?\{")
+CALL = re.compile(r"(?P<before>[^;{}]*?)(?<![\w$])(?P<name>[\w$]+)\s*\(")
+#: `verify(user);` alone: it says no with an error. In `ok = verify(user)` the value decides.
+ALONE = re.compile(r"\s*(?:await\s+)?(?:[\w$]+\s*\.\s*)*")
+PASSES = re.compile(r"\breturn\s+true\b|(?<![\w$.])next\s*\(\s*\)")
+LOG_LINE = re.compile(r"\s*(?:console|[\w$]*[lL]og(?:ger)?)\s*\.\s*\w+\s*\([^;]*\)\s*;?\s*")
+DENIES = re.compile(r"\s*(?:\}|throw\b|return\s*(?:;|\n|false\b|null\b))")
 #: Where a session token arrives.
 TOKEN_INPUT = re.compile(
     r"(?<![\w$.])(?:(?:req|request|ctx)\s*\.\s*(?:headers?|cookies|query|body|get)\b"
@@ -93,6 +116,8 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
     yield from _fast_hashes(views)
     yield from _session_tokens(views)
     if not for_development(views.path):
+        yield from _failed_checks(views)
+    if not for_development(views.path):
         for pattern, index, minimum in COSTS:
             for match in pattern.finditer(views.code):
                 span = call_arguments(views, match.end())
@@ -130,6 +155,27 @@ def _session_tokens(views: Views) -> Iterator[tuple[Rule, int]]:
             options = split_values(views, *span)[2:]
             if all(views.code.startswith("{", start) for start, _ in options):
                 yield EXPIRY_RULE, call.start()
+
+
+def _failed_checks(views: Views) -> Iterator[tuple[Rule, int]]:
+    for match in TRY.finditer(views.code):
+        tried = call_arguments(views, match.end())
+        caught = CATCH.match(views.code, tried[1]) if tried else None
+        handled = call_arguments(views, caught.end()) if caught else None
+        if tried is None or handled is None:
+            continue
+        calls = [
+            call for call in CALL.finditer(views.code, *tried) if is_security_check(call["name"])
+        ]
+        if not calls:
+            continue
+        handler = views.code[slice(*handled)]
+        # `req.user = null; next()` is a page that also works without a session.
+        passes = PASSES.search(handler) and not re.search(r"[\w$\]]\s*=(?![=>])", handler)
+        ignored = not handler.strip() or LOG_LINE.fullmatch(handler)
+        alone = any(ALONE.fullmatch(call["before"]) for call in calls)
+        if passes or (ignored and alone and not DENIES.match(views.code, handled[1] + 1)):
+            yield FAILS_OPEN_RULE, tried[1] + views.code[tried[1] :].index("catch")
 
 
 def _fast_hashes(views: Views) -> Iterator[tuple[Rule, int]]:

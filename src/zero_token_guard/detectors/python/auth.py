@@ -6,13 +6,20 @@
 - ZTG-PY-015 A session token (JWT) read without checking its signature, or with the algorithm
   `none`, in a file that never checks one.
 - ZTG-PY-016 A session token that does not expire. Medium severity.
+- ZTG-PY-022 A check of permissions that passes when it raises an error: the `except` around
+  `verify(user)` is empty and the function goes on, or it returns `True`. Other empty `except`
+  are the work of a linter.
 """
 
 from __future__ import annotations
 
 import ast
 
-from zero_token_guard.detectors.common.names import PROTOCOL_NAME, is_password_name
+from zero_token_guard.detectors.common.names import (
+    PROTOCOL_NAME,
+    is_password_name,
+    is_security_check,
+)
 from zero_token_guard.detectors.python.context import Context
 from zero_token_guard.detectors.python.nodes import is_constant, keyword_value, name_of
 from zero_token_guard.detectors.python.rule import python_rule
@@ -43,6 +50,15 @@ EXPIRY_RULE = python_rule(
     'add an "exp" date to the token, and do not turn off its check',
     "Session_Management_Cheat_Sheet",
     Severity.MEDIUM,
+)
+
+FAILS_OPEN_RULE = python_rule(
+    "ZTG-PY-022",
+    "Security check that passes when it fails",
+    "CWE-636",
+    "A10",
+    "deny the access in the except: return False, or let the error continue",
+    "Authorization_Cheat_Sheet",
 )
 
 #: Modules that read and write JWT (PyJWT and python-jose).
@@ -92,6 +108,52 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
             context.report(SIGNATURE_RULE, node)
         elif _without_expiry(_argument(node, 0, "payload"), context):
             context.report(EXPIRY_RULE, node)
+
+
+def check_try(node: ast.Try, after: list[ast.stmt], context: Context) -> None:
+    calls = [
+        child
+        for statement in node.body
+        for child in ast.walk(statement)
+        if isinstance(child, ast.Call) and is_security_check(name_of(child.func))
+    ]
+    if not calls or context.in_non_production_file():
+        return
+    # `verify(user)`, alone: it says no with an error. In `ok = verify(user)` the value decides.
+    alone = any(
+        isinstance(statement, ast.Expr)
+        and any(
+            call in (statement.value, getattr(statement.value, "value", None)) for call in calls
+        )
+        for statement in node.body
+    )
+    for handler in node.handlers:
+        if any(
+            isinstance(child, ast.Return) and is_constant(child.value, True)
+            for statement in handler.body
+            for child in ast.walk(statement)
+        ) or (alone and _does_nothing(handler.body) and _goes_on([*node.orelse, *after])):
+            context.report(FAILS_OPEN_RULE, handler)
+
+
+def _does_nothing(body: list[ast.stmt]) -> bool:
+    """`pass`, `...`, or only a message in the log."""
+    return all(
+        isinstance(statement, ast.Pass)
+        or isinstance(statement, ast.Expr)
+        and isinstance(statement.value, ast.Constant | ast.Call)
+        and name_of(getattr(statement.value, "func", statement)) not in {"abort", "exit", "fail"}
+        for statement in body
+    )
+
+
+def _goes_on(after: list[ast.stmt]) -> bool:
+    if not after or isinstance(after[0], ast.Raise):
+        return False
+    return not (
+        isinstance(after[0], ast.Return)
+        and (after[0].value is None or is_constant(after[0].value) and not after[0].value.value)
+    )
 
 
 def _is_jwt(node: ast.Call, context: Context) -> bool:

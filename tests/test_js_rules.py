@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 18)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 19)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -850,6 +850,46 @@ ARROW = (
 )
 def test_prototype_pollution(code, expected):
     assert ids(code + "\n") == expected
+
+
+# --- ZTG-JS-018 checks that pass when they fail (#148) --------------------------------------
+
+
+def guard(check, handler, after="next();"):
+    return (
+        "function requireUser(req, res, next) {\n"
+        f"  try {{\n    {check}\n  }} catch (e) {{\n    {handler}\n  }}\n  {after}\n}}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        guard("verifyToken(req.token);", ""),
+        guard("await auth.checkPermission(req.user);", "console.error(e);"),
+        guard("verifyToken(req.token);", "return next();", "return next();"),
+        guard("const ok = authorize(req.user);", "return true;", "return false;"),
+    ],
+)
+def test_check_that_passes_when_it_fails(code):
+    assert ids(code) == ["ZTG-JS-018"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        guard("verifyToken(req.token);", "return res.sendStatus(401);"),
+        guard("verifyToken(req.token);", "next(e);", ""),
+        guard("verifyToken(req.token);", "throw e;"),
+        guard("verifyToken(req.token);", "", "return false;"),
+        guard("verifyToken(req.token);", "", "throw new Error('no');"),
+        guard("req.user = verifyToken(req.token);", "req.user = null; return next();"),
+        guard("const ok = verifyToken(req.token);", "", "use(ok);"),
+        guard("cache.clear();", ""),  # not a check
+    ],
+)
+def test_checks_that_deny(code):
+    assert ids(code) == []
 
 
 def test_hook_end_to_end(tmp_path):

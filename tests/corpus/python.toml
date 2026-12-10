@@ -878,7 +878,6 @@ def delete_user(user_id):
 [[case]]
 cwe = "CWE-636"
 name = "permission check that passes when it fails"
-gap = 148
 vulnerable = '''
 def check_permission(user, document):
     try:

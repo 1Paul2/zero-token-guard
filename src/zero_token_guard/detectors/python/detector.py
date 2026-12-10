@@ -29,6 +29,7 @@ RETURN_CHECKS = _checks("check_return")
 DEFINITION_CHECKS = _checks("check_definition")
 ASSIGNMENT_CHECKS = _checks("check_assignment")
 MODULE_CHECKS = _checks("check_module")
+TRY_CHECKS = _checks("check_try")
 
 
 class _Visitor(ast.NodeVisitor):
@@ -90,6 +91,14 @@ class _Visitor(ast.NodeVisitor):
         name, owner = name_of(node.func), owner_of(node.func)
         for check in CALL_CHECKS:
             check(node, name, owner, self.context)
+
+    def generic_visit(self, node: ast.AST) -> None:
+        super().generic_visit(node)
+        body = getattr(node, "body", None)
+        for index, statement in enumerate(body if isinstance(body, list) else ()):
+            if isinstance(statement, ast.Try):
+                for check in TRY_CHECKS:
+                    check(statement, body[index + 1 :], self.context)
 
     def visit_Return(self, node: ast.Return) -> None:
         self.generic_visit(node)

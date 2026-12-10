@@ -35,3 +35,17 @@ def is_password_name(name: str) -> bool:
     while len(words) > 1 and words[-1] in FORMAT_WORDS:
         words.pop()
     return bool(words) and words[-1] in PASSWORD_WORDS
+
+
+#: Functions that decide if someone may go on: `verify_token`, `checkPermission`, `authorize`.
+SECURITY_CHECK = re.compile(
+    r"_?(?:verify(?:_?(?:token|signature|session|jwt|permissions?|access|password|user|request"
+    r"|webhook|credentials))?|authenticate\w*|authori[sz]e\w*"
+    r"|(?:check|validate|require|ensure)_?(?:permissions?|access|auth|login|tokens?|signature"
+    r"|session|jwt|roles?|admin|password|credentials)\w*)",
+    re.IGNORECASE,
+)
+
+
+def is_security_check(name: str) -> bool:
+    return SECURITY_CHECK.fullmatch(name) is not None

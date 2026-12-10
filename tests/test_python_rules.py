@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 22)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 23)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -827,6 +827,50 @@ def test_ai_models(code, expected):
 )
 def test_regular_expression_from_input(code, expected):
     assert ids(code) == expected
+
+
+# --- ZTG-PY-022 checks that pass when they fail (#148) --------------------------------------
+
+
+def guard(check, handler, after="return True", errors="Exception"):
+    lines = f"try:\n    {check}\nexcept {errors}:\n    {handler}\n{after}"
+    return "def allowed(user):\n" + "".join(f"    {line}\n" for line in lines.splitlines())
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        guard("verify(user)", "pass"),
+        guard("check_permission(user)", "logger.warning('no permission')"),
+        guard("await auth.verify_token(user.token)", "...", "return load(user)"),
+        guard("verify(user)", "return True", "return False"),
+        guard("ok = authenticate(user)", "return True", "return ok"),
+    ],
+)
+def test_check_that_passes_when_it_fails(code):
+    assert ids(code.replace("def", "async def"), "app.py") == ["ZTG-PY-022"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        guard("verify(user)", "return False"),
+        guard("verify(user)", "raise Forbidden()"),
+        guard("verify(user)", "abort(403)"),
+        guard("verify(user)", "pass", "return False"),
+        guard("verify(user)", "pass", "raise Forbidden()"),
+        guard("ok = verify(user)", "ok = False", "return ok"),
+        guard("return verify(user)", "pass", "return None"),
+        guard("cache.clear()", "pass"),  # not a check
+        guard("validate_email(user.email)", "pass"),
+    ],
+)
+def test_checks_that_deny(code):
+    assert ids(code, "app.py") == []
+
+
+def test_ignored_check_is_normal_in_tests():
+    assert ids(guard("verify(user)", "pass"), "tests/test_login.py") == []
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

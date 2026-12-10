@@ -326,7 +326,7 @@ pairs of vulnerable and safe programs.
 | A07 Authentication Failures | Covered | [27 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×2, ZTG-SEC ×23 |
 | A08 Software or Data Integrity Failures | Covered | [ZTG-JS-017](docs/rules.md#ztg-js-017-prototype-pollution), [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization), [ZTG-PY-019](docs/rules.md#ztg-py-019-ai-model-that-can-run-code-when-it-is-loaded), [ZTG-PY-020](docs/rules.md#ztg-py-020-ai-model-that-brings-its-own-program) |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
-| A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client) |
+| A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-JS-018](docs/rules.md#ztg-js-018-security-check-that-passes-when-it-fails), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client), [ZTG-PY-022](docs/rules.md#ztg-py-022-security-check-that-passes-when-it-fails) |
 
 **[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 10 of 25 covered; the other 15 cannot be found reliably by reading Python or JavaScript code (the reason is in the table).
 
