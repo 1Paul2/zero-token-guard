@@ -166,6 +166,7 @@ def main(
         active = config.detectors() if detectors is None else detectors
         files = accepted(paths, env, config)
         result = scan_files(files[:MAX_FILES], active, start + time_budget)
+        _remember_failures(result.errors, env)
         if len(files) > MAX_FILES:
             result.errors.append(f"{len(files) - MAX_FILES} more changed files")
         # The threshold comes first, so findings below it never use up the repeat limit.
@@ -186,12 +187,28 @@ def main(
         warnings = [config.warning()] if config.problems else []
         if result.errors:
             warnings.append(f"some checks did not run ({', '.join(result.errors)})")
+        if result.broken:
+            # Normal while a file is half written, so Claude is not told: it costs no tokens.
+            warnings.append(f"syntax error in {len(result.broken)} file(s), checked in part")
         if warnings:
             _warn(out, "; ".join(warnings))
         return EXIT_OK
     except Exception as exc:  # never break the user's session
+        _remember_failures([f"hook: {type(exc).__name__}"], env)
         _warn(out, f"internal error ({type(exc).__name__}), the edit was not scanned")
         return EXIT_OK
+
+
+def _remember_failures(errors: Sequence[str], env: Mapping[str, str] | None) -> None:
+    """Keep them for `doctor`, the only place where the user can see them. Never raises."""
+    if not errors:
+        return
+    try:
+        from zero_token_guard.failures import record
+
+        record(errors, env)
+    except Exception:
+        pass
 
 
 def _before_command(

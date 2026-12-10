@@ -209,6 +209,8 @@ The exit code is 1 when there is at least one `WARN`, so you can use it in scrip
 | `Claude Code hook` | `not installed` | Run `zero-token-guard install` (this project) or `install --global` (every project). |
 | `Claude Code hook` | `installed in this project and globally` | It runs twice after each edit. Keep one: `zero-token-guard uninstall` removes the project one. |
 | `Claude Code hook` | `the program it runs was not found` | The program moved, for example a virtual environment was deleted. Run `uninstall`, then `install` again, with the same `--global` flag if you used it. |
+| `Claude Code hook` | `disableAllHooks is on` | Claude Code runs no hook while this setting is on. Remove it from the file the line names. A policy of your organization can do the same, and `doctor` does not see it. |
+| `hook test` | `a file with a known problem was not reported` | The hook is in the settings and does not work. Reinstall the tool, and run `doctor` again. |
 | `Claude Code hook` | an error about the settings file | The file is not valid JSON. Fix it (the message names it), then run `doctor` again. |
 | `config` | a setting with a wrong value | The setting keeps its default. Fix the line the warning names. |
 | `detectors` | `all turned off` | Nothing is checked. Remove `[detectors]` from the config file. |
@@ -220,7 +222,8 @@ The exit code is 1 when there is at least one `WARN`, so you can use it in scrip
 You edit a file with a known problem and the model says nothing about it. Check, in order:
 
 1. **Run `zero-token-guard doctor`.** It shows whether the hook is installed, where, and
-   whether the program it runs still exists.
+   whether it works: it runs the hook on a file with a known problem. The line `failed checks`
+   appears when a check failed or ran out of time in the last 7 days.
 2. **Restart the Claude Code session.** Claude Code usually notices changes to its settings
    files, but not always. A new session always reads them.
 3. **Accept the workspace trust dialog.** In interactive sessions, Claude Code runs no hooks
@@ -262,6 +265,11 @@ The hook only reports what it should, so silence usually has a reason:
 - **The file was skipped.** Files are not scanned when they are in an excluded folder
   (`node_modules`, `.venv`, `dist`, `build`, `.git` and similar), match `ignore` in the config,
   are larger than `max_file_size` (1 MB by default), or are binary.
+- The line has a Python syntax error, or syntax that is newer than the Python that runs the hook.
+  The code around that line is not checked, and the rest of the file is. `zero-token-guard scan`
+  says which line it is. The hook does not mention it to Claude, since a half-written file is
+  normal. If the broken line is the one that makes the code safe, such as the one that gives a
+  fixed value to a variable, the next lines may be reported until it is fixed.
 - **A `ztg-ignore` comment** on the line or the line above names that rule.
 - **There is no rule for it.** The hook checks common, well-known mistakes, not everything.
   [rules.md](rules.md) lists what is checked.

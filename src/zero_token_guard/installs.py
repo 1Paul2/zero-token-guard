@@ -672,6 +672,7 @@ def refusal(
 
     from zero_token_guard.config import load_config
     from zero_token_guard.findings import at_least
+    from zero_token_guard.formatter import one_line
     from zero_token_guard.suppress import ignored_ids
 
     if config is None:
@@ -688,7 +689,10 @@ def refusal(
     count = len(findings)
     lines = [f"zero-token-guard found {count} problem{'' if count == 1 else 's'}:"]
     # The message of these rules holds only the package, which is in Claude's own command.
-    lines += [f"{f.rule_id} {f.message} ({f.cwe})  {f.fix_hint}" for f in findings[:MAX_SHOWN]]
+    lines += [
+        one_line(f"{f.rule_id} {f.message} ({f.cwe})") + f"  {one_line(f.fix_hint)}"
+        for f in findings[:MAX_SHOWN]
+    ]
     if count > MAX_SHOWN:
         lines.append(f"+{count - MAX_SHOWN} more")
     rules = ", ".join(sorted({finding.rule_id for finding in findings}))

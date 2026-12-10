@@ -25,14 +25,21 @@ class SourceFile:
     def __init__(self, path: Path, text: str) -> None:
         self.path = path
         self.text = text
+        #: The first line that Python could not read, once a detector asked for the syntax tree.
+        #: The code around it was not checked.
+        self.broken_line: int | None = None
 
     @cached_property
     def lines(self) -> list[str]:
         return self.text.splitlines()
 
+    # Correccion - Poll: un error de sintaxis ya no deja sin revisar el resto del archivo
     @cached_property
     def python_ast(self) -> ast.Module | None:
-        """The parsed Python module, or None if this is not Python or does not parse."""
+        """The parsed Python module, or None if this is not Python or cannot be read at all.
+
+        With a syntax error it is the module without the statements that fail, and `broken_line`
+        says where the first one is (partial_python.py)."""
         if self.path.suffix.casefold() not in PYTHON_EXTENSIONS:
             return None
         try:
@@ -40,8 +47,15 @@ class SourceFile:
             # Claude Code shows to Claude: keep them silent.
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                return ast.parse(self.text, filename=str(self.path))
-        except (SyntaxError, ValueError, RecursionError, MemoryError):
+                try:
+                    return ast.parse(self.text, filename=str(self.path))
+                except SyntaxError as error:
+                    from zero_token_guard.detectors.partial_python import parse_rest
+
+                    self.broken_line = error.lineno or 1
+                    return parse_rest(self.text, error)
+        except (ValueError, RecursionError, MemoryError):
+            self.broken_line = self.broken_line or 1
             return None
 
 

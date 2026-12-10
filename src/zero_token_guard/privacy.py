@@ -5,7 +5,8 @@ Rules for the whole project:
 - The message sent to Claude never includes matched values (see `formatter.py`).
 - Warnings name a check and an error type, never an error message (see `hook.py`).
 - Caches store hashes, and the paths of changed files inside the project, never code (see
-  `session.py`).
+  `session.py`). The record of failed checks has only dates, names and error types
+  (`failures.py`).
 - No user code ever leaves the machine. The only network traffic allowed is package names
   (and versions) sent to public registries, and only from the modules listed in
   `NETWORK_MODULES`; a test enforces it.

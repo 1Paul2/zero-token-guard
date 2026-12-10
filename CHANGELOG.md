@@ -25,10 +25,13 @@ The first version people can install and use (`pip install zero-token-guard`).
   (`review_at_end = false` turns it off).
 - It never breaks the session: internal errors, broken config files and checks that run out
   of time end with exit 0, and the hook keeps within its time budget (5 seconds by default).
+- A Python file with a syntax error is checked except for the code around the error, and `scan`
+  says which files could not be checked completely.
 - The same finding is reported at most twice per session, findings below `high` are not
   reported by default, and `ztg-ignore: <rule or CWE>` comments accept a risk on one line.
 - Files that are binary or too large, and folders such as `node_modules`, `.venv` and
-  `dist`, are skipped; `ignore` in the config file skips any other path.
+  `dist`, are skipped; `ignore` in the config file skips any other path. Files in UTF-16, as
+  Windows PowerShell 5.1 writes them, are scanned like those in UTF-8.
 - About 0.2 seconds per edit on a normal file ([docs/performance.md](docs/performance.md)).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
@@ -65,12 +68,15 @@ The first version people can install and use (`pip install zero-token-guard`).
 - `scan`: the same checks on demand or in CI (`--staged`, `--min-severity`), with exit codes
   for CI.
 - `doctor`: checks the installation, the config file, the network checks and the commit
-  email, with a one-line fix for each warning.
+  email, with a one-line fix for each warning. It runs the installed hook on a file with a known
+  problem, and says when hooks are turned off or a check failed in the last days.
 - `.zero-token-guard.toml`: severity threshold, message size, file size limit, time budget,
   repeat limit, review at the end, ignored paths, detectors on or off, allowed public addresses.
 
 ### Privacy
 
+- The message for Claude never has your code. File names are shown in one line, with line
+  breaks and invisible characters escaped, so a name cannot add instructions of its own.
 - Your code never leaves your machine. The only network traffic is package names (and pinned
   versions) sent to PyPI, npm and OSV; both detectors that use the network can be turned off.
 - Only small caches are written, in the user cache folder: hashes of findings already

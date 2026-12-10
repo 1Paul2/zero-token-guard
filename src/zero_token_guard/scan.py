@@ -13,6 +13,9 @@ no time budget. The config file (#22) still applies: ignored paths, size limit, 
 
 With --staged it also runs the commit email check (#29): by default it only warns.
 
+A Python file with a syntax error is checked except for the code around the error, and the scan
+says so (#194).
+
 Exit codes: 0 = clean, 1 = findings (or a commit email blocked by the config file), 2 = the
 scan could not run (bad arguments, not a git repository for --staged).
 """
@@ -20,6 +23,7 @@ scan could not run (bad arguments, not a git repository for --staged).
 from __future__ import annotations
 
 import os
+import platform
 import subprocess
 import sys
 from collections.abc import Iterable, Mapping, Sequence
@@ -31,7 +35,7 @@ from zero_token_guard.config import Config, load_config
 from zero_token_guard.detectors import Detector, SourceFile
 from zero_token_guard.filters import SKIP_DIRS, FileFilter
 from zero_token_guard.findings import Finding, Severity, at_least
-from zero_token_guard.formatter import format_findings
+from zero_token_guard.formatter import display_path, format_findings
 from zero_token_guard.runner import ScanResult, decode_source, scan_file, scan_source
 
 EXIT_CLEAN = 0
@@ -40,6 +44,9 @@ EXIT_ERROR = 2
 
 #: Git commands get this long; `git` is local, so this only guards against a hung process.
 GIT_TIMEOUT = 30
+
+#: At most this many files with a syntax error are listed.
+MAX_BROKEN = 10
 
 
 class ScanError(Exception):
@@ -95,6 +102,7 @@ def staged_sources(root: Path, file_filter: FileFilter) -> list[SourceFile]:
     return sources
 
 
+# Correccion - Poll: ya no se dice "no problems found" de un archivo que no se pudo leer
 def run_scan(
     paths: Sequence[str],
     staged: bool = False,
@@ -136,6 +144,8 @@ def run_scan(
         err.write(f"zero-token-guard: {config.warning()}\n")
     if result.errors:
         err.write(f"zero-token-guard: some checks did not run ({', '.join(result.errors)})\n")
+    if result.broken:
+        err.write(_broken_files(result.broken, root))
     if email is not None and email.message:
         err.write(email.message)
     # A warning never stops the commit; only mode = "block" in the config file does.
@@ -144,12 +154,28 @@ def run_scan(
     if not findings:
         if blocked:
             return EXIT_FINDINGS
-        out.write("zero-token-guard: no problems found\n")
+        complete = not (result.errors or result.broken)
+        where = "" if complete else " in the code that was checked"
+        out.write(f"zero-token-guard: no problems found{where}\n")
         return EXIT_CLEAN
     out.write(format_findings(findings, root=root, limit=None, show_severity=True))
     return EXIT_FINDINGS
 
 
+def _broken_files(broken: Sequence[tuple[Path, int]], root: Path) -> str:
+    """One line for each Python file that could only be checked in part."""
+    python = ".".join(platform.python_version_tuple()[:2])
+    lines = [
+        f"zero-token-guard: {display_path(path, root)}:{line}  Python {python} cannot read this "
+        "line (syntax error), so the code around it was not checked"
+        for path, line in broken[:MAX_BROKEN]
+    ]
+    if len(broken) > MAX_BROKEN:
+        lines.append(f"zero-token-guard: +{len(broken) - MAX_BROKEN} more files like these")
+    return "\n".join(lines) + "\n"
+
+
 def _add(total: ScanResult, result: ScanResult) -> None:
     total.findings.extend(result.findings)
     total.errors.extend(result.errors)
+    total.broken.extend(result.broken)
