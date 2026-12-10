@@ -51,7 +51,7 @@ from zero_token_guard.detectors import (
 )
 from zero_token_guard.filters import DEFAULT_MAX_BYTES
 from zero_token_guard.findings import DEFAULT_MIN_SEVERITY, Severity
-from zero_token_guard.formatter import DEFAULT_MAX_FINDINGS
+from zero_token_guard.formatter import DEFAULT_MAX_FINDINGS, one_line
 from zero_token_guard.limits import DEFAULT_TIME_BUDGET, HOOK_TIMEOUT
 from zero_token_guard.session import DEFAULT_REPEAT_LIMIT
 
@@ -114,7 +114,7 @@ class Config:
         if not self.problems:
             return ""
         name = self.path.name if self.path else CONFIG_NAME
-        return f"{name}: {'; '.join(self.problems)} (defaults used)"
+        return one_line(f"{name}: {'; '.join(self.problems)} (defaults used)")
 
 
 def find_config(project_root: Path, env: Mapping[str, str] | None = None) -> Path | None:

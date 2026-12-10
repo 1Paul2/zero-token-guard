@@ -45,6 +45,7 @@ def is_ignored(finding: Finding, lines: Sequence[str]) -> bool:
     return False
 
 
+# Correccion - Poll: un nombre de Linux que no es UTF-8 ya no detiene la revision
 def fingerprint(finding: Finding, lines: Sequence[str]) -> str:
     """A stable ID for "this problem in this file", independent of the line number.
 
@@ -52,7 +53,8 @@ def fingerprint(finding: Finding, lines: Sequence[str]) -> str:
     """
     text = lines[finding.line - 1] if 1 <= finding.line <= len(lines) else ""
     parts = (finding.rule_id, os.path.normcase(str(finding.file)), " ".join(text.split()))
-    return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()
+    # A Linux file name that is not valid UTF-8 cannot be encoded as it is.
+    return hashlib.sha256("\0".join(parts).encode("utf-8", "backslashreplace")).hexdigest()
 
 
 def finalize(findings: Iterable[Finding], lines: Sequence[str]) -> list[Finding]:

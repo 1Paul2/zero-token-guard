@@ -10,6 +10,9 @@ where the problem is and how to fix it:
 The message is built only from the rule's fixed text (ID, title, CWE, fix hint) and the
 location. It never includes `Finding.message` or the matched code, so it cannot contain a
 secret or personal data found in the file.
+
+The name of the file is the only text in it that somebody else chose. The agent trusts this
+message, so a name must not be able to add lines to it or hide characters: see `one_line`.
 """
 
 from __future__ import annotations
@@ -20,6 +23,9 @@ from pathlib import Path
 from zero_token_guard.findings import Finding
 
 DEFAULT_MAX_FINDINGS = 5
+
+#: A longer path is cut at the start: its end has the name of the file.
+MAX_PATH_LENGTH = 200
 
 
 def format_findings(
@@ -51,26 +57,38 @@ def format_findings(
 
 def format_finding(finding: Finding, root: Path | None = None, show_severity: bool = False) -> str:
     """One line: `file:line  RULE-ID title (CWE-XX)  fix hint`."""
-    rule = _one_line(f"{finding.rule_id} {finding.title}")
+    rule = one_line(f"{finding.rule_id} {finding.title}")
     if show_severity:
         rule = f"[{finding.severity}] {rule}"
     if finding.cwe:
-        rule += f" ({_one_line(finding.cwe)})"
+        rule += f" ({one_line(finding.cwe)})"
     line = f"{display_path(finding.file, root)}:{finding.line}  {rule}"
-    hint = _one_line(finding.fix_hint)
+    hint = one_line(finding.fix_hint)
     return f"{line}  {hint}" if hint else line
 
 
+# Correccion - Poll: el nombre de un archivo ya no puede agregar lineas al mensaje
 def display_path(path: Path, root: Path | None = None) -> str:
-    """The path relative to the project root when possible, always with forward slashes."""
+    """The path relative to the project root when possible, always with forward slashes, in one
+    line and with a limited length."""
     if root is not None:
         try:
-            return path.relative_to(root).as_posix()
+            path = path.relative_to(root)
         except ValueError:
             pass
-    return path.as_posix()
+    shown = visible(path.as_posix())
+    return shown if len(shown) <= MAX_PATH_LENGTH else "..." + shown[3 - MAX_PATH_LENGTH :]
 
 
-def _one_line(text: str) -> str:
-    """Collapse whitespace so a rule's text can never break the one-line-per-finding format."""
-    return " ".join(text.split())
+def one_line(text: str) -> str:
+    """`text` in one line, so it can never break the one-line-per-finding format."""
+    return visible(" ".join(text.split()))
+
+
+def visible(text: str) -> str:
+    """`text` with every character that is not printable written as an escape (`\\n`, `\\x1b`,
+    `\\u202e`): line breaks, terminal codes, marks that change the direction of the text, and
+    the bytes of a Linux file name that are not valid UTF-8, which cannot be written as they are."""
+    if text.isprintable():
+        return text
+    return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in text)

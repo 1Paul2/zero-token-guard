@@ -74,6 +74,8 @@ The first version people can install and use (`pip install zero-token-guard`).
 
 ### Privacy
 
+- The message for Claude never has your code. File names are shown in one line, with line
+  breaks and invisible characters escaped, so a name cannot add instructions of its own.
 - Your code never leaves your machine. The only network traffic is package names (and pinned
   versions) sent to PyPI, npm and OSV; both detectors that use the network can be turned off.
 - Only small caches are written, in the user cache folder: hashes of findings already
