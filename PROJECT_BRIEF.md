@@ -257,11 +257,8 @@ zero-token-guard/
 7. Future — full OWASP Top 10 and CWE Top 25, own vulnerable-dependency checker (OSV),
    other agents
 
-The full list of 49 unassigned tasks is in `.github/backlog/zero-token-guard-issues.md`.
-`.github/backlog/create_issues.py` turns it into real GitHub milestones, labels and issues, in
-order. GitHub issue numbers match the backlog numbers only on a repo with no previous issues or
-pull requests; the script refuses to run on a repo that already has them (unless `--force`), stops at the first
-error and prints the real mapping. **Always use the real GitHub number in `Closes #N`.**
+The tasks are in the [issues](https://github.com/1Paul2/zero-token-guard/issues) of the
+repository. The first 49 came from this plan.
 
 ## 12. Instructions for the AI assistant working on this repo
 
