@@ -177,3 +177,17 @@ def test_hook_reports_personal_data_without_printing_it(tmp_path):
     assert code == 2
     assert message.splitlines()[1].startswith("settings.py:1  ZTG-PII-001 Personal email address")
     assert PERSONAL_EMAIL not in message
+
+
+# --- decorators inside a string -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("decorator", ["@app.get", "@app.route", "@router.post"])
+def test_decorator_after_a_line_break_is_not_an_email(decorator):
+    assert scan(f"code = 'app = FastAPI()\\n\\n{decorator}(1)'\n") == []
+
+
+def test_email_after_a_line_break_is_still_found():
+    email = "ana.mora" + "@" + "gmail.com"
+    assert [f.rule_id for f in scan(f"text = 'Write to:\\n{email}'\n")] == ["ZTG-PII-001"]
+    assert [f.rule_id for f in scan(f"user = r'OFFICE\\{email}'\n")] == ["ZTG-PII-001"]
