@@ -3,8 +3,8 @@ JS/TS rules)."""
 
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.detectors.javascript.detector import JavaScriptRulesDetector
-from zero_token_guard.detectors.osv import VulnerabilitiesDetector
-from zero_token_guard.detectors.packages import PackagesDetector
+from zero_token_guard.detectors.packages.osv import VulnerabilitiesDetector
+from zero_token_guard.detectors.packages.registry import PackagesDetector
 from zero_token_guard.detectors.personal_data import PersonalDataDetector
 from zero_token_guard.detectors.python.detector import PythonRulesDetector
 from zero_token_guard.detectors.secrets import SecretsDetector

@@ -11,8 +11,9 @@ import pytest
 
 from conftest import FakeOsv
 from zero_token_guard.config import parse_config
-from zero_token_guard.detectors import SourceFile, VulnerabilitiesDetector, default_detectors, osv
-from zero_token_guard.detectors.osv import (
+from zero_token_guard.detectors import SourceFile, VulnerabilitiesDetector, default_detectors
+from zero_token_guard.detectors.packages import osv
+from zero_token_guard.detectors.packages.osv import (
     CACHE_TTL,
     OSV_URL,
     OsvDatabase,
