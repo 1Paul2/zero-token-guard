@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 12)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 13)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -304,6 +304,76 @@ def test_secret_name_words():
         assert is_secret_name(name), name
     for name in ["passwordHash", "token_count", "tokens", "keyboard", "secretary", "monkey"]:
         assert not is_secret_name(name), name
+
+
+# --- ZTG-PY-012 HTML with request data (#128) -----------------------------------------------
+
+
+def flask_view(body, route="/hi", signature=""):
+    lines = "\n".join("    " + line for line in body.splitlines())
+    return (
+        "from flask import Flask, request, make_response\nfrom markupsafe import Markup, escape\n"
+        f"app = Flask(__name__)\n\n@app.route('{route}')\ndef hi({signature}):\n{lines}\n"
+    )
+
+
+def django_view(body):
+    return f"from django.http import HttpResponse\n\ndef show(request):\n    {body}\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        flask_view("name = request.args.get('name')\nreturn f'<h1>Hi {name}</h1>'"),
+        flask_view("return '<h1>Hi ' + request.args['name'] + '</h1>'"),
+        flask_view("return '<h1>Hi %s</h1>' % request.args['name'], 404"),
+        flask_view("return '<h1>Hi {}</h1>'.format(request.args['name'])"),
+        flask_view("page = '<h1>Hi '\npage += request.form['name']\nreturn page"),
+        flask_view("return f'<h1>Hi {name}</h1>'", "/hi/<name>", "name"),
+        flask_view("return make_response(f\"<p>{request.args['q']}</p>\")"),
+        flask_view("text = Markup('<b>' + request.args['q'] + '</b>')"),
+        django_view("return HttpResponse('<b>' + request.GET['q'] + '</b>')"),
+        django_view("return HttpResponse(request.GET['q'])"),
+        django_view("return mark_safe('<b>%s</b>' % request.GET.get('q'))"),
+        "from fastapi import FastAPI\nfrom fastapi.responses import HTMLResponse\n"
+        "app = FastAPI()\n\n"
+        "@app.get('/hi/{name}', response_class=HTMLResponse)\ndef hi(name: str):\n"
+        "    return f'<h1>Hi {name}</h1>'\n",
+        "import jinja2\nfrom flask import Flask\nenv = jinja2.Environment(autoescape=False)\n",
+        "from fastapi import FastAPI\nfrom jinja2 import Environment\nenv = Environment()\n",
+        "from flask import Flask\napp = Flask(__name__)\napp.jinja_env.autoescape = False\n",
+    ],
+)
+def test_html_with_request_data(code):
+    assert ids(code) == ["ZTG-PY-012"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        flask_view("return '<h1>Hi</h1>'"),
+        flask_view("return f\"<h1>Hi {escape(request.args['name'])}</h1>\""),
+        flask_view("name = escape(request.args['name'])\nreturn f'<h1>Hi {name}</h1>'"),
+        flask_view("return f'<h1>{title}</h1>'"),  # not from the request
+        flask_view("return {'name': request.args['name']}"),  # JSON
+        flask_view("return f'<h1>Post {number}</h1>'", "/post/<int:number>", "number"),
+        flask_view("return f'<h1>Post {number}</h1>'", "/post/<number>", "number: int"),
+        flask_view("return make_response(request.get_json())"),
+        flask_view("return render_template('hi.html', name=request.args['name'])"),
+        django_view("return HttpResponse('ok')"),
+        django_view("return HttpResponse(request.GET['q'], content_type='text/plain')"),
+        django_view("return format_html('<b>{}</b>', request.GET['q'])"),
+        "def label(name):\n    return f'<b>{name}</b>'\n",  # not a view
+        "from fastapi import FastAPI\napp = FastAPI()\n\n@app.get('/hi/{name}')\n"
+        "def hi(name: str):\n    return f'<h1>Hi {name}</h1>'\n",  # sent as JSON
+        "from jinja2 import Environment\nenv = Environment()\n",  # it may write code, not HTML
+        "from flask import Flask\nfrom jinja2 import Environment\n"
+        "env = Environment(autoescape=True)\n",
+        "from flask import Flask\nfrom jinja2 import Environment\nenv = Environment(**options)\n",
+    ],
+)
+def test_safe_html_not_reported(code):
+    assert ids(code) == []
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

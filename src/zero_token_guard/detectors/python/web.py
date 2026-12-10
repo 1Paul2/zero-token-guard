@@ -96,7 +96,7 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
 
     if (
         name == "run"
-        and context.uses_flask
+        and "flask" in context.modules
         and owner not in OTHER_RUNNERS
         and is_on(keyword_value(node, "debug"))
     ):

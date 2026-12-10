@@ -106,6 +106,7 @@ The rules are in `src/zero_token_guard/detectors/`, one folder for each language
 each family of weaknesses:
 
 - `injection.py`: input that runs as code, as a query or as a command (`sql.py` in JavaScript).
+- `html.py`: HTML written by a Python program (in JavaScript it is in `web.py`).
 - `web.py`: what a web application shows, opens and fetches, and how it is configured.
 - `crypto.py`: encryption and certificates.
 - `leaks.py`: secrets and error details that end up in logs or answers.

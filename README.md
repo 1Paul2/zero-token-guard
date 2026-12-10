@@ -321,7 +321,7 @@ pairs of vulnerable and safe programs.
 | A02 Security Misconfiguration | Covered | [ZTG-PY-006](docs/rules.md#ztg-py-006-debug-mode-hardcoded-on) |
 | A03 Software Supply Chain Failures | Covered | [ZTG-PKG-001](docs/rules.md#ztg-pkg-001-package-does-not-exist), [ZTG-PKG-002](docs/rules.md#ztg-pkg-002-package-is-very-new), [ZTG-PKG-003](docs/rules.md#ztg-pkg-003-name-close-to-a-popular-package), [ZTG-PKG-004](docs/rules.md#ztg-pkg-004-dependency-version-has-known-vulnerabilities) |
 | A04 Cryptographic Failures | Covered | [ZTG-SEC-010](docs/rules.md#ztg-sec-010-private-key) |
-| A05 Injection | Covered | [8 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×3 |
+| A05 Injection | Covered | [9 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×4 |
 | A06 Insecure Design | Out of scope | A flaw in the plan of the app (threat model, business limits), not in a line |
 | A07 Authentication Failures | Covered | [23 rules](docs/rules.md): ZTG-JS ×1, ZTG-PY ×1, ZTG-SEC ×21 |
 | A08 Software or Data Integrity Failures | Covered | [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization) |
@@ -332,7 +332,7 @@ pairs of vulnerable and safe programs.
 
 | # | Weakness | Status | Rules or reason |
 |---|---|---|---|
-| 1 | CWE-79 Cross-site scripting | Covered | [ZTG-JS-002](docs/rules.md#ztg-js-002-cross-site-scripting-html-from-variables), [ZTG-JS-010](docs/rules.md#ztg-js-010-link-to-an-address-written-by-a-user) |
+| 1 | CWE-79 Cross-site scripting | Covered | [ZTG-JS-002](docs/rules.md#ztg-js-002-cross-site-scripting-html-from-variables), [ZTG-JS-010](docs/rules.md#ztg-js-010-link-to-an-address-written-by-a-user), [ZTG-PY-012](docs/rules.md#ztg-py-012-cross-site-scripting-html-with-request-data) |
 | 2 | CWE-89 SQL injection | Covered | [ZTG-JS-004](docs/rules.md#ztg-js-004-sql-injection), [ZTG-PY-001](docs/rules.md#ztg-py-001-sql-injection) |
 | 3 | CWE-352 Cross-site request forgery | Covered | [ZTG-PY-011](docs/rules.md#ztg-py-011-csrf-protection-turned-off) |
 | 4 | CWE-862 Missing authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |

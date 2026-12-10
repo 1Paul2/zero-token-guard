@@ -32,7 +32,9 @@ KEEPING_CALLS = frozenset(
     }
 )  # fmt: skip
 #: Route parameters are input too: `@app.route("/files/<path:name>")`, `@app.get("/f/{name}")`.
-ROUTE_PARAMETER = re.compile(r"<(?:\w+:)?(\w+)>|\{(\w+)(?::[^}]*)?\}")
+ROUTE_PARAMETER = re.compile(r"<(?:(?!int:|float:|uuid:)\w+:)?(\w+)>|\{(\w+)(?::[^}]*)?\}")
+#: Values of these types cannot carry an attack: `def show(item_id: int)`.
+SAFE_TYPES = frozenset({"int", "float", "bool", "UUID", "date", "datetime", "Decimal"})
 #: Files and config classes for tests or local development, where CSRF may be off.
 NON_PRODUCTION_WORDS = ("test", "dev", "local", "debug", "example", "sample")
 #: A URL whose scheme and host are written in the code: only the path can change.
@@ -49,8 +51,10 @@ def _reads_request(node: ast.AST) -> bool:
     return any(name in REQUEST_INPUTS for name in names[names.index("request") + 1 :])
 
 
+# Correccion - Poll: un parametro que solo puede ser un numero ya no cuenta como entrada
 def route_parameters(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
-    """Parameters filled from the URL: `@app.route("/files/<name>")` -> {"name"}."""
+    """Parameters filled from the URL: `@app.route("/files/<name>")` -> {"name"}. Numbers
+    (`<int:id>`, `id: int`) are left out."""
     found: set[str] = set()
     for decorator in node.decorator_list:
         if not isinstance(decorator, ast.Call):
@@ -59,8 +63,8 @@ def route_parameters(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
             if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                 found |= {a or b for a, b in ROUTE_PARAMETER.findall(arg.value)}
     arguments = node.args
-    names = {a.arg for a in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]}
-    return found & names
+    every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
+    return found & {a.arg for a in every if name_of(a.annotation) not in SAFE_TYPES}
 
 
 def _fixed_host(node: ast.AST) -> bool:
@@ -85,8 +89,10 @@ def _fixed_host(node: ast.AST) -> bool:
 class Scope:
     """Every value assigned to each name in one function (or the module), in any branch."""
 
-    def __init__(self, inputs: set[str] | None = None) -> None:
+    def __init__(self, inputs: set[str] | None = None, function: ast.AST | None = None) -> None:
         self.assigned: dict[str, list[ast.expr]] = {}
+        #: The function itself, or None for the module.
+        self.function = function
         #: Parameters that come from the request (route parameters).
         self.inputs = inputs or set()
 
@@ -101,8 +107,8 @@ class Context:
         self.path = path
         self.findings: list[Finding] = []
         self.scopes = [Scope()]
-        #: The module imports Flask, so `app.run(debug=True)` starts its debugger (#99).
-        self.uses_flask = False
+        #: Names of the modules that the file imports (`flask`, `jinja2`).
+        self.modules: set[str] = set()
         #: Names of the classes around the current node (`class TestingConfig`).
         self.classes: list[str] = []
 
@@ -151,6 +157,27 @@ class Context:
             values = self.scopes[-1].assigned.get(node.id, [])
             return any(self.builds_string(value, depth + 1) for value in values)
         return False
+
+    def constant_text(self, node: ast.AST, depth: int = 0) -> str:
+        """The text written in the code of a string that also has values:
+        `"<b>" + name + "</b>"` -> `<b> </b>`."""
+        if depth > MAX_DEPTH:
+            return ""
+        parts: list[ast.AST] = []
+        if isinstance(node, ast.Constant):
+            return node.value if isinstance(node.value, str) else ""
+        if isinstance(node, ast.JoinedStr):
+            return " ".join(p.value for p in node.values if isinstance(p, ast.Constant))
+        if isinstance(node, ast.BinOp):
+            parts = [node.left, node.right]
+        elif isinstance(node, ast.IfExp):
+            parts = [node.body, node.orelse]
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr in {"format", "join"}:
+                parts = [node.func.value, *node.args]
+        elif isinstance(node, ast.Name):
+            parts = list(self.scopes[-1].assigned.get(node.id, []))
+        return " ".join(self.constant_text(part, depth + 1) for part in parts)
 
     # --- input from the web request ---
 

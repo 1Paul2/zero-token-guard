@@ -4,7 +4,8 @@ Working on the syntax tree instead of text means comments, strings that merely m
 `eval`, and parameterized queries are never confused with the real thing.
 
 - `detector.py` walks through the syntax tree and calls the rules.
-- `injection.py`, `web.py`, `crypto.py` and `leaks.py` have the rules, grouped by family.
+- `injection.py`, `html.py`, `web.py`, `crypto.py` and `leaks.py` have the rules, grouped by
+  family.
 - `context.py` knows where each value comes from, and `nodes.py` reads the syntax tree.
 - `partial.py` reads a file that has a syntax error.
 """

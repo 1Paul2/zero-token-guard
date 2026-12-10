@@ -9,13 +9,25 @@ from __future__ import annotations
 import ast
 
 from zero_token_guard.detectors.base import PYTHON_EXTENSIONS, Detector, SourceFile
-from zero_token_guard.detectors.python import crypto, injection, leaks, web
+from zero_token_guard.detectors.python import crypto, html, injection, leaks, web
 from zero_token_guard.detectors.python.context import Context, Scope, route_parameters
-from zero_token_guard.detectors.python.nodes import imports_flask, name_of, owner_of
+from zero_token_guard.detectors.python.nodes import imported_modules, name_of, owner_of
 from zero_token_guard.detectors.python.rule import DETECTOR_NAME
 from zero_token_guard.findings import Finding
 
-FAMILIES = (injection, web, crypto, leaks)
+FAMILIES = (injection, html, web, crypto, leaks)
+
+
+def _checks(moment: str) -> list:
+    """The functions of the families that want to see this kind of node."""
+    return [getattr(family, moment) for family in FAMILIES if hasattr(family, moment)]
+
+
+CALL_CHECKS = _checks("check_call")
+RETURN_CHECKS = _checks("check_return")
+DEFINITION_CHECKS = _checks("check_definition")
+ASSIGNMENT_CHECKS = _checks("check_assignment")
+MODULE_CHECKS = _checks("check_module")
 
 
 class _Visitor(ast.NodeVisitor):
@@ -25,8 +37,9 @@ class _Visitor(ast.NodeVisitor):
     def _visit_function(self, node: ast.AST) -> None:
         routed = isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
         if routed:
-            web.check_definition(node, self.context)
-        self.context.scopes.append(Scope(route_parameters(node) if routed else None))
+            for check in DEFINITION_CHECKS:
+                check(node, self.context)
+        self.context.scopes.append(Scope(route_parameters(node) if routed else None, node))
         self.generic_visit(node)
         self.context.scopes.pop()
 
@@ -35,7 +48,8 @@ class _Visitor(ast.NodeVisitor):
     visit_Lambda = _visit_function
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
-        web.check_definition(node, self.context)
+        for check in DEFINITION_CHECKS:
+            check(node, self.context)
         self.context.classes.append(node.name)
         self.generic_visit(node)
         self.context.classes.pop()
@@ -45,7 +59,8 @@ class _Visitor(ast.NodeVisitor):
         for target in node.targets:
             if isinstance(target, ast.Name):
                 self.context.scopes[-1].add(target.id, node.value)
-            web.check_assignment(node, target, self.context)
+            for check in ASSIGNMENT_CHECKS:
+                check(node, target, self.context)
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         self.generic_visit(node)
@@ -62,17 +77,19 @@ class _Visitor(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         self.generic_visit(node)
         name, owner = name_of(node.func), owner_of(node.func)
-        for family in FAMILIES:
-            family.check_call(node, name, owner, self.context)
+        for check in CALL_CHECKS:
+            check(node, name, owner, self.context)
 
     def visit_Return(self, node: ast.Return) -> None:
         self.generic_visit(node)
-        leaks.check_return(node, self.context)
+        for check in RETURN_CHECKS:
+            check(node, self.context)
 
     def visit_Module(self, node: ast.Module) -> None:
-        self.context.uses_flask = imports_flask(node)
+        self.context.modules = imported_modules(node)
         self.generic_visit(node)
-        web.check_module(node, self.context)
+        for check in MODULE_CHECKS:
+            check(node, self.context)
 
 
 class PythonRulesDetector(Detector):

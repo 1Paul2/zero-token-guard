@@ -76,7 +76,6 @@ async def find(conn, name):
 [[case]]
 cwe = "CWE-79"
 name = "Flask view that returns HTML"
-gap = 128
 vulnerable = '''
 from flask import Flask, request
 
@@ -102,7 +101,6 @@ def hi():
 [[case]]
 cwe = "CWE-79"
 name = "Django mark_safe()"
-gap = 128
 vulnerable = '''
 from django.utils.safestring import mark_safe
 
@@ -119,7 +117,6 @@ def show(request):
 [[case]]
 cwe = "CWE-79"
 name = "Django HttpResponse"
-gap = 128
 vulnerable = '''
 from django.http import HttpResponse
 
