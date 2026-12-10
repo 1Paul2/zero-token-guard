@@ -4,8 +4,9 @@ import time
 
 import pytest
 
-from zero_token_guard.detectors import osv, packages
-from zero_token_guard.detectors.packages import PackageInfo
+from zero_token_guard.detectors.packages import osv
+from zero_token_guard.detectors.packages import registry as packages
+from zero_token_guard.detectors.packages.registry import PackageInfo
 from zero_token_guard.session import CACHE_DIR_ENV
 
 DAY = 24 * 3600

@@ -29,8 +29,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from zero_token_guard.detectors.osv import VulnerabilityCache  # noqa: E402
-from zero_token_guard.detectors.packages import PackageCache, PackageInfo  # noqa: E402
+from zero_token_guard.detectors.packages.osv import VulnerabilityCache  # noqa: E402
+from zero_token_guard.detectors.packages.registry import PackageCache, PackageInfo  # noqa: E402
 from zero_token_guard.session import CACHE_DIR_ENV  # noqa: E402
 
 SIZES = {"small": 50, "medium": 1_000, "large": 10_000}

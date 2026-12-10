@@ -100,6 +100,21 @@ Add your result to the table at the end of that page, especially on macOS or Lin
   translation in the pull request). A test checks that both have the same sections, commands
   and benchmark numbers.
 
+## Where a new rule goes
+
+The rules are in `src/zero_token_guard/detectors/`, one folder for each language, and one file for
+each family of weaknesses:
+
+- `injection.py`: input that runs as code, as a query or as a command (`sql.py` in JavaScript).
+- `web.py`: what a web application shows, opens and fetches, and how it is configured.
+- `crypto.py`: encryption and certificates.
+- `leaks.py`: secrets and error details that end up in logs or answers.
+
+A rule needs its registration (ID, CWE, fix hint) and its check, both in the file of its family.
+`detector.py` calls every family, so it only changes when a new file is added. What the languages
+share is in `common/`, and the checks of dependencies are in `packages/`. Add a folder for another
+language together with its first rule.
+
 ## Never copy code or text without the right to use it
 
 Ideas and approaches are free; copyrighted code and text are not.

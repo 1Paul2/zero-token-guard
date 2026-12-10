@@ -1,0 +1,95 @@
+"""Which values of the code come from the web request."""
+
+from __future__ import annotations
+
+import re
+
+from zero_token_guard.detectors.common.views import Views, blank_brackets, call_arguments
+from zero_token_guard.detectors.javascript.values import with_templates
+
+#: Parts of an Express-style request that the client controls.
+REQUEST_INPUT = re.compile(
+    r"(?<![\w$.])(?:req|request)\s*\.\s*(?:query|params|body|files?|cookies)\b"
+)
+#: `const name = <value>` and `const { a, b: c } = <value>`, up to the end of the statement.
+DECLARATION = re.compile(
+    r"\b(?:const|let|var)\s+(?:(?P<name>[\w$]+)|\{(?P<names>[^}]*)\})\s*=\s*(?P<value>[^;\n]+)"
+)
+#: Calls that check or reduce a path, so the result is no longer the client's raw input.
+PATH_CHECK = re.compile(r"\bbasename\s*\(|\bsanitize\w*\s*\(", re.IGNORECASE)
+#: A URL whose scheme and host are written in the code: only the path can change.
+FIXED_HOST = re.compile(r"""^\s*['"`][a-z][a-z0-9+.\-]*://[^/'"`$]+/""", re.IGNORECASE)
+#: `.test(` of a regex: `ID_PATTERN.test(id)`, `/^[a-z]+$/.test(req.params.id)`.
+REGEX_TEST = re.compile(r"\.\s*test\s*\(")
+#: `const ID_PATTERN = ` right before a regex literal.
+REGEX_DECLARATION = re.compile(r"\b(?:const|let|var)\s+([\w$]+)\s*=\s*$")
+#: Escapes that cannot match `.`, `/` or `\` in an allow-list: digits, word characters, `-`.
+SAFE_ESCAPES = re.compile(r"\\[dw_\-]")
+
+
+def input_names(views: Views) -> set[str]:
+    """Variables declared from request input anywhere in the file: `const file =
+    req.query.file`, `const { name } = req.body`. A checked value (`path.basename(...)`) is
+    not input any more."""
+    names: set[str] = set()
+    for match in DECLARATION.finditer(with_templates(views, 0, len(views.code))):
+        value = blank_brackets(match.group("value"))
+        if not REQUEST_INPUT.search(value) or PATH_CHECK.search(value):
+            continue
+        if FIXED_HOST.match(views.text[match.start("value") : match.end("value")]):
+            continue  # `https://api.example.com/users/${req.params.id}`: only the path changes
+        if match.group("name"):
+            names.add(match.group("name"))
+        for part in (match.group("names") or "").split(","):
+            local = part.split(":")[-1].split("=")[0].strip()
+            if re.fullmatch(r"[\w$]+", local):
+                names.add(local)
+    return names
+
+
+def _is_path_safe_allow_list(literal: str) -> bool:
+    """`/^[A-Za-z0-9_-]+$/`: anchored at both ends, and no `.`, `/`, `\\` or negated class,
+    so a value that passes cannot leave a folder."""
+    body = literal[1 : literal.rfind("/")]
+    if len(body) < 2 or not (body.startswith("^") and body.endswith("$")):
+        return False
+    inner = SAFE_ESCAPES.sub("", body[1:-1])
+    return not re.search(r"[./\\]|\[\^", inner)
+
+
+def checked_values(views: Views) -> set[str]:
+    """Values tested against such an allow-list anywhere in the file, without spaces:
+    `id` in `if (!ID_PATTERN.test(id)) return ...`, or `req.params.id`."""
+    regexes = {t.end: t for t in views.tokens if t.kind == "regex"}
+    safe_names = set()
+    for token in regexes.values():
+        if _is_path_safe_allow_list(views.text[token.start : token.end]):
+            declared = REGEX_DECLARATION.search(views.code[: token.start])
+            if declared:
+                safe_names.add(declared.group(1))
+    checked = set()
+    for match in REGEX_TEST.finditer(views.code):
+        before = views.code[: match.start()].rstrip()
+        token = regexes.get(len(before))  # a regex token ends after its flags
+        name = None if token else re.search(r"(?<![\w$.])([\w$]+)$", before)
+        safe = (
+            token is not None and _is_path_safe_allow_list(views.text[token.start : token.end])
+        ) or (name is not None and name.group(1) in safe_names)
+        span = call_arguments(views, match.end())
+        if safe and span:
+            checked.add(re.sub(r"\s+", "", views.code[span[0] : span[1]]))
+    return checked
+
+
+# Correccion - Poll: un valor ya validado con una lista permitida anclada no cuenta como entrada
+def carries_input(code: str, names: set[str], checked: set[str] = frozenset()) -> bool:
+    """True if `code` holds request input, directly or through a variable from
+    `input_names`, outside of `[...]` keys. Values in `checked` (`checked_values`) are
+    not input any more."""
+    code = blank_brackets(code)
+    for value in checked:
+        pattern = r"\s*\.\s*".join(re.escape(part) for part in value.split("."))
+        code = re.sub(rf"(?<![\w$.]){pattern}(?![\w$])", " ", code)
+    if REQUEST_INPUT.search(code):
+        return True
+    return any(re.search(rf"(?<![\w$.]){re.escape(n)}(?![\w$])", code) for n in names - checked)

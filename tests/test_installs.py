@@ -10,7 +10,8 @@ import pytest
 
 from conftest import FakeOsv, FakeRegistry
 from zero_token_guard.config import Config
-from zero_token_guard.detectors import osv, packages
+from zero_token_guard.detectors.packages import osv
+from zero_token_guard.detectors.packages import registry as packages
 from zero_token_guard.hook import EXIT_FINDINGS, EXIT_OK, main
 from zero_token_guard.installs import (
     create_package,

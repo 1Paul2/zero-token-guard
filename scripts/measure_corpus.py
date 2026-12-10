@@ -27,8 +27,9 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from conftest import EXAMPLE_ANSWERS, EXAMPLE_VULNS, FakeOsv, FakeRegistry  # noqa: E402
 from fakes import expand  # noqa: E402
 from zero_token_guard.config import Config  # noqa: E402
-from zero_token_guard.detectors import osv, packages  # noqa: E402
 from zero_token_guard.detectors.base import SourceFile  # noqa: E402
+from zero_token_guard.detectors.packages import osv  # noqa: E402
+from zero_token_guard.detectors.packages import registry as packages  # noqa: E402
 from zero_token_guard.findings import Finding, at_least  # noqa: E402
 from zero_token_guard.runner import scan_source  # noqa: E402
 from zero_token_guard.standards import CWE_TOP_25  # noqa: E402

@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from zero_token_guard.detectors.base import SourceFile
-from zero_token_guard.detectors.partial_python import MAX_ATTEMPTS
-from zero_token_guard.detectors.python_rules import PythonRulesDetector
+from zero_token_guard.detectors.python.detector import PythonRulesDetector
+from zero_token_guard.detectors.python.partial import MAX_ATTEMPTS
 from zero_token_guard.runner import scan_file
 from zero_token_guard.scan import EXIT_CLEAN, EXIT_FINDINGS, run_scan
 

@@ -1,0 +1,89 @@
+"""The detector for Python (issue #18): it walks through the syntax tree and calls the rules.
+
+A new rule goes in the file of its family, not here: each family checks every call, and some of
+them also the functions, the assignments or the returned values.
+"""
+
+from __future__ import annotations
+
+import ast
+
+from zero_token_guard.detectors.base import PYTHON_EXTENSIONS, Detector, SourceFile
+from zero_token_guard.detectors.python import crypto, injection, leaks, web
+from zero_token_guard.detectors.python.context import Context, Scope, route_parameters
+from zero_token_guard.detectors.python.nodes import imports_flask, name_of, owner_of
+from zero_token_guard.detectors.python.rule import DETECTOR_NAME
+from zero_token_guard.findings import Finding
+
+FAMILIES = (injection, web, crypto, leaks)
+
+
+class _Visitor(ast.NodeVisitor):
+    def __init__(self, context: Context) -> None:
+        self.context = context
+
+    def _visit_function(self, node: ast.AST) -> None:
+        routed = isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        if routed:
+            web.check_definition(node, self.context)
+        self.context.scopes.append(Scope(route_parameters(node) if routed else None))
+        self.generic_visit(node)
+        self.context.scopes.pop()
+
+    visit_FunctionDef = _visit_function
+    visit_AsyncFunctionDef = _visit_function
+    visit_Lambda = _visit_function
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        web.check_definition(node, self.context)
+        self.context.classes.append(node.name)
+        self.generic_visit(node)
+        self.context.classes.pop()
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        self.generic_visit(node)
+        for target in node.targets:
+            if isinstance(target, ast.Name):
+                self.context.scopes[-1].add(target.id, node.value)
+            web.check_assignment(node, target, self.context)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        self.generic_visit(node)
+        if isinstance(node.target, ast.Name) and node.value is not None:
+            self.context.scopes[-1].add(node.target.id, node.value)
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        # `query += f"... {x}"` makes `query` dynamic.
+        self.generic_visit(node)
+        if isinstance(node.target, ast.Name) and isinstance(node.op, ast.Add):
+            added = ast.BinOp(left=ast.Constant(""), op=ast.Add(), right=node.value)
+            self.context.scopes[-1].add(node.target.id, added)
+
+    def visit_Call(self, node: ast.Call) -> None:
+        self.generic_visit(node)
+        name, owner = name_of(node.func), owner_of(node.func)
+        for family in FAMILIES:
+            family.check_call(node, name, owner, self.context)
+
+    def visit_Return(self, node: ast.Return) -> None:
+        self.generic_visit(node)
+        leaks.check_return(node, self.context)
+
+    def visit_Module(self, node: ast.Module) -> None:
+        self.context.uses_flask = imports_flask(node)
+        self.generic_visit(node)
+        web.check_module(node, self.context)
+
+
+class PythonRulesDetector(Detector):
+    name = DETECTOR_NAME
+    extensions = PYTHON_EXTENSIONS
+
+    def scan(self, source: SourceFile) -> list[Finding]:
+        tree = source.python_ast
+        if tree is None:
+            return []  # not Python, or not readable: `source.broken_line` says it
+        context = Context(source.path)
+        # The runner reports a RecursionError as a check that failed.
+        _Visitor(context).visit(tree)
+        return sorted(context.findings, key=lambda f: (f.line, f.rule_id))

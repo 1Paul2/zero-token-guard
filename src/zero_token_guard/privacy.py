@@ -22,7 +22,7 @@ MASK = "****"
 
 #: The only modules allowed to use the network, relative to the package folder. They may only
 #: send package names and versions (#17 hallucinated packages, #48 known vulnerabilities).
-NETWORK_MODULES = frozenset({"detectors/packages.py", "detectors/osv.py"})
+NETWORK_MODULES = frozenset({"detectors/packages/registry.py", "detectors/packages/osv.py"})
 
 
 def mask(value: str) -> str:

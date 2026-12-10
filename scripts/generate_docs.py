@@ -26,7 +26,9 @@ from measure_corpus import detection_page, load_cases, measure  # noqa: E402
 
 from conftest import EXAMPLE_ANSWERS, EXAMPLE_VULNS, FakeOsv, FakeRegistry  # noqa: E402
 from fakes import expand  # noqa: E402
-from zero_token_guard.detectors import SourceFile, default_detectors, osv, packages  # noqa: E402
+from zero_token_guard.detectors import SourceFile, default_detectors  # noqa: E402
+from zero_token_guard.detectors.packages import osv  # noqa: E402
+from zero_token_guard.detectors.packages import registry as packages  # noqa: E402
 from zero_token_guard.rules import Rule, all_rules  # noqa: E402
 from zero_token_guard.standards import (  # noqa: E402
     CWE_TOP_25_EDITION,

@@ -6,8 +6,8 @@ from pathlib import Path
 
 from conftest import FakeOsv, FakeRegistry
 from zero_token_guard.detectors import SourceFile
-from zero_token_guard.detectors.osv import VulnerabilitiesDetector, VulnerabilityCache
-from zero_token_guard.detectors.packages import PackageCache, PackageInfo, PackagesDetector
+from zero_token_guard.detectors.packages.osv import VulnerabilitiesDetector, VulnerabilityCache
+from zero_token_guard.detectors.packages.registry import PackageCache, PackageInfo, PackagesDetector
 from zero_token_guard.doctor import run_checks
 from zero_token_guard.offline import OFFLINE_FOR, NetworkMemory
 from zero_token_guard.session import CACHE_DIR_ENV

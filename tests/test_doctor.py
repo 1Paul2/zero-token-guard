@@ -9,7 +9,7 @@ import pytest
 from fakes import PERSONAL_EMAIL
 from zero_token_guard import cli
 from zero_token_guard.config import CONFIG_NAME
-from zero_token_guard.detectors.packages import PackageInfo
+from zero_token_guard.detectors.packages.registry import PackageInfo
 from zero_token_guard.doctor import INFO, OK, WARN, program_found, run_checks, run_doctor
 from zero_token_guard.git_hook import install_git_hook
 from zero_token_guard.install import HOOK_COMMAND, install, project_settings
