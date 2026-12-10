@@ -173,7 +173,8 @@ def main(
         memory = SessionMemory.for_session(payload.get("session_id"), env)
         if memory is not None:
             if config.review_at_end:
-                memory.record(files, payload.get("agent_id"), _started(payload))
+                agent = payload.get("agent_id")
+                memory.record(files, project_root(env), agent, _started(payload))
             if repeat_limit is not None:
                 findings = memory.select(findings, repeat_limit)
             if memory.changed:

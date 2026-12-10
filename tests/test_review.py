@@ -191,14 +191,16 @@ def test_a_subagent_answers_only_for_its_files(repo):
 def test_the_memory_keeps_the_files(tmp_path):
     path = tmp_path / "s.json"
     memory = SessionMemory(path)
-    memory.record([tmp_path / "a.py"], None, 100.0)
-    memory.record([tmp_path / "b.py"], "a1", 200.0)
+    outside = tmp_path.parent / "other.py"
+    memory.record([tmp_path / "a.py", outside], tmp_path, None, 100.0)
+    memory.record([tmp_path / "src" / "b.py"], tmp_path, "a1", 200.0)
     memory.save()
     again = SessionMemory(path)
     assert again.started == 100.0 and not again.changed
-    assert again.files_of() == [tmp_path / "a.py", tmp_path / "b.py"]
-    assert again.files_of("a1") == [tmp_path / "b.py"]
-    again.record([tmp_path / "a.py"], None, 300.0)
+    assert again.files == {"a.py": "", "src/b.py": "a1"}
+    assert again.files_of(tmp_path) == [tmp_path / "a.py", tmp_path / "src" / "b.py"]
+    assert again.files_of(tmp_path, "a1") == [tmp_path / "src" / "b.py"]
+    again.record([tmp_path / "a.py"], tmp_path, None, 300.0)
     assert not again.changed  # nothing new to write
 
 

@@ -97,12 +97,12 @@ def session_files(
         agent = payload.get("agent_id")
         if memory is None or not isinstance(agent, str) or not agent:
             return []
-        return memory.files_of(agent)
+        return memory.files_of(project_root(env), agent)
     since = session_start(payload.get("transcript_path"))
     if since is None and memory is not None:
         since = memory.started
     found = changed_since(project_root(env), since) if since is not None else []
-    seen = memory.files_of() if memory is not None else []
+    seen = memory.files_of(project_root(env)) if memory is not None else []
     # The same file may come with two names: through a link, or a short Windows name.
     unique: dict[str, Path] = {}
     for path in (*found, *seen):

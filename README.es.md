@@ -109,10 +109,11 @@ zero-token-guard está hecho para que nunca pueda filtrar lo que protege:
 - **Los avisos** nombran la revisión que falló y el tipo de error, nunca el texto del error.
 - **Los únicos archivos que escribe** son pequeñas cachés en tu carpeta de caché de usuario,
   fuera del repositorio: hashes de los hallazgos ya reportados en la sesión actual (para no
-  repetirlos) y las rutas de los archivos cambiados en ella, las respuestas de los registros sobre nombres de paquetes (si existe, fecha de
-  la primera versión), las respuestas de OSV para versiones fijadas (IDs de avisos) y, durante
-  5 minutos después de una consulta fallida, la hora hasta la que se omiten las revisiones de
-  red. Nunca guardan código ni secretos.
+  repetirlos) y las rutas, dentro del proyecto, de los archivos cambiados en ella, las
+  respuestas de los registros sobre nombres de paquetes (si existe, fecha de la primera
+  versión), las respuestas de OSV para versiones fijadas (IDs de avisos) y, durante 5 minutos
+  después de una consulta fallida, la hora hasta la que se omiten las revisiones de red. Nunca
+  guardan código ni secretos.
 
 ## Instalar el hook
 

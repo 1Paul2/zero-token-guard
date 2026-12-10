@@ -7,9 +7,9 @@ this memory, so a silenced finding is still caught before it is committed.
 It also remembers which files the hook saw change, for the review at the end (`review.py`).
 
 The memory is a small JSON file per session in the user's cache folder, outside the
-repository. It holds only fingerprints (hashes), counters and the paths of those files, never
-code or secrets. Any problem with it (no cache folder, unreadable or corrupted file) just
-disables the memory.
+repository. It holds only fingerprints (hashes), counters and the paths of those files inside the
+project, never code, secrets or the folder of the project, which often has the user's name. Any
+problem with it (no cache folder, unreadable or corrupted file) just disables the memory.
 """
 
 from __future__ import annotations
@@ -60,7 +60,8 @@ class SessionMemory:
     def __init__(self, path: Path) -> None:
         self.path = path
         self.counts: dict[str, int] = {}
-        #: Path of each changed file, and the subagent that changed it ("" for the main one).
+        #: Path of each changed file in the project, and the subagent that changed it ("" for
+        #: the main one).
         self.files: dict[str, str] = {}
         #: When the first change was seen.
         self.started: float | None = None
@@ -87,20 +88,23 @@ class SessionMemory:
         name = hashlib.sha256(session_id.encode("utf-8")).hexdigest()[:32] + ".json"
         return cls(folder / "sessions" / name)
 
-    def record(self, files: Iterable[Path], agent: object, since: float) -> None:
-        """Remember `files`, changed after `since` by the subagent `agent` (None: no subagent)."""
+    def record(self, files: Iterable[Path], root: Path, agent: object, since: float) -> None:
+        """Remember the `files` of the project `root`, changed after `since` by the subagent
+        `agent` (None: no subagent)."""
         if self.started is None:
             self.started, self.changed = since, True
         owner = agent if isinstance(agent, str) else ""
         for file in files:
-            path = str(file)
+            path = _inside(file, root)
+            if path is None:
+                continue
             if self.files.get(path) != owner and len(self.files) < MAX_FILES_SEEN:
                 self.files[path] = owner
                 self.changed = True
 
-    def files_of(self, agent: str | None = None) -> list[Path]:
+    def files_of(self, root: Path, agent: str | None = None) -> list[Path]:
         """The remembered files: all of them, or those of one subagent."""
-        return [Path(path) for path, owner in self.files.items() if agent in (None, owner)]
+        return [root / path for path, owner in self.files.items() if agent in (None, owner)]
 
     def select(
         self, findings: Iterable[Finding], repeat_limit: int, kind: str = ""
@@ -136,6 +140,19 @@ class SessionMemory:
             _remove_old_sessions(self.path.parent)
         except OSError:
             pass
+
+
+def _inside(file: Path, root: Path) -> str | None:
+    """`file` as a path from `root`, or None when it is outside. Both may be written in two
+    ways, such as `/var` and `/private/var` on macOS."""
+    try:
+        return file.relative_to(root).as_posix()
+    except ValueError:
+        pass
+    try:
+        return file.resolve().relative_to(root.resolve()).as_posix()
+    except (OSError, ValueError):
+        return None
 
 
 def _remove_old_sessions(folder: Path) -> None:

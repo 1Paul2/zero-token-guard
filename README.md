@@ -105,10 +105,10 @@ zero-token-guard is built so that it can never leak what it protects:
 - **Warnings** name the check that failed and the type of error, never the error text.
 - **The only files it writes** are small caches in your user cache folder, outside the
   repository: hashes of findings already reported in the current session (so they are not
-  repeated) and the paths of the files changed in it, the registry answers for package names (exists or not, first release date) and
-  the OSV answers for pinned versions (advisory IDs), and for 5 minutes after a failed
-  lookup, the time until which the network checks are skipped. They never store code or
-  secrets.
+  repeated) and the paths, inside the project, of the files changed in it, the registry
+  answers for package names (exists or not, first release date) and the OSV answers for pinned
+  versions (advisory IDs), and for 5 minutes after a failed lookup, the time until which the
+  network checks are skipped. They never store code or secrets.
 
 ## Installing the hook
 
