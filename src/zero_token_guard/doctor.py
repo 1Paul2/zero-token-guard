@@ -4,7 +4,8 @@ One line per check, `OK`, `WARN` or `--` (optional or does not apply), with a on
 under each warning. The whole report fits on one screen. Exit code 1 if anything is WARN.
 
 The hook is silent when a file is clean and also when it fails, so this command does not trust
-the settings alone: it runs the installed hook on a file with a known problem (selftest.py).
+the settings alone: it runs the installed hook on a file with a known problem (selftest.py), and
+shows the checks that failed in the last days (failures.py).
 
 The only network traffic is the package checks: they ask PyPI and npm about one well-known
 package name each, and OSV about one version of it, exactly like the packages and
@@ -16,6 +17,7 @@ from __future__ import annotations
 import os
 import platform
 import shutil
+import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -28,6 +30,7 @@ from zero_token_guard.commit_email import SKIP as EMAIL_SKIP
 from zero_token_guard.commit_email import check_commit_email
 from zero_token_guard.config import DETECTOR_NAMES, Config, load_config
 from zero_token_guard.detectors import osv, packages
+from zero_token_guard.failures import recent
 from zero_token_guard.git_hook import HOOK_NAME, hooks_dir, is_ours
 from zero_token_guard.install import (
     SettingsError,
@@ -182,6 +185,27 @@ def check_hook_works(
     )
 
 
+def check_failures(env: Mapping[str, str]) -> Check | None:
+    """The checks that failed in the last days. None when there were none."""
+    failures = recent(env)
+    if not failures:
+        return None
+    date, error = failures[-1]
+    times = "once" if len(failures) == 1 else f"{len(failures)} times"
+    day = time.strftime("%Y-%m-%d", time.localtime(date))
+    return Check(
+        INFO,
+        "failed checks",
+        f"{times} in the last 7 days, the last one on {day} ({one_error(error)})",
+        "if it goes on, report it: https://github.com/1Paul2/zero-token-guard/issues",
+    )
+
+
+def one_error(text: str) -> str:
+    """The text of a failure, short and without strange characters: it is read from a file."""
+    return "".join(c for c in text if c.isprintable())[:60]
+
+
 def check_git_hook(cwd: Path) -> Check:
     name = "pre-commit check"
     try:
@@ -292,6 +316,7 @@ def run_checks(
         Check(OK, "version", f"zero-token-guard {__version__}, {python}"),
         check_claude_hook(cwd, env, which),
         check_hook_works(cwd, env, which, hook_test),
+        check_failures(env),
         check_git_hook(cwd),
         *check_config(config, cwd),
         registries,

@@ -1,15 +1,19 @@
 """`doctor` notices a hook that is installed and does not protect anything (issue #197)."""
 
+import io
 import json
 import sys
 import sysconfig
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
-from zero_token_guard import selftest
+from zero_token_guard import failures, selftest
 from zero_token_guard.config import CONFIG_NAME
+from zero_token_guard.detectors import Detector
 from zero_token_guard.doctor import INFO, OK, WARN, run_checks
+from zero_token_guard.hook import EXIT_OK, main
 from zero_token_guard.install import HOOK_COMMAND, global_settings, install, project_settings
 from zero_token_guard.session import CACHE_DIR_ENV
 
@@ -169,3 +173,78 @@ def test_a_program_of_the_project_is_never_started(project, env):
 
     install(project_settings(project), command=commands[0])
     assert checks(project, env, hook_test=never)["hook test"].status == INFO
+
+
+# --- checks that failed -----------------------------------------------------------------------
+
+
+class Broken(Detector):
+    name = "broken"
+
+    def scan(self, source):
+        raise RuntimeError(f"secret in {source.path}")
+
+
+def test_a_check_that_fails_is_remembered_and_shown(project, env):
+    (project / "app.py").write_text("x = 1\n", encoding="utf-8")
+    payload = {
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Write",
+        "tool_input": {"file_path": str(project / "app.py")},
+    }
+    assert "failed checks" not in checks(project, env)
+    for _ in range(2):
+        stdin = io.BytesIO(json.dumps(payload).encode())
+        hook_env = env | {"CLAUDE_PROJECT_DIR": str(project)}
+        assert main(stdin, io.BytesIO(), [Broken()], env=hook_env) == EXIT_OK
+    found = checks(project, env)["failed checks"]
+    assert found.status == INFO
+    assert found.detail.startswith("2 times in the last 7 days")
+    assert found.detail.endswith("(broken: RuntimeError)")
+
+    stored = (Path(env[CACHE_DIR_ENV]) / failures.FILE_NAME).read_text(encoding="utf-8")
+    assert "secret" not in stored and "app.py" not in stored
+
+
+def test_an_internal_error_is_remembered(env, monkeypatch):
+    from zero_token_guard import hook
+
+    def broken(*args):
+        raise KeyError("secret")
+
+    monkeypatch.setattr(hook, "edited_paths", broken)
+    assert main(io.BytesIO(b"{}"), io.BytesIO(), env=env) == EXIT_OK
+    assert [error for _, error in failures.recent(env)] == ["hook: KeyError"]
+
+
+def test_old_and_damaged_lines_are_not_shown(env):
+    day = 24 * 3600
+    failures.record(["old: timeout"], env, now=1_000_000)
+    path = Path(env[CACHE_DIR_ENV]) / failures.FILE_NAME
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write('{"date": 1\n[]\n{"date": "x", "error": 1}\n\n')
+    failures.record(["new: timeout"], env, now=1_000_000 + 8 * day)
+    assert failures.recent(env, now=1_000_000 + 8 * day) == [(1_000_000 + 8 * day, "new: timeout")]
+
+
+def test_the_record_does_not_grow_forever(env):
+    for _ in range(60):
+        failures.record(["some-check: timeout"] * 20, env)
+    path = Path(env[CACHE_DIR_ENV]) / failures.FILE_NAME
+    assert path.stat().st_size < failures.MAX_BYTES + 5_000
+
+
+def test_hooks_that_fail_at_once_leave_a_readable_record(env):
+    with ThreadPoolExecutor(16) as pool:
+        list(pool.map(lambda n: failures.record([f"check-{n}: timeout"], env), range(64)))
+    found = [error for _, error in failures.recent(env)]
+    assert found and set(found) <= {f"check-{n}: timeout" for n in range(64)}
+
+
+def test_the_record_never_raises(tmp_path):
+    file = tmp_path / "file"
+    file.write_text("", encoding="utf-8")
+    failures.record(["a: timeout"], {CACHE_DIR_ENV: str(file)})
+    assert failures.recent({CACHE_DIR_ENV: str(file)}) == []
+    failures.record(["a: timeout"], {})
+    assert failures.recent({}) == []

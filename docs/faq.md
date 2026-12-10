@@ -222,7 +222,8 @@ The exit code is 1 when there is at least one `WARN`, so you can use it in scrip
 You edit a file with a known problem and the model says nothing about it. Check, in order:
 
 1. **Run `zero-token-guard doctor`.** It shows whether the hook is installed, where, and
-   whether it works: it runs the hook on a file with a known problem.
+   whether it works: it runs the hook on a file with a known problem. The line `failed checks`
+   appears when a check failed or ran out of time in the last 7 days.
 2. **Restart the Claude Code session.** Claude Code usually notices changes to its settings
    files, but not always. A new session always reads them.
 3. **Accept the workspace trust dialog.** In interactive sessions, Claude Code runs no hooks

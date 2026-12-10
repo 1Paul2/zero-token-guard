@@ -112,8 +112,9 @@ zero-token-guard está hecho para que nunca pueda filtrar lo que protege:
   repetirlos) y las rutas, dentro del proyecto, de los archivos cambiados en ella, las
   respuestas de los registros sobre nombres de paquetes (si existe, fecha de la primera
   versión), las respuestas de OSV para versiones fijadas (IDs de avisos) y, durante 5 minutos
-  después de una consulta fallida, la hora hasta la que se omiten las revisiones de red. Nunca
-  guardan código ni secretos.
+  después de una consulta fallida, la hora hasta la que se omiten las revisiones de red. Un
+  registro corto de las revisiones que fallaron tiene la fecha, la revisión y el tipo de error,
+  para `doctor`. Nunca guardan código ni secretos.
 
 ## Instalar el hook
 

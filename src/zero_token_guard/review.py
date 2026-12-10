@@ -76,6 +76,10 @@ def review(
     files = accepted(paths, env, config)[:MAX_REVIEWED]
     active = config.detectors() if detectors is None else detectors
     result = scan_files(files, active, start + config.time_budget)
+    if result.errors:
+        from zero_token_guard.failures import record
+
+        record(result.errors, env)
     findings = at_least(result.findings, config.min_severity)
     if memory is not None and findings:
         findings = memory.select(findings, repeat_limit=1, kind="stop")

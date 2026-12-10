@@ -66,7 +66,7 @@ The first version people can install and use (`pip install zero-token-guard`).
   for CI.
 - `doctor`: checks the installation, the config file, the network checks and the commit
   email, with a one-line fix for each warning. It runs the installed hook on a file with a known
-  problem, and says when hooks are turned off.
+  problem, and says when hooks are turned off or a check failed in the last days.
 - `.zero-token-guard.toml`: severity threshold, message size, file size limit, time budget,
   repeat limit, review at the end, ignored paths, detectors on or off, allowed public addresses.
 
