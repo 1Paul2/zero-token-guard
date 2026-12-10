@@ -27,14 +27,14 @@ REGEX_DECLARATION = re.compile(r"\b(?:const|let|var)\s+([\w$]+)\s*=\s*$")
 SAFE_ESCAPES = re.compile(r"\\[dw_\-]")
 
 
-def input_names(views: Views) -> set[str]:
+def input_names(views: Views, source: re.Pattern[str] = REQUEST_INPUT) -> set[str]:
     """Variables declared from request input anywhere in the file: `const file =
     req.query.file`, `const { name } = req.body`. A checked value (`path.basename(...)`) is
-    not input any more."""
+    not input any more. `source` is what counts as input."""
     names: set[str] = set()
     for match in DECLARATION.finditer(with_templates(views, 0, len(views.code))):
         value = blank_brackets(match.group("value"))
-        if not REQUEST_INPUT.search(value) or PATH_CHECK.search(value):
+        if not source.search(value) or PATH_CHECK.search(value):
             continue
         if FIXED_HOST.match(views.text[match.start("value") : match.end("value")]):
             continue  # `https://api.example.com/users/${req.params.id}`: only the path changes
@@ -82,7 +82,12 @@ def checked_values(views: Views) -> set[str]:
 
 
 # Correccion - Poll: un valor ya validado con una lista permitida anclada no cuenta como entrada
-def carries_input(code: str, names: set[str], checked: set[str] = frozenset()) -> bool:
+def carries_input(
+    code: str,
+    names: set[str],
+    checked: set[str] = frozenset(),
+    source: re.Pattern[str] = REQUEST_INPUT,
+) -> bool:
     """True if `code` holds request input, directly or through a variable from
     `input_names`, outside of `[...]` keys. Values in `checked` (`checked_values`) are
     not input any more."""
@@ -90,6 +95,6 @@ def carries_input(code: str, names: set[str], checked: set[str] = frozenset()) -
     for value in checked:
         pattern = r"\s*\.\s*".join(re.escape(part) for part in value.split("."))
         code = re.sub(rf"(?<![\w$.]){pattern}(?![\w$])", " ", code)
-    if REQUEST_INPUT.search(code):
+    if source.search(code):
         return True
     return any(re.search(rf"(?<![\w$.]){re.escape(n)}(?![\w$])", code) for n in names - checked)

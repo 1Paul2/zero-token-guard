@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 15)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 17)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -152,7 +152,7 @@ def test_tls_checks_disabled(code):
     ["requests.get(url)", "requests.get(url, verify='ca.pem')", "jwt.decode(t, verify=False)"],
 )
 def test_tls_checks_kept(code):
-    assert ids(code) == []
+    assert "ZTG-PY-004" not in ids(code)
 
 
 # --- ZTG-PY-005 deserialization -------------------------------------------------------------
@@ -637,6 +637,56 @@ def test_safe_password_hashes(code):
 def test_few_rounds_are_normal_in_tests():
     code = store("return bcrypt.hashpw(password, bcrypt.gensalt(4))")
     assert ids(code, "tests/conftest.py") == []
+
+
+# --- ZTG-PY-015 and ZTG-PY-016 session tokens (#136) ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "jwt.decode(token, options={'verify_signature': False})",
+        "jwt.decode(token, key, verify=False)",
+        "jwt.decode(token, key, algorithms=['none'])",
+        "jwt.decode(token, key, algorithms=['HS256', 'None'])",
+        "jwt.encode({'sub': 1, 'exp': soon}, None, algorithm='none')",
+        "OPTIONS = {'verify_signature': False}\njwt.decode(token, options=OPTIONS)",
+    ],
+)
+def test_token_without_signature(code):
+    assert ids(f"import jwt\n{code}\n") == ["ZTG-PY-015"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "jwt.decode(token, key, algorithms=['HS256'])",
+        "jwt.decode(token, key, algorithms=['RS256'], options={'verify_aud': False})",
+        "jwt.get_unverified_header(token)",
+        # It reads who wrote the token to choose the key, and then checks it.
+        "issuer = jwt.decode(token, options={'verify_signature': False})['iss']\n"
+        "jwt.decode(token, KEYS[issuer], algorithms=['RS256'])",
+        "jwt.encode({'sub': 1, 'exp': soon}, key, algorithm='HS256')",
+        "payload = {'sub': 1}\npayload['exp'] = soon\njwt.encode(payload, key)",
+        "jwt.encode(payload, key)",
+        "jwt.encode({**claims, 'sub': 1}, key)",
+        "data.decode('utf-8')\ntext.encode('utf-8')",
+    ],
+)
+def test_safe_tokens(code):
+    assert ids(f"import jwt\n{code}\n") == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "jwt.encode({'sub': user.id}, key, algorithm='HS256')",
+        "payload = {'sub': user.id}\njwt.encode(payload, key)",
+        "jwt.decode(token, key, algorithms=['HS256'], options={'verify_exp': False})",
+    ],
+)
+def test_token_that_does_not_expire(code):
+    assert ids(f"import jwt\n{code}\n") == ["ZTG-PY-016"]
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

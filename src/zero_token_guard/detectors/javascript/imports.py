@@ -13,13 +13,14 @@ def _imports(module: str) -> re.Pattern[str]:
     name = rf"""['"](?:node:)?{re.escape(module)}['"]"""
     return re.compile(
         rf"""(?:(?:const|let|var)\s+(?P<alias>[\w$]+)\s*=\s*require\(\s*{name}\s*\)"""
-        rf"""|import\s+(?:\*\s+as\s+)?(?P<alias2>[\w$]+)\s+from\s+{name}"""
+        rf"""|import\s+(?:\*\s+as\s+)?(?P<alias2>[\w$]+)"""
+        rf"""(?:\s*,\s*(?P<named2>\{{[^}}]*\}}))?\s*from\s+{name}"""
         rf"""|(?P<destructured>\{{[^}}]*\}})\s*=\s*require\(\s*{name}\s*\)"""
         rf"""|import\s*(?P<named>\{{[^}}]*\}})\s*from\s+{name})"""
     )
 
 
-# Correccion - Poll: antes solo servia para exec de child_process; ahora para cualquier modulo
+# Correccion - Poll: sirve para cualquier modulo, y reconoce `import jwt, { JwtPayload } from`
 def module_calls(views: Views, module: str, functions: frozenset[str]) -> list[re.Match[str]]:
     """Calls of these `functions` of `module` (imports are read in `text`, where module names
     are still visible; calls are found in `code`). Each match ends after the `(`."""
@@ -29,7 +30,7 @@ def module_calls(views: Views, module: str, functions: frozenset[str]) -> list[r
         alias = match.group("alias") or match.group("alias2")
         if alias:
             owners.add(alias)
-        names = match.group("destructured") or match.group("named") or ""
+        names = match.group("destructured") or match.group("named") or match.group("named2") or ""
         for part in names.strip("{}").split(","):
             pieces = part.replace(":", " as ").split(" as ")
             original, local = pieces[0].strip(), pieces[-1].strip()

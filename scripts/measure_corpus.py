@@ -55,6 +55,7 @@ OTHER_CWES = {
     "CWE-532": "Secret in a log",
     "CWE-601": "Open redirect",
     "CWE-611": "XML external entities",
+    "CWE-613": "Session that does not expire",
     "CWE-614": "Cookie without Secure",
     "CWE-636": "Check that passes when it fails",
     "CWE-732": "File or resource open to everyone",

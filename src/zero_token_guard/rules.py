@@ -53,6 +53,7 @@ OWASP_BY_CWE: dict[str, str] = {
     "CWE-489": "A02",  # active debug code
     "CWE-502": "A08",  # deserialization of untrusted data
     "CWE-601": "A01",  # open redirect
+    "CWE-613": "A07",  # session that does not expire
     "CWE-636": "A10",  # check that passes when it fails
     "CWE-732": "A01",  # wrong permissions for a file
     "CWE-798": "A07",  # hard-coded credentials

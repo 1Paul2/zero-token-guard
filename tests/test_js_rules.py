@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 12)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 14)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -634,6 +634,58 @@ def test_safe_password_hashes(code):
 
 def test_few_rounds_are_normal_in_tests():
     assert ids("const stored = bcrypt.hashSync(password, 1);\n", "tests/login.js") == []
+
+
+# --- ZTG-JS-012 and ZTG-JS-013 session tokens (#136) ----------------------------------------
+
+JWT = "const jwt = require('jsonwebtoken');\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        JWT + "const user = jwt.decode(req.headers.authorization);",
+        JWT
+        + "const token = req.headers['authorization'].split(' ')[1];\nuser = jwt.decode(token);",
+        JWT + "const { token } = req.cookies;\nconst user = jwt.decode(token);",
+        JWT + "jwt.verify(token, key, { algorithms: ['none'] });",
+        "import jwt, { JwtPayload } from 'jsonwebtoken';\nconst user = jwt.decode(req.body.token);",
+        "import { decode } from 'jsonwebtoken';\nconst user = decode(req.cookies.session);",
+        "import { decodeJwt } from 'jose';\n"
+        "const user = decodeJwt(cookies().get('session').value);",
+    ],
+)
+def test_token_without_signature(code):
+    assert ids(code + "\n") == ["ZTG-JS-012"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        JWT + "const user = jwt.verify(req.headers.authorization, key, { algorithms: ['HS256'] });",
+        JWT + "const { kid } = jwt.decode(req.cookies.token, { complete: true }).header;\n"
+        "jwt.verify(req.cookies.token, keys[kid]);",
+        JWT + "const left = jwt.decode(answer.access_token).exp;",  # a token of its own server
+        "const name = he.decode(req.query.name);",
+        JWT + "jwt.sign({ sub: user.id }, key, { expiresIn: '15m' });",
+        JWT + "jwt.sign({ sub: user.id, exp: soon }, key);",
+        JWT + "jwt.sign({ sub: user.id }, key, options);",
+    ],
+)
+def test_safe_tokens(code):
+    assert ids(code + "\n") == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        JWT + "jwt.sign({ sub: user.id }, key);",
+        JWT + "jwt.sign({ sub: user.id }, key, { algorithm: 'HS256' });",
+        JWT + "jwt.verify(token, key, { ignoreExpiration: true });",
+    ],
+)
+def test_token_that_does_not_expire(code):
+    assert ids(code + "\n") == ["ZTG-JS-013"]
 
 
 def test_hook_end_to_end(tmp_path):

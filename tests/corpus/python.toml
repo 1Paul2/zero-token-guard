@@ -676,7 +676,6 @@ def encrypt(key, data):
 [[case]]
 cwe = "CWE-347"
 name = "PyJWT without checking the signature"
-gap = 136
 vulnerable = '''
 import jwt
 

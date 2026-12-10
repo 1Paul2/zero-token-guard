@@ -2,6 +2,9 @@
 
 - ZTG-JS-011 A password stored with a fast hash (`createHash('md5').update(password)`, also
   SHA-256 and SHA-512), bcrypt with few rounds, or PBKDF2 with few iterations.
+- ZTG-JS-012 A session token (JWT) of the request read without checking its signature
+  (`jwt.decode` instead of `jwt.verify`), or accepted with the algorithm `none`.
+- ZTG-JS-013 A session token that does not expire. Medium severity.
 """
 
 from __future__ import annotations
@@ -12,8 +15,11 @@ from collections.abc import Iterator
 from zero_token_guard.detectors.common.files import for_development
 from zero_token_guard.detectors.common.names import PROTOCOL_NAME, is_password_name
 from zero_token_guard.detectors.common.views import Views, call_arguments, split_values
+from zero_token_guard.detectors.javascript.imports import module_calls
+from zero_token_guard.detectors.javascript.request import carries_input, input_names
 from zero_token_guard.detectors.javascript.rule import js_rule
 from zero_token_guard.detectors.javascript.values import CHAIN, with_templates
+from zero_token_guard.findings import Severity
 from zero_token_guard.rules import Rule
 
 PASSWORD_RULE = js_rule(
@@ -25,6 +31,32 @@ PASSWORD_RULE = js_rule(
     "Password_Storage_Cheat_Sheet",
 )
 
+SIGNATURE_RULE = js_rule(
+    "ZTG-JS-012",
+    "Session token accepted without checking its signature",
+    "CWE-347",
+    "A04",
+    "check the signature with a fixed algorithm: jwt.verify(token, key, { algorithms: ['HS256'] })",
+    "JSON_Web_Token_for_Java_Cheat_Sheet",
+)
+EXPIRY_RULE = js_rule(
+    "ZTG-JS-013",
+    "Session token that does not expire",
+    "CWE-613",
+    "A07",
+    "sign with { expiresIn: '15m' }, and do not use ignoreExpiration",
+    "Session_Management_Cheat_Sheet",
+    Severity.MEDIUM,
+)
+
+#: Where a session token arrives.
+TOKEN_INPUT = re.compile(
+    r"(?<![\w$.])(?:(?:req|request|ctx)\s*\.\s*(?:headers?|cookies|query|body|get)\b"
+    r"|(?:cookies|headers)\s*\(\s*\))"
+)
+NONE_ALGORITHM = re.compile(r"""\balgorithms?\s*:\s*(?:\[[^\]]*)?['"`]none['"`]""", re.IGNORECASE)
+IGNORED_EXPIRY = re.compile(r"\bignoreExpiration\s*:\s*true\b")
+HAS_EXPIRY = re.compile(r"\bexpiresIn\b|\bexp\b|\bsetExpirationTime\b")
 FAST_HASH = r"(?:md5|sha-?1|sha-?(?:224|256|384|512))"
 #: `crypto.createHash('md5').update(`
 NODE_HASH = re.compile(
@@ -59,6 +91,7 @@ COSTS = (
 
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
     yield from _fast_hashes(views)
+    yield from _session_tokens(views)
     if not for_development(views.path):
         for pattern, index, minimum in COSTS:
             for match in pattern.finditer(views.code):
@@ -68,6 +101,35 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
                     cost = _number(views, views.code[slice(*arguments[index])].strip())
                     if cost is not None and cost < minimum:
                         yield PASSWORD_RULE, match.start()
+
+
+def _session_tokens(views: Views) -> Iterator[tuple[Rule, int]]:
+    reads = [
+        *module_calls(views, "jsonwebtoken", frozenset({"decode"})),
+        *module_calls(views, "jose", frozenset({"decodeJwt"})),
+    ]
+    checks = module_calls(views, "jsonwebtoken", frozenset({"verify"}))
+    checks += module_calls(views, "jose", frozenset({"jwtVerify"}))
+    signs = module_calls(views, "jsonwebtoken", frozenset({"sign"}))
+    if reads and not checks:  # some programs read a token to know which key checks it
+        names = input_names(views, TOKEN_INPUT)
+        for call in reads:
+            span = call_arguments(views, call.end())
+            if span and carries_input(views.code[slice(*span)], names, source=TOKEN_INPUT):
+                yield SIGNATURE_RULE, call.start()
+    for call in [*checks, *signs]:
+        span = call_arguments(views, call.end())
+        if span is None:
+            continue
+        if NONE_ALGORITHM.search(views.text, *span):
+            yield SIGNATURE_RULE, call.start()
+        elif IGNORED_EXPIRY.search(views.code, *span):
+            yield EXPIRY_RULE, call.start()
+        elif call in signs and not HAS_EXPIRY.search(views.code):
+            # Options in a variable may have an expiry that is written in another file.
+            options = split_values(views, *span)[2:]
+            if all(views.code.startswith("{", start) for start, _ in options):
+                yield EXPIRY_RULE, call.start()
 
 
 def _fast_hashes(views: Views) -> Iterator[tuple[Rule, int]]:
