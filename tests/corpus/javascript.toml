@@ -734,3 +734,48 @@ app.post('/webhook/github', async (req, res) => {
 });
 '''
 
+# --- webhooks: handler-scoped recognition regressions (#217 review) ---------------------------
+
+[[case]]
+cwe = "CWE-345"
+name = "checkout creation is not a webhook (review regression)"
+# Negative case by design: nothing to report / medium below defaults (#208).
+gap = 208
+path = "app/checkout.js"
+vulnerable = '''
+const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
+
+app.post("/create-checkout-session", requireLogin, async (req, res) => {
+  const session = await stripe.checkout.sessions.create({ mode: "payment", line_items: ITEMS });
+  res.json({ url: session.url });
+});
+'''
+safe = '''
+const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
+
+app.post("/create-checkout-session", requireLogin, async (req, res) => {
+  const session = await stripe.checkout.sessions.create({ mode: "payment", line_items: ITEMS });
+  res.json({ url: session.url });
+});
+'''
+
+[[case]]
+cwe = "CWE-345"
+name = "Clerk verifyWebhook counts as a check (review regression)"
+# Negative case by design: nothing to report / medium below defaults (#208).
+gap = 208
+path = "app/api/webhooks/clerk.js"
+vulnerable = '''
+app.post("/webhook/clerk", async (req, res) => {
+  const event = req.body;
+  await onEvent(event);
+  res.json({ received: true });
+});
+'''
+safe = '''
+app.post("/webhook/clerk", async (req, res) => {
+  const evt = await verifyWebhook(req);
+  await onEvent(evt);
+  res.json({ received: true });
+});
+'''

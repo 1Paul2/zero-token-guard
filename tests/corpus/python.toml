@@ -1066,3 +1066,65 @@ def github_webhook():
     return {'received': True}
 '''
 
+# --- webhooks: handler-scoped recognition regressions (#217 review) ---------------------------
+
+[[case]]
+cwe = "CWE-345"
+name = "non-route stripe helper is not a handler (review regression)"
+# Negative case by design: nothing to report / medium below defaults (#208).
+gap = 208
+path = "app/billing.py"
+vulnerable = '''
+import stripe
+
+
+def create_stripe_customer(email):
+    return stripe.Customer.create(email=email)
+'''
+safe = '''
+import stripe
+
+
+def create_stripe_customer(email):
+    return stripe.Customer.create(email=email)
+'''
+
+[[case]]
+cwe = "CWE-345"
+name = "unrelated verify_password does not hide a webhook (review regression)"
+path = "app/webhooks/stripe.py"
+vulnerable = '''
+from flask import Flask, request
+
+app = Flask(__name__)
+
+
+def verify_password(password):
+    return password == SECRET
+
+
+@app.route("/webhook/stripe", methods=["POST"])
+def stripe_webhook():
+    event = request.get_json(force=True)
+    if event["type"] == "checkout.session.completed":
+        activate_plan(event["data"]["object"]["client_reference_id"])
+    return {"received": True}
+'''
+safe = '''
+import stripe
+from flask import Flask, request
+
+app = Flask(__name__)
+
+
+@app.route("/webhook/stripe", methods=["POST"])
+def stripe_webhook():
+    event = stripe.Webhook.construct_event(
+        request.get_data(as_text=True),
+        request.headers.get("Stripe-Signature"),
+        SECRET,
+    )
+    if event["type"] == "checkout.session.completed":
+        activate_plan(event["data"]["object"]["client_reference_id"])
+    return {"received": True}
+'''

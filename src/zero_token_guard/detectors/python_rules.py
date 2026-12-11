@@ -252,9 +252,11 @@ OTHER_RUNNERS = frozenset({"asyncio", "uvicorn", "subprocess", "trio", "anyio"})
 FIXED_HOST = re.compile(r"^[a-z][a-z0-9+.\-]*://[^/{}]+/", re.IGNORECASE)
 
 # --- webhooks without a signature check (ZTG-PY-012/013, CWE-345, #208) -----------------------
-# A webhook address is public: anyone can POST "the payment was completed". The handler is
-# recognized by its route or file (webhook/stripe/github/paypal/clerk) together with provider
-# event fields, and reported when nothing in the file checks the signature.
+# A webhook address is public: anyone can POST "the payment was completed". Recognition is
+# handler-scoped (redesigned after the #217 review): a *route* handler qualifies by its
+# decorator path, by the file's last path segments, or by provider event fields in its own
+# body — a non-route function named like `create_stripe_customer` never qualifies. The
+# signature check must be in the handler or in a same-file function it calls.
 
 #: Route/path or file-name words that make a handler a webhook handler.
 WEBHOOK_WORD = re.compile(r"webhook|stripe|github|paypal|clerk", re.IGNORECASE)
@@ -268,77 +270,136 @@ WEBHOOK_EVENT = re.compile(
     r"|x-github-event|svix-id|stripe-signature",
     re.IGNORECASE,
 )
-#: What counts as checking the signature: the provider's verifier, an HMAC compared in
-#: constant time, the svix library, or any function whose name carries `signature`/`verify`.
-SIGNATURE_CHECK = re.compile(
-    r"construct_event|constructEvent|compare_digest|from\s+svix|import\s+svix"
-    r"|[A-Za-z_][\w]*(?:signature|verify)[\w]*\s*\(",
+PAYMENT_EVENT = re.compile(
+    r"(?:event|payload|data|body)[\"']?\s*(?:\[|\.|\.get\()\s*[\"']?type[\"']?[^;\n]{0,80}"
+    r"(?:checkout\.session\.completed|payment_intent|invoice\.|charge\.)",
     re.IGNORECASE,
 )
 
 
-def _webhook_handler(tree: ast.Module, path: Path) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
-    """The module's webhook handler: a function whose name or route mentions a provider
-    (webhook/stripe/github/paypal/clerk). Recognition also counts when the file itself is
-    the provider's route file and it exports any handler."""
-    in_webhook_file = WEBHOOK_WORD.search(str(path)) is not None
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+def _path_tail(path: Path, segments: int = 3) -> str:
+    """The file's last path segments: enough for `webhooks/stripe.py`, never an ancestor
+    folder's name from an absolute path."""
+    parts = [part for part in path.parts if part not in ("/", "\\")]
+    return "/".join(parts[-segments:]) if parts else str(path)
+
+
+def _route_strings(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
+    """The string arguments of the function's route decorators (`@app.post("/…")`)."""
+    routes: list[str] = []
+    for dec in node.decorator_list:
+        if not isinstance(dec, ast.Call):
             continue
-        if WEBHOOK_WORD.search(node.name):
-            return node
-        for dec in node.decorator_list:
-            args = dec.args if isinstance(dec, ast.Call) else []
-            for arg in args:
-                if (
-                    isinstance(arg, ast.Constant)
-                    and isinstance(arg.value, str)
-                    and WEBHOOK_WORD.search(arg.value)
-                ):
-                    return node
-        if in_webhook_file:
-            return node
-    return None
+        for arg in dec.args:
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                routes.append(arg.value)
+    return routes
 
 
-def _checks_signature(tree: ast.Module) -> bool:
-    """True when anything in the module verifies a signature: a provider verifier
-    (`construct_event`), a constant-time comparison (`compare_digest`), the svix
-    library, or any called/defined name carrying `signature` or `verify`."""
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and (
-            "signature" in _name(node.func).casefold() or "verify" in _name(node.func).casefold()
-        ):
-            return True
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and (
-            "signature" in node.name.casefold() or "verify" in node.name.casefold()
-        ):
-            return True
-        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "svix":
-            return True
-        if isinstance(node, ast.Import) and any(
-            alias.name.split(".")[0] == "svix" for alias in node.names
-        ):
-            return True
-        if isinstance(node, ast.Attribute) and node.attr in {"construct_event", "compare_digest"}:
-            return True
-        if isinstance(node, ast.Name) and node.id in {"compare_digest"}:
+def _is_route_handler(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """True when a decorator registers a route (route/post/get/…/api_route/websocket).
+    A plain helper function is not a handler."""
+    routing = {"route", "post", "get", "put", "delete", "patch", "api_route", "websocket"}
+    for dec in node.decorator_list:
+        target = dec.func if isinstance(dec, ast.Call) else dec
+        if _name(target) in routing:
             return True
     return False
 
 
-def _webhook_rule(
+def _body_uses_event(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """True when the handler body reads a *provider event*, not just any request:
+    a webhook signature/event header name, or the event's `type` read from the payload
+    (with a provider event name compared nearby). Generic request access
+    (`request.args`, `.json()` on a response) is not an event (#217 review regression:
+    the SSRF safe example's `request.args` + `.json()` must not qualify)."""
+    has_payload = False
+    has_type_read = False
+    for child in ast.walk(node):
+        if isinstance(child, ast.Constant) and isinstance(child.value, str):
+            low = child.value.casefold()
+            if any(
+                h in low
+                for h in ("x-github-event", "stripe-signature", "svix-id", "x-hub-signature")
+            ):
+                return True
+            if PAYMENT_EVENT.search(child.value):
+                return True
+        if isinstance(child, ast.Attribute) and child.attr in {"get_json", "data"}:
+            has_payload = True
+        if isinstance(child, ast.Subscript) and isinstance(child.slice, ast.Constant):
+            if child.slice.value == "type":
+                has_type_read = True
+        if isinstance(child, ast.Call) and _name(child.func) == "get":
+            for arg in child.args:
+                if isinstance(arg, ast.Constant) and arg.value == "type":
+                    has_type_read = True
+    return has_payload and has_type_read
+
+
+def _checks_signature_in_scope(nodes: list[ast.AST]) -> bool:
+    """A signature check in these nodes: a verifier call (`construct_event`, any
+    `*verify*`/`*signature*` call), or `compare_digest` (a constant-time comparison —
+    `hmac.new` alone may serve another purpose)."""
+    for root in nodes:
+        for node in ast.walk(root):
+            if isinstance(node, ast.Call):
+                called = _name(node.func).casefold()
+                if "signature" in called or "verify" in called or called == "compare_digest":
+                    return True
+            if isinstance(node, ast.Attribute) and node.attr in {
+                "construct_event",
+                "compare_digest",
+            }:
+                return True
+            if isinstance(node, ast.Name) and node.id == "compare_digest":
+                return True
+    return False
+
+
+def _webhook_findings(
     tree: ast.Module, path: Path
-) -> tuple[Rule, ast.FunctionDef | ast.AsyncFunctionDef] | None:
-    """(rule, handler) — high for a known payment provider, medium otherwise — when the
-    module is a webhook handler trusting an event without a signature check."""
-    handler = _webhook_handler(tree, path)
-    if handler is None or _checks_signature(tree):
-        return None
-    probe = str(path) + " " + handler.name
-    if PAYMENT_PROVIDER.search(probe):
-        return WEBHOOK_RULE, handler
-    return WEBHOOK_RULE_MEDIUM, handler
+) -> list[tuple[Rule, ast.FunctionDef | ast.AsyncFunctionDef]]:
+    """(rule, handler) per unverified webhook route handler (redesigned, #217 review):
+    handler-scoped recognition and handler-scoped signature checks."""
+    tail = _path_tail(path)
+    functions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            functions.setdefault(node.name, node)
+    svix_imported = any(
+        (isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[0] == "svix")
+        or (isinstance(n, ast.Import) and any(a.name.split(".")[0] == "svix" for a in n.names))
+        for n in ast.walk(tree)
+    )
+    out: list[tuple[Rule, ast.FunctionDef | ast.AsyncFunctionDef]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        if not _is_route_handler(node):
+            continue
+        routes = " ".join(_route_strings(node))
+        payment = bool(PAYMENT_PROVIDER.search(routes) or PAYMENT_PROVIDER.search(tail))
+        event = _body_uses_event(node)
+        if not (WEBHOOK_WORD.search(routes) or WEBHOOK_WORD.search(tail) or event):
+            continue
+        if svix_imported or _checks_signature_in_scope([node]):
+            continue
+        called: set[str] = set()
+        for child in ast.walk(node):
+            if isinstance(child, ast.Call):
+                called_name = _name(child.func)
+                if called_name:
+                    called.add(called_name)
+        callees = [functions[name] for name in called if name in functions]
+        if callees and _checks_signature_in_scope(callees):
+            continue
+        rule = WEBHOOK_RULE if payment else WEBHOOK_RULE_MEDIUM
+        if PAYMENT_EVENT.search(ast.dump(node)):
+            rule = WEBHOOK_RULE
+        out.append((rule, node))
+    return out
+
 
 #: Settings files where DEBUG = True is fine.
 DEV_SETTINGS_WORDS = ("dev", "local", "test", "debug", "example", "sample")
@@ -823,10 +884,8 @@ class _Visitor(ast.NodeVisitor):
 
     def visit_Module(self, node: ast.Module) -> None:
         self.uses_flask = _imports_flask(node)
-        webhook = _webhook_rule(node, self.path)
-        if webhook is not None:
-            rule, handler = webhook
-            self._report(rule, handler)
+        for webhook_rule, handler in _webhook_findings(node, self.path):
+            self._report(webhook_rule, handler)
         self.generic_visit(node)
         if not _is_production_settings(self.path):
             return

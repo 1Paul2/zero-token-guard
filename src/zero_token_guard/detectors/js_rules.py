@@ -48,6 +48,7 @@ from __future__ import annotations
 import bisect
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.findings import Finding, Severity
@@ -554,15 +555,19 @@ FETCH_CALL = re.compile(
 FIXED_HOST = re.compile(r"""^\s*['"`][a-z][a-z0-9+.\-]*://[^/'"`$]+/""", re.IGNORECASE)
 
 # --- webhooks without a signature check (ZTG-JS-010/011, CWE-345, #208) -----------------------
-# A webhook address is public: anyone can POST "the payment was completed". The handler is
-# recognized by its route or file (webhook/stripe/github/paypal/clerk) together with provider
-# event fields, and reported when nothing in the file checks the signature.
+# A webhook address is public: anyone can POST "the payment was completed". Recognition is
+# handler-scoped (redesigned after the #217 review): a handler qualifies by its route string,
+# its file's last path segments, or provider event fields *in its own body* — never by a
+# provider word anywhere in the file, and never by an ancestor folder's name (the hook
+# receives absolute paths, so `C:\...\stripe\shop\app.js` must not match). The signature
+# check must be in the handler or in a same-file function it calls.
 
 #: Route/path or file-name words that make a handler a webhook handler.
 WEBHOOK_WORD = re.compile(r"webhook|stripe|github|paypal|clerk", re.IGNORECASE)
 #: Known payment providers: their events move money, so they are high severity.
 PAYMENT_PROVIDER = re.compile(r"stripe|paypal", re.IGNORECASE)
-#: Provider event shapes: `event.type` next to a known payment event, `x-github-event`.
+#: Provider event shapes inside a handler body: `event.type` next to a known payment event,
+#: the `x-github-event` header, svix/stripe signature headers.
 WEBHOOK_EVENT = re.compile(
     r"\.type\b[^;\n]{0,80}(?:checkout\.session\.completed|payment_intent|invoice\.|charge\.)"
     r"|x-github-event|svix-id|stripe-signature",
@@ -573,48 +578,117 @@ PAYMENT_EVENT = re.compile(
     r"\.type\b[^;\n]{0,80}(?:checkout\.session\.completed|payment_intent|invoice\.|charge\.)",
     re.IGNORECASE,
 )
-#: A handler: an exported POST, an app/router post/use, or a route file convention.
-WEBHOOK_HANDLER = re.compile(
-    r"(?:export\s+(?:async\s+)?function\s+(?:POST|post)"
-    r"|(?:app|router|server)\s*\.\s*(?:post|use|all)\s*\("
+#: A handler route registration: `app.post("/…", …)`, `router.use(…)`.
+ROUTE_HANDLER = re.compile(r"(?:app|router|server)\s*\.\s*(?:post|use|all)\s*\(")
+#: A handler declaration: exported POST (Next.js), `handleWebhook`, arrow handlers.
+HANDLER_DECL = re.compile(
+    r"(?:export\s+(?:async\s+)?function\s+(?:POST|post|handleWebhook|webhookHandler|stripeWebhook)\b"
     r"|(?:async\s+)?function\s+(?:handleWebhook|webhookHandler|stripeWebhook)\b"
-    r"|\.on\s*\(\s*['\"]request['\"])",
+    r"|\(\s*(?:req|request|event)\b[^)]*\)\s*=>)",
     re.IGNORECASE,
 )
-#: What counts as checking the signature: the provider's verifier, an HMAC computed and
-#: compared in timing-safe fashion, the svix library, or any call whose name carries
-#: `signature` or `verify` (read in `text`, where names are visible).
-SIGNATURE_CHECK = re.compile(
-    r"constructEvent|createHmac|timingSafeEqual"
-    r"|from\s+['\"]svix|require\s*\(\s*['\"]svix"
-    r"|[A-Za-z_$][\w$]*(?:signature|verify)[\w$]*\s*\(",
-    re.IGNORECASE,
+#: A same-file function definition (`function name(`, `const name = (` / `async (`).
+FUNCTION_DEF = re.compile(
+    r"(?:\bfunction\s+([A-Za-z_$][\w$]*)\s*\("
+    r"|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\()"
 )
+#: What counts as checking the signature, looked for in the handler (and its callees):
+#: the provider's verifier (`constructEvent`), an HMAC both computed and compared in
+#: timing-safe fashion, the svix library, or any call whose name carries `verify` or
+#: `signature` — including a leading `verify` (`verifyWebhook(req)`, `webhooks.verify(…)`).
+VERIFIER_CALL = re.compile(r"[A-Za-z_$][\w$]*(?:verify|signature)[\w$]*\s*\(", re.IGNORECASE)
+SVIX_USE = re.compile(r"\bsvix\b|from\s+['\"]svix|require\s*\(\s*['\"]svix", re.IGNORECASE)
 
 
-def _webhook_rule(views: Views, source: SourceFile) -> Rule | None:
-    """The webhook rule (high for a known payment provider, medium otherwise) when the
-    file is a webhook handler trusting an event without a signature check; else None.
+def _path_tail(path: Path) -> str:
+    """The file's last two path segments: enough for `api/stripe/route.ts`, never an
+    ancestor folder's name from an absolute path."""
+    parts = [part for part in path.parts if part not in ("/", "\\")]
+    return "/".join(parts[-2:]) if parts else str(path)
 
-    Recognition (#208): a webhook route/file word together with provider event fields,
-    or a handler acting on a known payment event (`event.type` with
-    `checkout.session.completed`) — the latter needs no route word, since that event
-    shape only exists in a provider webhook."""
-    text = views.text
-    path_text = str(source.path)
-    handler = WEBHOOK_HANDLER.search(text)
-    if handler is None:
-        return None
-    route_word = WEBHOOK_WORD.search(path_text) or WEBHOOK_WORD.search(text)
-    payment_event = PAYMENT_EVENT.search(text)
-    if route_word is None and payment_event is None:
-        return None
-    if SIGNATURE_CHECK.search(text):
-        return None
-    if PAYMENT_PROVIDER.search(path_text) or PAYMENT_PROVIDER.search(text) or payment_event:
-        return WEBHOOK_RULE
-    return WEBHOOK_RULE_MEDIUM
 
+def _brace_span(code: str, start: int) -> tuple[int, int]:
+    """(body_start, body_end) of the first `{…}` at or after `start`, brace-matched on the
+    code view (strings/comments blanked); the whole rest when unbalanced."""
+    opening = code.find("{", start)
+    if opening < 0:
+        return start, len(code)
+    depth = 0
+    for i in range(opening, len(code)):
+        if code[i] == "{":
+            depth += 1
+        elif code[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return opening + 1, i
+    return opening + 1, len(code)
+
+
+def _handler_spans(views: Views) -> list[tuple[int, int, int]]:
+    """(handler_start, body_start, body_end) for each route registration / declaration."""
+    code = views.code
+    spans: list[tuple[int, int, int]] = []
+    for match in ROUTE_HANDLER.finditer(code):
+        start, end = _brace_span(code, match.end())
+        spans.append((match.start(), start, end))
+    for match in HANDLER_DECL.finditer(code):
+        start, end = _brace_span(code, match.end())
+        spans.append((match.start(), start, end))
+    return spans
+
+
+def _route_text(views: Views, handler_start: int) -> str:
+    """The first string literal at or after the handler start (its route, when registered)."""
+    for tok in views.tokens:
+        if tok.start < handler_start:
+            continue
+        if tok.kind in {"string", "template"}:
+            return views.text[tok.start + 1 : tok.end - 1]
+        break
+    return ""
+
+
+def _checks_signature_in(text: str) -> bool:
+    """A signature check in this code: a verifier call, svix, or createHmac paired with
+    a timing-safe comparison (createHmac alone may serve another purpose)."""
+    if SVIX_USE.search(text) or "constructEvent" in text:
+        return True
+    if VERIFIER_CALL.search(text):
+        return True
+    return "createHmac" in text and "timingSafeEqual" in text
+
+
+def _webhook_findings(views: Views, source: SourceFile) -> list[tuple[Rule, int]]:
+    """(rule, handler_offset) per unverified webhook handler (redesigned, #217 review):
+    handler-scoped recognition and handler-scoped signature checks."""
+    text, code = views.text, views.code
+    tail = _path_tail(source.path)
+    functions: dict[str, str] = {}
+    for match in FUNCTION_DEF.finditer(code):
+        name = match.group(1) or match.group(2)
+        start, end = _brace_span(code, match.end())
+        functions.setdefault(name, text[start:end])
+    out: list[tuple[Rule, int]] = []
+    for handler_start, body_start, body_end in _handler_spans(views):
+        body = text[body_start:body_end]
+        route_text = _route_text(views, handler_start)
+        payment = bool(PAYMENT_PROVIDER.search(route_text) or PAYMENT_PROVIDER.search(tail))
+        event = WEBHOOK_EVENT.search(body) is not None
+        word = (
+            WEBHOOK_WORD.search(route_text) is not None
+            or WEBHOOK_WORD.search(tail) is not None
+            or event
+        )
+        if not word:
+            continue
+        if _checks_signature_in(body):
+            continue
+        called = set(re.findall(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(", body))
+        if any(_checks_signature_in(functions[name]) for name in called if name in functions):
+            continue
+        rule = WEBHOOK_RULE if (payment or PAYMENT_EVENT.search(body)) else WEBHOOK_RULE_MEDIUM
+        out.append((rule, handler_start))
+    return out
 
 
 def _first_argument(views: Views, start: int, end: int) -> int:
@@ -814,11 +888,8 @@ class JavaScriptRulesDetector(Detector):
             if _carries_input(_with_templates(views, start, end), inputs):
                 report(SSRF_RULE, match.start())
 
-        webhook_rule = _webhook_rule(views, source)
-        if webhook_rule is not None:
-            match = WEBHOOK_HANDLER.search(text)
-            if match is not None:
-                report(webhook_rule, match.start())
+        for webhook_rule, offset in _webhook_findings(views, source):
+            report(webhook_rule, offset)
 
         findings.sort(key=lambda f: (f.line, f.rule_id))
         return findings
