@@ -1483,6 +1483,54 @@ def test_other_values_keep_the_message():
     assert [(f.rule_id, f.message) for f in findings] == [("ZTG-PY-001", "SQL injection")]
 
 
+# --- input followed into functions of the same file (#132) ---------------------------------
+
+HELPER = "from flask import request\nimport requests\n"
+
+
+@pytest.mark.parametrize(
+    "code, line, caller, helper",
+    [
+        (HELPER + "def fetch(address):\n    return requests.get(address, timeout=5).text\n"
+         "def preview():\n    return fetch(request.args['url'])", 4, "preview", "fetch"),
+        (HELPER + "def fetch(address, quiet=False):\n    return requests.get(address, timeout=5)\n"
+         "def preview():\n    return fetch(address=request.args['url'])", 4, "preview", "fetch"),
+        (HELPER + "def low(u):\n    return requests.get(u, timeout=5)\n"
+         "def mid(u):\n    return low(u)\n"
+         "def preview():\n    return mid(request.args['url'])", 4, "mid", "low"),
+        (HELPER + "class Api:\n    def get(self, u):\n        return requests.get(u, timeout=5)\n"
+         "    def view(self):\n        return self.get(request.args['url'])", 5, "view", "get"),
+    ],
+)  # fmt: skip
+def test_input_followed_into_a_helper(code, line, caller, helper):
+    findings = PythonRulesDetector().scan(SourceFile(Path("app.py"), code + "\n"))
+    assert [(f.rule_id, f.line) for f in findings] == [("ZTG-PY-010", line)]
+    assert findings[0].message == (
+        f"Server-side request forgery: the value is input that {caller}() passes to {helper}()"
+    )
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        HELPER + "def fetch(address):\n    return requests.get(address, timeout=5).text\n"
+        "def preview():\n    return fetch('https://status.example.com/')",
+        HELPER + "def fetch(name, address):\n    return requests.get(address, timeout=5)\n"
+        "def view():\n    return fetch(request.args['n'], 'https://x.example.com/')",
+        HELPER + "def get_user(uid):\n"
+        "    return requests.get(f'https://api.example.com/users/{uid}', timeout=5)\n"
+        "def view():\n    return get_user(request.args['id'])",
+        HELPER + "def fetch(address):\n    return requests.get(address, timeout=5)\n"
+        "def fetch(address):\n    return None\n"
+        "def view():\n    return fetch(request.args['url'])",
+        HELPER
+        + "def walk(u):\n    return walk(u)\ndef view():\n    return walk(request.args['u'])",
+    ],
+)
+def test_helper_without_input_not_reported(code):
+    assert ids(code + "\n") == []
+
+
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------
 
 

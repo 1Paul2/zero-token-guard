@@ -436,7 +436,6 @@ def preview(body: Body):
 [[case]]
 cwe = "CWE-918"
 name = "through a helper function"
-gap = 132
 vulnerable = '''
 from flask import request
 import requests

@@ -727,10 +727,10 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 - **Severity:** high
 - **CWE:** [CWE-918](https://cwe.mitre.org/data/definitions/918.html)
 - **OWASP Top 10:2025:** [A01:2025 Broken Access Control](https://owasp.org/Top10/2025/A01_2025-Broken_Access_Control/)
-- **Vulnerable example** ([`tests/rules/ZTG-PY-010/vulnerable.py`](../tests/rules/ZTG-PY-010/vulnerable.py)):
+- **Vulnerable example** ([`tests/rules/ZTG-PY-010/vulnerable-helper.py`](../tests/rules/ZTG-PY-010/vulnerable-helper.py)):
 
   ```python
-  return requests.get(url, timeout=5).text
+  return requests.get(address, timeout=5).text
   ```
 
 - **How to fix:** never fetch a URL taken from the request; keep a fixed base URL or check the host against a list of allowed hosts. See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
@@ -1276,10 +1276,10 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 - **Severity:** high
 - **CWE:** [CWE-918](https://cwe.mitre.org/data/definitions/918.html)
 - **OWASP Top 10:2025:** [A01:2025 Broken Access Control](https://owasp.org/Top10/2025/A01_2025-Broken_Access_Control/)
-- **Vulnerable example** ([`tests/rules/ZTG-JS-009/vulnerable.js`](../tests/rules/ZTG-JS-009/vulnerable.js)):
+- **Vulnerable example** ([`tests/rules/ZTG-JS-009/vulnerable-helper.js`](../tests/rules/ZTG-JS-009/vulnerable-helper.js)):
 
   ```javascript
-  const response = await fetch(req.query.url);
+  const answer = await fetch(address);
   ```
 
 - **How to fix:** never fetch a URL taken from the request; keep a fixed base URL or check the host against a list of allowed hosts. See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
