@@ -80,7 +80,8 @@ The first version people can install and use (`pip install zero-token-guard`).
   secrets sent with postMessage to any site, uploads saved in a public folder with the
   client's name, rate limits and protections that are never used, answers of AI models
   (OpenAI, Anthropic, Google, the Vercel AI SDK, LangChain) used as SQL, commands, code or
-  HTML, input that a function of the file passes to another one and, with medium severity,
+  HTML, input that a function of the file passes to another one, input of Next.js route
+  handlers and pages (including server actions), Hono and Koa and, with medium severity,
   session tokens without an expiry, links to addresses written by users, session tokens kept
   in localStorage, Socket.IO open to every site with credentials, messages sent with
   postMessage to any site, uploads saved with the client's name, uploads without limits and

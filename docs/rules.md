@@ -1263,10 +1263,10 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 - **Severity:** high
 - **CWE:** [CWE-22](https://cwe.mitre.org/data/definitions/22.html)
 - **OWASP Top 10:2025:** [A01:2025 Broken Access Control](https://owasp.org/Top10/2025/A01_2025-Broken_Access_Control/)
-- **Vulnerable example** ([`tests/rules/ZTG-JS-008/vulnerable.js`](../tests/rules/ZTG-JS-008/vulnerable.js)):
+- **Vulnerable example** ([`tests/rules/ZTG-JS-008/vulnerable-action.ts`](../tests/rules/ZTG-JS-008/vulnerable-action.ts)):
 
-  ```javascript
-  res.sendFile(path.join(__dirname, "reports", name));
+  ```typescript
+  return fs.readFile(path.join(process.cwd(), 'notes', name), 'utf8');
   ```
 
 - **How to fix:** serve files from a fixed folder with res.sendFile(name, { root: folder }), or keep only path.basename(name). See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html).
