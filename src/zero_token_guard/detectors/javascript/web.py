@@ -14,12 +14,19 @@
   `javascript:...` runs code. Medium severity: React 19 and later block it.
 - ZTG-JS-015 A file of an archive written at the path that the archive says
   (`path.join(folder, entry.entryName)`), which can be `../../.bashrc`.
+- ZTG-JS-021 A webhook handler that trusts a known payment provider's event without
+  checking its signature (CWE-345, #208). ZTG-JS-022 is the same at medium severity for
+  other webhook handlers. Recognition is handler-scoped: the route string, the file's
+  last path segments, or provider event fields in the handler's own body — never a
+  provider word anywhere in the file, and never an ancestor folder's name. The check
+  must be in the handler or a same-file function it calls.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from pathlib import Path
 
 from zero_token_guard.detectors.common.views import (
     Views,
@@ -92,6 +99,28 @@ ARCHIVE_RULE = js_rule(
     "Input_Validation_Cheat_Sheet",
 )
 
+WEBHOOK_RULE = js_rule(
+    "ZTG-JS-021",
+    "Webhook accepted without checking the provider signature",
+    "CWE-345",
+    "A08",
+    "verify the signature before trusting the event: constructEvent (Stripe), "
+    "createHmac + timingSafeEqual, or your provider's verify helper",
+    "Input_Validation_Cheat_Sheet",
+)
+#: The same rule at medium severity, for webhook handlers that are not a known
+#: payment provider's (see the Python twin, ZTG-PY-028).
+WEBHOOK_RULE_MEDIUM = js_rule(
+    "ZTG-JS-022",
+    "Webhook accepted without checking the provider signature",
+    "CWE-345",
+    "A08",
+    "verify the signature before trusting the event (HMAC comparison, "
+    "timing-safe, against the provider's secret)",
+    "Input_Validation_Cheat_Sheet",
+    Severity.MEDIUM,
+)
+
 HTML_ASSIGN = re.compile(r"\.(?:innerHTML|outerHTML|srcdoc)\s*\+?=(?!=)")
 HTML_CALL = re.compile(r"(?:\bdocument\s*\.\s*write(?:ln)?|\.insertAdjacentHTML)\s*\(")
 DANGEROUS_HTML = re.compile(r"dangerouslySetInnerHTML\s*=\s*\{\s*\{\s*__html\s*:")
@@ -135,6 +164,130 @@ FETCH_CALL = re.compile(
     r"(?<![\w$.])(?:fetch|axios(?:\s*\.\s*(?:get|post|put|patch|delete|head|request))?"
     r"|got(?:\s*\.\s*(?:get|post|put|patch|delete|head))?|https?\s*\.\s*(?:get|request))\s*\("
 )
+
+# --- webhooks without a signature check (ZTG-JS-021/022, CWE-345, #208) -----------------------
+# A webhook address is public: anyone can POST "the payment was completed". Recognition is
+# handler-scoped (redesigned after the #217 review): a handler qualifies by its route string,
+# its file's last path segments, or provider event fields *in its own body* — never by a
+# provider word anywhere in the file, and never by an ancestor folder's name (the hook
+# receives absolute paths, so `C:\...\stripe\shop\app.js` must not match). The signature
+# check must be in the handler or in a same-file function it calls.
+
+WEBHOOK_WORD = re.compile(r"webhook|stripe|github|paypal|clerk", re.IGNORECASE)
+PAYMENT_PROVIDER = re.compile(r"stripe|paypal", re.IGNORECASE)
+WEBHOOK_EVENT = re.compile(
+    r"\.type\b[^;\n]{0,80}(?:checkout\.session\.completed|payment_intent|invoice\.|charge\.)"
+    r"|x-github-event|svix-id|stripe-signature",
+    re.IGNORECASE,
+)
+PAYMENT_EVENT = re.compile(
+    r"\.type\b[^;\n]{0,80}(?:checkout\.session\.completed|payment_intent|invoice\.|charge\.)",
+    re.IGNORECASE,
+)
+ROUTE_HANDLER = re.compile(r"(?:app|router|server)\s*\.\s*(?:post|use|all)\s*\(")
+HANDLER_DECL = re.compile(
+    r"(?:export\s+(?:async\s+)?function\s+(?:POST|post|handleWebhook|webhookHandler|stripeWebhook)\b"
+    r"|(?:async\s+)?function\s+(?:handleWebhook|webhookHandler|stripeWebhook)\b"
+    r"|\(\s*(?:req|request|event)\b[^)]*\)\s*=>)",
+    re.IGNORECASE,
+)
+FUNCTION_DEF = re.compile(
+    r"(?:\bfunction\s+([A-Za-z_$][\w$]*)\s*\("
+    r"|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\()"
+)
+VERIFIER_CALL = re.compile(r"[A-Za-z_$][\w$]*(?:verify|signature)[\w$]*\s*\(", re.IGNORECASE)
+SVIX_USE = re.compile(r"\bsvix\b|from\s+['\"]svix|require\s*\(\s*['\"]svix", re.IGNORECASE)
+
+
+def _path_tail(path: Path) -> str:
+    """The file's last two path segments: enough for `api/stripe/route.ts`, never an
+    ancestor folder's name from an absolute path."""
+    parts = [part for part in path.parts if part not in ("/", "\\")]
+    return "/".join(parts[-2:]) if parts else str(path)
+
+
+def _brace_span(code: str, start: int) -> tuple[int, int]:
+    """(body_start, body_end) of the first `{…}` at or after `start`, brace-matched on the
+    code view (strings/comments blanked); the whole rest when unbalanced."""
+    opening = code.find("{", start)
+    if opening < 0:
+        return start, len(code)
+    depth = 0
+    for i in range(opening, len(code)):
+        if code[i] == "{":
+            depth += 1
+        elif code[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return opening + 1, i
+    return opening + 1, len(code)
+
+
+def _handler_spans(views: Views) -> list[tuple[int, int, int]]:
+    """(handler_start, body_start, body_end) for each route registration / declaration."""
+    code = views.code
+    spans: list[tuple[int, int, int]] = []
+    for match in ROUTE_HANDLER.finditer(code):
+        start, end = _brace_span(code, match.end())
+        spans.append((match.start(), start, end))
+    for match in HANDLER_DECL.finditer(code):
+        start, end = _brace_span(code, match.end())
+        spans.append((match.start(), start, end))
+    return spans
+
+
+def _route_text(views: Views, handler_start: int) -> str:
+    """The first string literal at or after the handler start (its route, when registered)."""
+    for tok in views.tokens:
+        if tok.start < handler_start:
+            continue
+        if tok.kind in {"string", "template"}:
+            return views.text[tok.start + 1 : tok.end - 1]
+        break
+    return ""
+
+
+def _checks_signature_in(text: str) -> bool:
+    """A signature check in this code: a verifier call, svix, or createHmac paired with
+    a timing-safe comparison (createHmac alone may serve another purpose)."""
+    if SVIX_USE.search(text) or "constructEvent" in text:
+        return True
+    if VERIFIER_CALL.search(text):
+        return True
+    return "createHmac" in text and "timingSafeEqual" in text
+
+
+def _webhook_findings(views: Views) -> list[tuple[Rule, int]]:
+    """(rule, handler_offset) per unverified webhook handler (redesigned, #217 review):
+    handler-scoped recognition and handler-scoped signature checks."""
+    text, code = views.text, views.code
+    tail = _path_tail(views.path)
+    functions: dict[str, str] = {}
+    for match in FUNCTION_DEF.finditer(code):
+        name = match.group(1) or match.group(2)
+        start, end = _brace_span(code, match.end())
+        functions.setdefault(name, text[start:end])
+    out: list[tuple[Rule, int]] = []
+    for handler_start, body_start, body_end in _handler_spans(views):
+        body = text[body_start:body_end]
+        route_text = _route_text(views, handler_start)
+        payment = bool(PAYMENT_PROVIDER.search(route_text) or PAYMENT_PROVIDER.search(tail))
+        event = WEBHOOK_EVENT.search(body) is not None
+        word = (
+            WEBHOOK_WORD.search(route_text) is not None
+            or WEBHOOK_WORD.search(tail) is not None
+            or event
+        )
+        if not word:
+            continue
+        if _checks_signature_in(body):
+            continue
+        called = set(re.findall(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(", body))
+        if any(_checks_signature_in(functions[name]) for name in called if name in functions):
+            continue
+        rule = WEBHOOK_RULE if (payment or PAYMENT_EVENT.search(body)) else WEBHOOK_RULE_MEDIUM
+        out.append((rule, handler_start))
+    return out
 
 
 # Correccion - Poll: se agregan jQuery, srcdoc, las respuestas con HTML y los enlaces
@@ -207,6 +360,8 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
         inputs = input_names(views) if inputs is None else inputs
         if carries_input(with_templates(views, start, end), inputs, guarded_values(views)):
             yield SSRF_RULE, match.start()
+
+    yield from _webhook_findings(views)
 
 
 def _sanitized(text: str, i: int) -> bool:

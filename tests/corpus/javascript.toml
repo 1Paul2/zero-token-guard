@@ -663,3 +663,103 @@ app.post('/login', (req, res) => {
   console.log('login', req.body.email);
 });
 '''
+
+# --- webhooks without a signature check (CWE-345, #208) ---------------------------------------
+
+[[case]]
+cwe = "CWE-345"
+name = "Stripe webhook trusted without verification"
+path = "app/api/stripe/route.ts"
+vulnerable = '''
+export async function POST(request: Request) {
+  const event = JSON.parse(await request.text());
+  if (event.type === 'checkout.session.completed') {
+    await activatePlan(event.data.object.client_reference_id);
+  }
+  return Response.json({ received: true });
+}
+'''
+safe = '''
+import Stripe from 'stripe';
+
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+
+export async function POST(request: Request) {
+  const signature = request.headers.get('stripe-signature')!;
+  const event = stripe.webhooks.constructEvent(await request.text(), signature, SECRET);
+  if (event.type === 'checkout.session.completed') {
+    await activatePlan(event.data.object.client_reference_id);
+  }
+  return Response.json({ received: true });
+}
+'''
+
+[[case]]
+cwe = "CWE-345"
+name = "GitHub webhook trusted without verification"
+gap = 208
+vulnerable = '''
+app.post('/webhook/github', async (req, res) => {
+  if (req.headers['x-github-event'] === 'push') {
+    await onPush(req.body);
+  }
+  res.json({ received: true });
+});
+'''
+safe = '''
+import crypto from 'node:crypto';
+
+app.post('/webhook/github', async (req, res) => {
+  const signature = req.headers['x-hub-signature-256'];
+  const expected = 'sha256=' + crypto.createHmac('sha256', SECRET).update(JSON.stringify(req.body)).digest('hex');
+  if (!signature || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
+    return res.status(401).json({ error: 'bad signature' });
+  }
+  if (req.headers['x-github-event'] === 'push') {
+    await onPush(req.body);
+  }
+  res.json({ received: true });
+});
+'''
+
+[[case]]
+cwe = "CWE-345"
+name = "checkout creation is not a webhook (review regression)"
+path = "app/checkout.js"
+gap = 208
+vulnerable = '''
+const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
+
+app.post("/create-checkout-session", requireLogin, async (req, res) => {
+  const session = await stripe.checkout.sessions.create({ mode: "payment", line_items: ITEMS });
+  res.json({ url: session.url });
+});
+'''
+safe = '''
+const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
+
+app.post("/create-checkout-session", requireLogin, async (req, res) => {
+  const session = await stripe.checkout.sessions.create({ mode: "payment", line_items: ITEMS });
+  res.json({ url: session.url });
+});
+'''
+
+[[case]]
+cwe = "CWE-345"
+name = "Clerk verifyWebhook counts as a check (review regression)"
+path = "app/api/webhooks/clerk.js"
+gap = 208
+vulnerable = '''
+app.post("/webhook/clerk", async (req, res) => {
+  const event = req.body;
+  await onEvent(event);
+  res.json({ received: true });
+});
+'''
+safe = '''
+app.post("/webhook/clerk", async (req, res) => {
+  const evt = await verifyWebhook(req);
+  await onEvent(evt);
+  res.json({ received: true });
+});
+'''
