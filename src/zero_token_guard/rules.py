@@ -52,6 +52,7 @@ OWASP_BY_CWE: dict[str, str] = {
     "CWE-352": "A01",  # cross-site request forgery
     "CWE-359": "A01",  # exposure of private personal information
     "CWE-377": "A01",  # insecure temporary file
+    "CWE-434": "A06",  # upload of dangerous files
     "CWE-489": "A02",  # active debug code
     "CWE-502": "A08",  # deserialization of untrusted data
     "CWE-601": "A01",  # open redirect

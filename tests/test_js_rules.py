@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 39)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 42)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1426,6 +1426,48 @@ def test_messages_between_windows(code, expected):
     ],
 )
 def test_messages_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-039 to ZTG-JS-041 uploads (#210) ------------------------------------------------
+
+STORAGE = "const storage = multer.diskStorage({\n  destination: FOLDER,\n  filename: NAME,\n});\n"
+LIMITS = "const upload = multer({ storage, fileFilter: images, limits: { fileSize: 1e6 } });"
+
+
+@pytest.mark.parametrize(
+    "code, expected",
+    [
+        (STORAGE.replace("FOLDER", "'public/uploads'")
+         .replace("NAME", "(req, file, cb) => cb(null, file.originalname)") + LIMITS,
+         ["ZTG-JS-039"]),
+        (STORAGE.replace("FOLDER", "'data/uploads'")
+         .replace("NAME", "(req, file, cb) => cb(null, Date.now() + '-' + "
+                  "file.originalname)") + LIMITS,
+         ["ZTG-JS-040"]),
+        ("const file = req.files.avatar;\nfile.mv(path.join(__dirname, 'public', file.name));",
+         ["ZTG-JS-039"]),
+        ("const upload = multer({ dest: 'uploads/' });", ["ZTG-JS-041"]),
+        ("app.post('/up', multer().single('file'), save);", ["ZTG-JS-041"]),
+    ],
+)  # fmt: skip
+def test_uploads(code, expected):
+    assert ids(code + "\n") == expected
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        STORAGE.replace("FOLDER", "'public/uploads'").replace(
+            "NAME", "(req, file, cb) => cb(null, crypto.randomUUID())"
+        )
+        + LIMITS,
+        "const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5e6 } });",
+        "await fs.writeFile(path.join(dir, user.name + '.json'), data);",
+        "const upload = multer({ fileFilter: images });",
+    ],
+)
+def test_uploads_not_reported(code):
     assert ids(code + "\n") == []
 
 

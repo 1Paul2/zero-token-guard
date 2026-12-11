@@ -52,6 +52,7 @@ OTHER_CWES = {
     "CWE-347": "Signature not checked",
     "CWE-359": "Personal data in the code",
     "CWE-377": "Unsafe temporary file",
+    "CWE-409": "Archive that unpacks to a huge size",
     "CWE-489": "Debug mode on",
     "CWE-494": "Downloaded code run without a check",
     "CWE-532": "Secret in a log",

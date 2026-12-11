@@ -21,6 +21,8 @@
   `User.objects.create(**request.POST.dict())`, `insert_one(request.get_json())`, or `setattr`
   in a loop over the fields of the request. The client can then set any field, such as
   `is_admin`. Pydantic models, forms and serializers check the fields and are not reported.
+- ZTG-PY-041 A ZIP or TAR file of the request read without looking at the size of its entries:
+  a small upload can unpack to gigabytes. Medium severity.
 - ZTG-PY-038 A Django form or serializer with `fields = "__all__"`, which accepts every column
   of the model. Medium severity.
 """
@@ -61,6 +63,17 @@ ALL_FIELDS_RULE = python_rule(
     "Mass_Assignment_Cheat_Sheet",
     Severity.MEDIUM,
 )
+ARCHIVE_SIZE_RULE = python_rule(
+    "ZTG-PY-041",
+    "Archive from the request read without a size limit",
+    "CWE-409",
+    "A06",
+    "add up file_size of infolist() and refuse the archive above a limit before reading it",
+    "File_Upload_Cheat_Sheet",
+    Severity.MEDIUM,
+)
+#: Names that show a limit of size: `item.file_size`, `MAX_UNPACKED_SIZE`.
+SIZE_CHECK = re.compile(r"file_size|compress_size|uncompressed|max\w*size|size\w*limit", re.I)
 #: The parts of the request that hold every field that the client sends.
 WHOLE_REQUEST = frozenset(
     {"json", "get_json", "form", "POST", "GET", "data", "values", "args", "dict", "to_dict"}
@@ -216,6 +229,10 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
         address = address or keyword_value(node, "location")
         if context.from_request(address) and not context.stays_in_site(address):
             context.report(REDIRECT_RULE, node)
+
+    if _opens_uploaded_archive(node, name, owner, context) and not _checks_sizes(context):
+        if not context.in_non_production_file():
+            context.report(ARCHIVE_SIZE_RULE, node)
 
     if _saves_whole_request(node, name, owner, context) and not context.in_non_production_file():
         context.report(MASS_RULE, node)
@@ -503,3 +520,24 @@ def _setattr_over_request(node: ast.Call, context: Context) -> bool:
             source = getattr(source.func, "value", source)
         return _whole_request(source, context)
     return False
+
+
+def _opens_uploaded_archive(node: ast.Call, name: str, owner: str, context: Context) -> bool:
+    """`zipfile.ZipFile(request.files["file"])`, `tarfile.open(fileobj=upload.file)`."""
+    if name == "ZipFile" and owner in {"zipfile", ""} and "zipfile" in context.modules:
+        source = node.args[0] if node.args else keyword_value(node, "file")
+    elif name == "open" and owner == "tarfile":
+        source = keyword_value(node, "fileobj") or (node.args[0] if node.args else None)
+    else:
+        return False
+    return context.from_request(source)
+
+
+def _checks_sizes(context: Context) -> bool:
+    return any(
+        isinstance(node, ast.Attribute)
+        and SIZE_CHECK.search(node.attr)
+        or isinstance(node, ast.Name)
+        and SIZE_CHECK.search(node.id)
+        for node in context.nodes
+    )
