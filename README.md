@@ -320,7 +320,7 @@ pairs of vulnerable and safe programs.
 | A01 Broken Access Control | Covered | [20 rules](docs/rules.md): ZTG-JS ×6, ZTG-PII ×7, ZTG-PY ×7 |
 | A02 Security Misconfiguration | Covered | [9 rules](docs/rules.md): ZTG-JS ×4, ZTG-PY ×5 |
 | A03 Software Supply Chain Failures | Covered | [ZTG-PKG-001](docs/rules.md#ztg-pkg-001-package-does-not-exist), [ZTG-PKG-002](docs/rules.md#ztg-pkg-002-package-is-very-new), [ZTG-PKG-003](docs/rules.md#ztg-pkg-003-name-close-to-a-popular-package), [ZTG-PKG-004](docs/rules.md#ztg-pkg-004-dependency-version-has-known-vulnerabilities) |
-| A04 Cryptographic Failures | Covered | [5 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×2, ZTG-SEC ×1 |
+| A04 Cryptographic Failures | Covered | [7 rules](docs/rules.md): ZTG-JS ×3, ZTG-PY ×3, ZTG-SEC ×1 |
 | A05 Injection | Covered | [12 rules](docs/rules.md): ZTG-JS ×6, ZTG-PY ×6 |
 | A06 Insecure Design | Out of scope | A flaw in the plan of the app (threat model, business limits), not in a line |
 | A07 Authentication Failures | Covered | [28 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×3, ZTG-SEC ×23 |

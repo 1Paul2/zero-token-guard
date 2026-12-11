@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 30)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 31)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -912,6 +912,47 @@ def test_small_unsafe_settings(code, expected):
 )
 def test_allowed_hosts(code, name, expected):
     assert ids(code + "\n", name) == expected
+
+
+# --- ZTG-PY-030 tokens made with random (#134) ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "token = ''.join(random.choice(string.ascii_letters) for _ in range(32))",
+        "otp = random.randint(100000, 999999)",
+        "user.reset_code = str(random.randrange(10**6))",
+        "session_id = '%x' % random.getrandbits(128)",
+        "ALPHABET = '0123456789abcdef'\nsalt = ''.join(random.choices(ALPHABET, k=16))",
+        "def make_reset_token():\n    return ''.join(random.sample(string.digits, 6))",
+        "from random import randint\npin = randint(1000, 9999)",
+    ],
+)
+def test_token_made_with_random(code):
+    assert ids(f"import random, string\n{code}\n") == ["ZTG-PY-030"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "token = secrets.token_urlsafe(32)",
+        "otp = secrets.randbelow(10**6)",
+        "delay = 2 ** attempt + random.random()",
+        "color = random.choice(COLORS)",
+        "next_token = random.choice(vocabulary)",  # a word of a language model
+        "token = random.choice(tokens)",
+        "rng = random.SystemRandom()\ntoken = rng.getrandbits(128)",
+        "token_count = random.randint(1, 10)",
+        "def pick_color():\n    return random.choice('rgb')",
+    ],
+)
+def test_other_uses_of_random(code):
+    assert ids(f"import random, secrets\n{code}\n") == []
+
+
+def test_random_tokens_are_normal_in_tests():
+    assert ids("import random\ntoken = random.getrandbits(64)\n", "tests/test_api.py") == []
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------
