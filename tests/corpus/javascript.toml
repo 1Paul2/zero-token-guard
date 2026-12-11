@@ -522,11 +522,47 @@ app.post('/users', async (req, res) => {
 [[case]]
 cwe = "CWE-942"
 name = "CORS for every site, with credentials"
-gap = 141
 vulnerable = '''
 app.use(cors({ origin: true, credentials: true }));
 '''
 safe = '''
+app.use(cors({ origin: 'https://app.example.com', credentials: true }));
+'''
+
+[[case]]
+cwe = "CWE-942"
+name = "Origin of the request sent back, with credentials"
+vulnerable = '''
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  next();
+});
+'''
+safe = '''
+const ALLOWED_ORIGINS = ['https://app.example.com'];
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  }
+  next();
+});
+'''
+
+[[case]]
+cwe = "CWE-942"
+name = "Koa CORS without origin, with credentials"
+vulnerable = '''
+import cors from '@koa/cors';
+
+app.use(cors({ credentials: true }));
+'''
+safe = '''
+import cors from '@koa/cors';
+
 app.use(cors({ origin: 'https://app.example.com', credentials: true }));
 '''
 

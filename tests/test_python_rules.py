@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 27)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 28)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1058,6 +1058,105 @@ def test_csrf_off_reported(code):
     ],
 )
 def test_csrf_off_not_reported(code, name):
+    assert ids(code, name) == []
+
+
+# --- ZTG-PY-027 CORS open to every site, with credentials (#141) -----------------------------
+
+FASTAPI_CORS = "from fastapi.middleware.cors import CORSMiddleware\n"
+FLASK_CORS = "from flask_cors import CORS, cross_origin\n"
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        (
+            FASTAPI_CORS + 'app.add_middleware(CORSMiddleware, allow_origins=["*"], '
+            "allow_credentials=True)\n",
+            "main.py",
+        ),
+        (
+            FASTAPI_CORS
+            + "app.add_middleware(\n    CORSMiddleware,\n    allow_origin_regex='.*',\n"
+            "    allow_credentials=True,\n)\n",
+            "main.py",
+        ),
+        (
+            FASTAPI_CORS + "middleware = [Middleware(CORSMiddleware, allow_origins=('*',), "
+            "allow_credentials=True)]\n",
+            "main.py",
+        ),
+        (FLASK_CORS + "CORS(app, supports_credentials=True)\n", "app.py"),
+        (FLASK_CORS + 'CORS(app, origins="*", supports_credentials=True)\n', "app.py"),
+        (
+            FLASK_CORS + 'CORS(app, resources={r"/api/*": {"origins": "*"}}, '
+            "supports_credentials=True)\n",
+            "app.py",
+        ),
+        (
+            FLASK_CORS + "@app.route('/me')\n@cross_origin(supports_credentials=True)\n"
+            "def me():\n    return 'x'\n",
+            "app.py",
+        ),
+        ("CORS_ALLOW_ALL_ORIGINS = True\nCORS_ALLOW_CREDENTIALS = True\n", "shop/settings.py"),
+        ("CORS_ORIGIN_ALLOW_ALL = True\nCORS_ALLOW_CREDENTIALS = True\n", "config/prod.py"),
+    ],
+)
+def test_open_cors_with_credentials(code, name):
+    assert ids(code, name) == ["ZTG-PY-027"]
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        (
+            FASTAPI_CORS + 'app.add_middleware(CORSMiddleware, allow_origins=["*"], '
+            "allow_credentials=False)\n",
+            "main.py",
+        ),
+        (FASTAPI_CORS + 'app.add_middleware(CORSMiddleware, allow_origins=["*"])\n', "main.py"),
+        (
+            FASTAPI_CORS
+            + 'app.add_middleware(CORSMiddleware, allow_origins=["https://a.example"], '
+            "allow_credentials=True)\n",
+            "main.py",
+        ),
+        (
+            FASTAPI_CORS + "app.add_middleware(CORSMiddleware, allow_origins=settings.ORIGINS, "
+            "allow_credentials=True)\n",
+            "main.py",
+        ),
+        (
+            FASTAPI_CORS + "app.add_middleware(CORSMiddleware, "
+            r"allow_origin_regex=r'https://.*\.example\.com', allow_credentials=True)" + "\n",
+            "main.py",
+        ),
+        (FLASK_CORS + "CORS(app)\n", "app.py"),
+        (
+            FLASK_CORS
+            + 'CORS(app, origins=["https://app.example.com"], supports_credentials=True)\n',
+            "app.py",
+        ),
+        (
+            FLASK_CORS + 'CORS(app, resources={r"/api/*": {"origins": "https://app.example.com"}}, '
+            "supports_credentials=True)\n",
+            "app.py",
+        ),
+        ("CORS(app, supports_credentials=True)\n", "app.py"),  # not Flask-CORS
+        ("CORS_ALLOW_ALL_ORIGINS = True\n", "shop/settings.py"),  # a public API
+        ("CORS_ALLOW_ALL_ORIGINS = True\nCORS_ALLOW_CREDENTIALS = True\n", "settings/local.py"),
+        (
+            "CORS_ALLOWED_ORIGINS = ['https://app.example.com']\nCORS_ALLOW_CREDENTIALS = True\n",
+            "shop/settings.py",
+        ),
+        (
+            FASTAPI_CORS + 'app.add_middleware(CORSMiddleware, allow_origins=["*"], '
+            "allow_credentials=True)\n",
+            "tests/conftest.py",
+        ),
+    ],
+)
+def test_cors_not_reported(code, name):
     assert ids(code, name) == []
 
 

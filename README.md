@@ -318,7 +318,7 @@ pairs of vulnerable and safe programs.
 | Category | Status | Rules or reason |
 |---|---|---|
 | A01 Broken Access Control | Covered | [19 rules](docs/rules.md): ZTG-JS ×5, ZTG-PII ×7, ZTG-PY ×7 |
-| A02 Security Misconfiguration | Covered | [ZTG-JS-019](docs/rules.md#ztg-js-019-electron-window-that-can-run-programs), [ZTG-PY-006](docs/rules.md#ztg-py-006-debug-mode-hardcoded-on), [ZTG-PY-026](docs/rules.md#ztg-py-026-django-site-that-answers-to-any-name) |
+| A02 Security Misconfiguration | Covered | [5 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×3 |
 | A03 Software Supply Chain Failures | Covered | [ZTG-PKG-001](docs/rules.md#ztg-pkg-001-package-does-not-exist), [ZTG-PKG-002](docs/rules.md#ztg-pkg-002-package-is-very-new), [ZTG-PKG-003](docs/rules.md#ztg-pkg-003-name-close-to-a-popular-package), [ZTG-PKG-004](docs/rules.md#ztg-pkg-004-dependency-version-has-known-vulnerabilities) |
 | A04 Cryptographic Failures | Covered | [5 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×2, ZTG-SEC ×1 |
 | A05 Injection | Covered | [12 rules](docs/rules.md): ZTG-JS ×6, ZTG-PY ×6 |
