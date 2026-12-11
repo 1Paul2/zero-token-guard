@@ -1650,6 +1650,72 @@ def test_helper_without_input_not_reported(code):
     assert ids(code + "\n") == []
 
 
+# --- input in Next.js, Hono and Koa (#131) --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code, name, expected",
+    [
+        ("export async function GET(request) {\n"
+         "  const url = request.nextUrl.searchParams.get('url');\n  return fetch(url!);\n}",
+         "app/api/preview/route.ts", "ZTG-JS-009"),
+        ("export async function GET(request) {\n"
+         "  const url = new URL(request.url).searchParams.get('url');\n  return fetch(url);\n}",
+         "app/api/preview/route.ts", "ZTG-JS-009"),
+        ("export async function POST(request) {\n  const { name } = await request.json();\n"
+         "  return fs.readFile(path.join(process.cwd(), 'files', name));\n}",
+         "app/api/files/route.ts", "ZTG-JS-008"),
+        ("export async function POST(request) {\n  const form = await request.formData();\n"
+         "  return fetch(form.get('url'));\n}", "app/api/u/route.ts", "ZTG-JS-009"),
+        ("export default async function Page({ searchParams }) {\n"
+         "  const r = await fetch(searchParams.url);\n  return r.text();\n}",
+         "app/preview/page.tsx", "ZTG-JS-009"),
+        ("'use server';\nexport async function readNote(name) {\n"
+         "  return fs.readFile(path.join('notes', name));\n}", "app/actions.ts", "ZTG-JS-008"),
+        ("export default function Form() {\n  async function save(formData) {\n"
+         "    'use server';\n    await fetch(formData.get('url'));\n  }\n}", "app/form.tsx",
+         "ZTG-JS-009"),
+        ("app.get('/p', async (c) => {\n  const url = c.req.query('url');\n"
+         "  return c.json(await fetch(url));\n});", "app.ts", "ZTG-JS-009"),
+        ("app.get('/f/:name', async (c) => {\n"
+         "  return c.body(await fs.readFile(path.join('files', c.req.param('name'))));\n});",
+         "app.ts", "ZTG-JS-008"),
+        ("router.get('/p', async (ctx) => {\n  ctx.body = await fetch(ctx.query.url);\n});",
+         "app.js", "ZTG-JS-009"),
+        ("router.post('/p', async (ctx) => {\n  await fetch(ctx.request.body.url);\n});",
+         "app.js", "ZTG-JS-009"),
+    ],
+)  # fmt: skip
+def test_input_of_next_hono_and_koa(code, name, expected):
+    assert ids(code + "\n", name) == [expected]
+
+
+@pytest.mark.parametrize(
+    "code, name",
+    [
+        ("export async function GET(request) {\n"
+         "  const id = Number(request.nextUrl.searchParams.get('id'));\n"
+         "  return fetch(`https://api.example.com/pages/${id}`);\n}", "app/api/preview/route.ts"),
+        ("export async function POST(request) {\n  const { name } = await request.json();\n"
+         "  return fs.readFile(path.join(process.cwd(), 'files', path.basename(name)));\n}",
+         "app/api/files/route.ts"),
+        ("export async function readNote(name) {\n"
+         "  return fs.readFile(path.join('notes', name));\n}", "app/util.ts"),
+        ("export async function load(params) {\n  return fetch(params.url);\n}", "lib/api.ts"),
+        ("app.get('/f/:file', (c) =>\n"
+         "  fetch(`http://${server.address}:${server.port}/${c.req.param('file')}`));", "app.ts"),
+    ],
+)  # fmt: skip
+def test_safe_input_of_next_hono_and_koa(code, name):
+    assert ids(code + "\n", name) == []
+
+
+def test_input_chooses_the_server_of_a_template():
+    assert ids("app.get('/f', (req, res) => fetch(`http://${req.query.host}/x`));\n") == [
+        "ZTG-JS-009"
+    ]
+
+
 def test_hook_end_to_end(tmp_path):
     path = tmp_path / "api.ts"
     path.write_text("db.query(`SELECT * FROM t WHERE id = ${req.params.id}`);\n", encoding="utf-8")

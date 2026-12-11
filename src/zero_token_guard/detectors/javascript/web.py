@@ -55,6 +55,7 @@ from zero_token_guard.detectors.javascript.request import (
     PATH_CHECK,
     carries_input,
     checked_values,
+    host_is_fixed,
     input_names,
 )
 from zero_token_guard.detectors.javascript.rule import js_rule
@@ -277,6 +278,8 @@ MIDDLEWARE = re.compile(
 )
 
 
+# Correccion - Poll: una URL cuyo servidor sale de variables del programa, y no de la entrada,
+# solo deja cambiar la ruta y no se reporta como SSRF
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
     yield from _open_cors(views)
     if not for_development(views.path):
@@ -349,6 +352,8 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
         if FIXED_HOST.match(text[start:end]):
             continue
         inputs = input_names(views) if inputs is None else inputs
+        if host_is_fixed(text[start:end], inputs):
+            continue
         if carries_input(with_templates(views, start, end), inputs, guarded_values(views)):
             yield SSRF_RULE, match.start()
 
