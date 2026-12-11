@@ -321,7 +321,7 @@ pairs of vulnerable and safe programs.
 | A02 Security Misconfiguration | Covered | [11 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×6 |
 | A03 Software Supply Chain Failures | Covered | [ZTG-PKG-001](docs/rules.md#ztg-pkg-001-package-does-not-exist), [ZTG-PKG-002](docs/rules.md#ztg-pkg-002-package-is-very-new), [ZTG-PKG-003](docs/rules.md#ztg-pkg-003-name-close-to-a-popular-package), [ZTG-PKG-004](docs/rules.md#ztg-pkg-004-dependency-version-has-known-vulnerabilities) |
 | A04 Cryptographic Failures | Covered | [15 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7, ZTG-SEC ×1 |
-| A05 Injection | Covered | [12 rules](docs/rules.md): ZTG-JS ×6, ZTG-PY ×6 |
+| A05 Injection | Covered | [14 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7 |
 | A06 Insecure Design | Out of scope | A flaw in the plan of the app (threat model, business limits), not in a line |
 | A07 Authentication Failures | Covered | [28 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×3, ZTG-SEC ×23 |
 | A08 Software or Data Integrity Failures | Covered | [ZTG-JS-017](docs/rules.md#ztg-js-017-prototype-pollution), [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization), [ZTG-PY-019](docs/rules.md#ztg-py-019-ai-model-that-can-run-code-when-it-is-loaded), [ZTG-PY-020](docs/rules.md#ztg-py-020-ai-model-that-brings-its-own-program) |

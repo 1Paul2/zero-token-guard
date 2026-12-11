@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 31)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 32)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1218,6 +1218,43 @@ def test_xml_parser_reads_external_entities(code):
     ],
 )
 def test_xml_parser_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-031 NoSQL injection (#139) ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "await User.findOne({ email: req.body.email, password: req.body.password });",
+        'await users.find({ $where: "this.name == \'" + req.query.n + "\'" });',
+        "const { email, password } = req.body;\nawait User.findOne({ email, password });",
+        "const items = await db.collection('items').find(req.query).toArray();",
+        "await User.deleteMany({ 'owner': req.body['owner'] });",
+        "await users.aggregate([{ $match: { $expr: { $function: { body: code, args: [] } } } }]);",
+    ],
+)
+def test_nosql_injection(code):
+    assert ids(code + "\n") == ["ZTG-JS-031"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "await User.findOne({ email: String(req.body.email) });",
+        "await User.findOne({ email: { $eq: req.body.email } });",
+        "await User.findOne({ where: { email: req.body.email } });",  # Sequelize
+        "await users.find({ $where: 'this.age > 18' });",
+        "await users.find({ $where: function () { return this.age > 18; } });",
+        "const item = list.find((item) => item.id === req.body.id);",
+        "await User.findOne({ _id: req.params.id });",
+        "const schema = z.object({ email: z.string() });\n"
+        "const { email } = schema.parse(req.body);\nawait User.findOne({ email });",
+        "const text = 'use $where: ' + value;",
+    ],
+)
+def test_nosql_not_reported(code):
     assert ids(code + "\n") == []
 
 

@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 36)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 37)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1132,6 +1132,47 @@ def test_xml_parser_reads_external_entities(code):
 )
 def test_xml_parser_not_reported(code):
     assert ids(code + "\n") == []
+
+
+# --- ZTG-PY-036 NoSQL injection (#139) ------------------------------------------------------
+
+FLASK = "from flask import request\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def login():\n    data = request.get_json()\n"
+        "    return db.users.find_one({'email': data['email'], 'password': data['password']})",
+        "def login():\n    return db.users.find_one(request.json)",
+        "def login():\n    return db.users.delete_many({'owner': request.json.get('owner')})",
+        "def search():\n    n = request.args['n']\n"
+        "    return db.users.find({'$where': f\"this.name == '{n}'\"})",
+        "def search(code):\n    stage = {'$function': {'body': code, 'args': [], 'lang': 'js'}}\n"
+        "    return db.users.aggregate([{'$match': {'$expr': stage}}])",
+        "async def login(request):\n    body = await request.json()\n"
+        "    return await users.find_one({'email': body.get('email')})",
+    ],
+)
+def test_nosql_injection(code):
+    assert ids(FLASK + code + "\n") == ["ZTG-PY-036"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def login():\n    data = request.get_json()\n"
+        "    return db.users.find_one({'email': str(data['email'])})",
+        "def login():\n    data = request.get_json()\n"
+        "    return db.users.find_one({'email': {'$eq': data['email']}})",
+        "def search():\n    return db.users.find({'$where': 'this.age > 18'})",
+        "def search():\n    return db.users.find_one({'name': request.args.get('n')})",
+        "def search(text):\n    return text.find(request.args['n'])",
+        "def login(body: LoginBody):\n    return db.users.find_one({'email': body.email})",
+    ],
+)
+def test_nosql_not_reported(code):
+    assert ids(FLASK + code + "\n") == []
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

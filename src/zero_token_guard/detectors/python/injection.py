@@ -13,6 +13,9 @@
 - ZTG-PY-035 An XML parser that reads external entities, so the XML can include `/etc/passwd`
   or call an internal address: lxml with `resolve_entities=True`, `no_network=False` or
   `load_dtd=True`, and `xml.sax` with `feature_external_ges` on. `xml.etree` does not read them.
+- ZTG-PY-036 NoSQL injection: `$where` or `$function` built with values, or the JSON body of the
+  request passed straight into a filter of pymongo (`find_one({"password": data["password"]})`),
+  where `{"$ne": null}` matches every user. `str(...)` and models of pydantic are not reported.
 """
 
 from __future__ import annotations
@@ -21,7 +24,13 @@ import ast
 import re
 
 from zero_token_guard.detectors.python.context import Context
-from zero_token_guard.detectors.python.nodes import is_constant, is_on, keyword_value, name_of
+from zero_token_guard.detectors.python.nodes import (
+    is_constant,
+    is_on,
+    keyword_value,
+    name_chain,
+    name_of,
+)
 from zero_token_guard.detectors.python.rule import python_rule
 
 SQL_RULE = python_rule(
@@ -77,6 +86,24 @@ XML_RULE = python_rule(
 )
 #: Features of `xml.sax` that make the parser read files and addresses named in the XML.
 EXTERNAL_FEATURES = frozenset({"feature_external_ges", "feature_external_pes"})
+
+NOSQL_RULE = python_rule(
+    "ZTG-PY-036",
+    "NoSQL injection",
+    "CWE-943",
+    "A05",
+    "use str(value) for each field, or check the body with a pydantic model",
+    "NoSQL_Security_Cheat_Sheet",
+)
+#: Methods of pymongo and Motor whose first argument is a filter or a pipeline.
+MONGO_METHODS = frozenset(
+    {"find", "find_one", "find_one_and_update", "find_one_and_delete", "find_one_and_replace",
+     "update_one", "update_many", "delete_one", "delete_many", "replace_one", "count_documents",
+     "aggregate"}
+)  # fmt: skip
+#: Operators whose value MongoDB runs as JavaScript, and the keys of `$function` with code.
+CODE_OPERATORS = frozenset({"$where", "$function", "$accumulator"})
+CODE_KEYS = frozenset({"body", "init", "accumulate"})
 
 REGEX_RULE = python_rule(
     "ZTG-PY-021",
@@ -149,6 +176,10 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
         if not _is_constant_command(first):
             context.report(SHELL_RULE, node)
 
+    if name in MONGO_METHODS and isinstance(node.func, ast.Attribute) and first is not None:
+        if _runs_values(first, context) or name != "aggregate" and _filter_of_body(first, context):
+            context.report(NOSQL_RULE, node)
+
     if _reads_external_entities(node, name, owner, context):
         context.report(XML_RULE, node)
 
@@ -200,3 +231,57 @@ def _reads_external_entities(node: ast.Call, name: str, owner: str, context: Con
     if name == "setFeature" and len(node.args) == 2:
         return name_of(node.args[0]) in EXTERNAL_FEATURES and is_on(node.args[1])
     return False
+
+
+def _runs_values(query: ast.AST, context: Context) -> bool:
+    """`{"$where": f"this.name == '{name}'"}`, or `$function` whose `body` is not constant. A
+    part of the query kept in a name (`stage = {...}`) counts too."""
+    parts = list(ast.walk(query))
+    for node in [*parts]:
+        if isinstance(node, ast.Name):
+            parts += [child for value in context.values_of(node.id) for child in ast.walk(value)]
+    for node in parts:
+        if not isinstance(node, ast.Dict):
+            continue
+        for key, value in zip(node.keys, node.values, strict=True):
+            if not is_constant(key) or key.value not in CODE_OPERATORS:
+                continue
+            if isinstance(value, ast.Dict):
+                parts = [v for k, v in zip(value.keys, value.values, strict=True)
+                         if is_constant(k) and k.value in CODE_KEYS]  # fmt: skip
+            else:
+                parts = [value]
+            if any(not context.is_static(part) for part in parts):
+                return True
+    return False
+
+
+def _filter_of_body(query: ast.AST, context: Context) -> bool:
+    """The JSON body, or a dict with a field that comes straight from it."""
+    if _from_json(query, context):
+        return True
+    if not isinstance(query, ast.Dict):
+        return False
+    return any(
+        _from_json(value, context)
+        for key, value in zip(query.keys, query.values, strict=True)
+        if not (is_constant(key) and str(key.value).startswith("$"))
+    )
+
+
+def _from_json(node: ast.AST, context: Context, depth: int = 0) -> bool:
+    """`request.json`, `request.get_json()["email"]`, `(await request.json()).get("email")`,
+    or a name that holds one. Text of a form or of the URL cannot hold an object."""
+    if depth > 4:
+        return False
+    if isinstance(node, ast.Await | ast.Subscript):
+        return _from_json(node.value, context, depth + 1)
+    if isinstance(node, ast.Call) and name_of(node.func) == "get":
+        return isinstance(node.func, ast.Attribute) and _from_json(
+            node.func.value, context, depth + 1
+        )
+    if isinstance(node, ast.Name):
+        values = context.values_of(node.id)
+        return any(_from_json(value, context, depth + 1) for value in values)
+    names = name_chain(node)
+    return "request" in names and bool({"json", "get_json"} & set(names[names.index("request") :]))
