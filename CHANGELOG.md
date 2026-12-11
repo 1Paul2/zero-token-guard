@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (110 rules)
+### Checks (113 rules)
 
 - **Secrets** (24 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, `.env` files, secrets with a
@@ -62,7 +62,7 @@ The first version people can install and use (`pip install zero-token-guard`).
   state, WebSockets without login and, with medium severity, session tokens without an
   expiry, Django sites that answer to any name, forms and serializers that accept every
   field.
-- **JavaScript and TypeScript** (35 rules): code injection, cross-site scripting, OS command
+- **JavaScript and TypeScript** (38 rules): code injection, cross-site scripting, OS command
   injection, SQL injection (template strings and `+`), TLS verification turned off, secrets
   in logs, error stacks sent to the client, path traversal, server-side request forgery,
   open redirects, passwords stored with a fast hash, session tokens (JWT) without a checked
@@ -73,12 +73,14 @@ The first version people can install and use (`pip install zero-token-guard`).
   tokens made with a predictable generator, broken or weak encryption, fixed IVs and
   encryption keys written in the code, signatures and secrets compared with ==, XML parsers
   that read external entities, NoSQL injection, whole request bodies saved to the database,
-  OAuth logins without state, WebSockets without login and, with medium severity, session
-  tokens without an expiry, links to addresses written by users, session tokens kept in
-  localStorage and Socket.IO open to every site with credentials.
+  OAuth logins without state, WebSockets without login, messages from any site accepted,
+  secrets sent with postMessage to any site and, with medium severity, session tokens
+  without an expiry, links to addresses written by users, session tokens kept in
+  localStorage, Socket.IO open to every site with credentials and messages sent with
+  postMessage to any site.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
-  measured with 140 pairs of programs in [docs/detection.md](docs/detection.md). Together they cover 9 of the
+  measured with 142 pairs of programs in [docs/detection.md](docs/detection.md). Together they cover 9 of the
   10 OWASP Top 10:2025 categories and 11 of the CWE Top 25 (2025).
 
 ### Commands

@@ -18,6 +18,12 @@
   (also a regex or a function that accepts every site, and `@koa/cors` without `origin`), or the
   `Origin` of the request sent back in `Access-Control-Allow-Origin` with credentials and
   without a check. `origin: '*'` is not reported: browsers refuse it with credentials.
+- ZTG-JS-036 A `message` listener on `window` that uses `event.data` and never reads
+  `event.origin` or `event.source`: any page that opens this one or puts it in a frame gives
+  the orders. Workers, `MessageChannel`, `BroadcastChannel` and sockets are not open to other
+  sites and are not reported.
+- ZTG-JS-037 `postMessage(data, "*")` with a token, a session or a password in the data: it goes
+  to whatever page is there. With other data, ZTG-JS-038 of medium severity.
 """
 
 from __future__ import annotations
@@ -25,11 +31,13 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
+from zero_token_guard.detectors.common.names import is_secret_name, is_session_name
 from zero_token_guard.detectors.common.views import (
     Views,
     argument_after_comma,
     call_arguments,
     first_argument_end,
+    split_values,
 )
 from zero_token_guard.detectors.javascript.checks import guarded_values
 from zero_token_guard.detectors.javascript.leaks import RESPONSE_CALL
@@ -188,8 +196,47 @@ ORIGIN_CHECK = re.compile(
 )
 
 
+MESSAGE_RULE = js_rule(
+    "ZTG-JS-036",
+    "Message from any site accepted",
+    "CWE-346",
+    "A07",
+    "check event.origin against the sites that may send orders before using event.data",
+    "HTML5_Security_Cheat_Sheet",
+)
+SECRET_MESSAGE_RULE = js_rule(
+    "ZTG-JS-037",
+    "Secret sent with postMessage to any site",
+    "CWE-346",
+    "A07",
+    "name the site that may receive it: postMessage(data, 'https://app.example.com')",
+    "HTML5_Security_Cheat_Sheet",
+)
+ANY_SITE_MESSAGE_RULE = js_rule(
+    "ZTG-JS-038",
+    "Message sent with postMessage to any site",
+    "CWE-346",
+    "A07",
+    "name the site that may receive it: postMessage(data, 'https://app.example.com')",
+    "HTML5_Security_Cheat_Sheet",
+    Severity.MEDIUM,
+)
+#: `window.addEventListener("message", ...)` and `window.onmessage = ...`.
+WINDOW_MESSAGE = re.compile(
+    r"""\b(?:window|globalThis)\s*\.\s*(?:addEventListener\s*\(\s*['"]message['"]\s*,"""
+    r"""|onmessage\s*=(?!=))"""
+)
+SENDER_CHECK = re.compile(r"\borigin\b|\bsource\b")
+POST_MESSAGE = re.compile(r"(?P<receiver>[\w$]+)\s*\.\s*postMessage\s*\(")
+#: A window that posts to itself (a timer, as in the `setImmediate` of axios) reaches no other site.
+OWN_WINDOW = frozenset({"window", "self", "globalThis", "_global", "global", "root"})
+ANY_SITE = re.compile(r"""\s*(['"`])\*\1\s*""")
+
+
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
     yield from _open_cors(views)
+    if "message" in views.text or "postMessage" in views.code:
+        yield from _window_messages(views)
     code, text = views.code, views.text
     for match in HTML_ASSIGN.finditer(code):
         value = match.end()
@@ -305,3 +352,43 @@ def _open_cors(views: Views) -> Iterator[tuple[Rule, int]]:
         name = re.match(r"[\w$]+(?![\w$.\[(])", value)
         if ORIGIN_VALUE.match(value) or (name is not None and name.group(0) in names):
             yield CORS_RULE, match.start()
+
+
+def _window_messages(views: Views) -> Iterator[tuple[Rule, int]]:
+    for match in WINDOW_MESSAGE.finditer(views.text):
+        handler = _handler(views, match.end())
+        if ".data" in handler and not SENDER_CHECK.search(handler):
+            yield MESSAGE_RULE, match.start()
+    for match in POST_MESSAGE.finditer(views.code):
+        if match.group("receiver") in OWN_WINDOW:
+            continue
+        span = call_arguments(views, match.end())
+        values = split_values(views, *span) if span else []
+        if len(values) != 2 or not ANY_SITE.fullmatch(views.text[slice(*values[1])]):
+            continue  # a worker or a port takes no site
+        data = views.text[slice(*values[0])]
+        words = re.findall(r"[A-Za-z_$][\w$]*", data)
+        if any(is_secret_name(word) or is_session_name(word) for word in words):
+            yield SECRET_MESSAGE_RULE, match.start()
+        else:
+            yield ANY_SITE_MESSAGE_RULE, match.start()
+
+
+def _handler(views: Views, start: int) -> str:
+    """The code of the function that receives the message: written there, or named."""
+    rest = views.text[start : start + 200].lstrip()
+    name = re.match(r"([A-Za-z_$][\w$.]*)\s*[,);\n]", rest)
+    if name is None:  # `(event) => { ... }` or `function (event) { ... }`
+        span = call_arguments(views, start) if views.text[start - 1] == "," else None
+        end = span[1] if span else views.text.find("\n}", start) + 2
+        return views.text[start:end]
+    plain = re.escape(name.group(1).split(".")[-1])
+    definition = re.search(
+        rf"\bfunction\s+{plain}\s*\(|\b{plain}\s*[=:]\s*(?:async\s*)?(?:function\b|\([^()]*\)\s*=>|[\w$]+\s*=>)",
+        views.text,
+    )
+    if definition is None:
+        return ""
+    brace = views.text.find("{", definition.end())
+    span = call_arguments(views, brace + 1) if brace >= 0 else None
+    return views.text[definition.start() : span[1]] if span else ""
