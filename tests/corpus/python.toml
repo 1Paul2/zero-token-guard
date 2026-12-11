@@ -652,7 +652,6 @@ def retry_delay(attempt):
 [[case]]
 cwe = "CWE-327"
 name = "AES in ECB mode"
-gap = 135
 vulnerable = '''
 from Crypto.Cipher import AES
 
