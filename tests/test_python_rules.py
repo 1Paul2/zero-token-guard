@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 37)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 39)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1173,6 +1173,57 @@ def test_nosql_injection(code):
 )
 def test_nosql_not_reported(code):
     assert ids(FLASK + code + "\n") == []
+
+
+# --- ZTG-PY-037 and ZTG-PY-038 whole request saved (#140) ----------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def create():\n    db.session.add(User(**request.json))\n    db.session.commit()",
+        "def create(request):\n    return User.objects.create(**request.POST.dict())",
+        "def create():\n    data = request.get_json()\n    return db.users.insert_one(data)",
+        "def edit(user):\n    for key, value in request.json.items():\n"
+        "        setattr(user, key, value)",
+        "def edit(user):\n    user.__dict__.update(request.json)",
+        "def edit(id):\n    db.users.update_one({'_id': id}, {'$set': request.get_json()})",
+    ],
+)
+def test_whole_request_saved(code):
+    assert ids(FLASK + code + "\n") == ["ZTG-PY-037"]
+
+
+def test_whole_body_of_fastapi_saved():
+    code = "from fastapi import FastAPI\napp = FastAPI()\n\n@app.post('/users')\n"
+    code += "def create(data: dict):\n    return User(**data)\n"
+    assert ids(code) == ["ZTG-PY-037"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def create():\n"
+        "    db.session.add(User(email=request.json['email'], name=request.json['name']))",
+        "def create():\n    body = LoginBody(**request.json)\n    return body",
+        "class NewUser(BaseModel):\n    name: str\n\ndef create():\n"
+        "    return NewUser(**request.json)",
+        "def show():\n    return jsonify(**request.json)",
+        "def search():\n    settings = {}\n    settings.update(request.args)",
+        "def edit(user, changes):\n    for key, value in changes.items():\n"
+        "        setattr(user, key, value)",
+    ],
+)
+def test_whole_request_not_reported(code):
+    assert ids(FLASK + code + "\n") == []
+
+
+def test_form_with_every_field():
+    code = "class UserForm(forms.ModelForm):\n    class Meta:\n        model = User\n"
+    assert ids(code + "        fields = '__all__'\n") == ["ZTG-PY-038"]
+    assert ids(code + "        fields = ['name', 'email']\n") == []
+    other = code.replace("UserForm(forms.ModelForm)", "UserFilter(django_filters.FilterSet)")
+    assert ids(other + "        fields = '__all__'\n") == []
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

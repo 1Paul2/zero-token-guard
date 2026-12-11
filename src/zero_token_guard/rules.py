@@ -60,6 +60,7 @@ OWASP_BY_CWE: dict[str, str] = {
     "CWE-732": "A01",  # wrong permissions for a file
     "CWE-798": "A07",  # hard-coded credentials
     "CWE-829": "A08",  # functionality from an untrusted control sphere
+    "CWE-915": "A08",  # fields of an object changed without control (mass assignment)
     "CWE-916": "A04",  # password hash with too little effort
     "CWE-918": "A01",  # server-side request forgery
     "CWE-1357": "A03",  # reliance on an insufficiently trustworthy component
