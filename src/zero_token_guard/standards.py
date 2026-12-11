@@ -70,7 +70,6 @@ OUT_OF_SCOPE: dict[str, str] = {
     "CWE-862": AUTHORIZATION,
     "CWE-863": AUTHORIZATION,
     "CWE-284": AUTHORIZATION,
-    "CWE-306": AUTHORIZATION,
     "CWE-639": AUTHORIZATION,
     "CWE-434": "Depends on how the server stores and serves the file; a client file name in a "
     "path is reported as CWE-22",

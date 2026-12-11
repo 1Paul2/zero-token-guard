@@ -323,12 +323,12 @@ pairs of vulnerable and safe programs.
 | A04 Cryptographic Failures | Covered | [15 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7, ZTG-SEC ×1 |
 | A05 Injection | Covered | [14 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7 |
 | A06 Insecure Design | Out of scope | A flaw in the plan of the app (threat model, business limits), not in a line |
-| A07 Authentication Failures | Covered | [28 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×3, ZTG-SEC ×23 |
+| A07 Authentication Failures | Covered | [31 rules](docs/rules.md): ZTG-JS ×4, ZTG-PY ×4, ZTG-SEC ×23 |
 | A08 Software or Data Integrity Failures | Covered | [7 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×5 |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-JS-018](docs/rules.md#ztg-js-018-security-check-that-passes-when-it-fails), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client), [ZTG-PY-022](docs/rules.md#ztg-py-022-security-check-that-passes-when-it-fails) |
 
-**[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 10 of 25 covered; the other 15 cannot be found reliably by reading Python or JavaScript code (the reason is in the table).
+**[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 11 of 25 covered; the other 14 cannot be found reliably by reading Python or JavaScript code (the reason is in the table).
 
 | # | Weakness | Status | Rules or reason |
 |---|---|---|---|
@@ -352,7 +352,7 @@ pairs of vulnerable and safe programs.
 | 18 | CWE-20 Improper input validation | Out of scope | A whole family of checks, not one line; its concrete cases (injection, path traversal, SSRF) have rules |
 | 19 | CWE-284 Improper access control | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 20 | CWE-200 Exposure of sensitive information | Covered | [7 rules](docs/rules.md): ZTG-PII ×7 |
-| 21 | CWE-306 Missing authentication for a critical function | Out of scope | Depends on who may do what in the app; the code alone does not show it |
+| 21 | CWE-306 Missing authentication for a critical function | Covered | [ZTG-JS-034](docs/rules.md#ztg-js-034-websocket-without-login), [ZTG-PY-040](docs/rules.md#ztg-py-040-websocket-without-login) |
 | 22 | CWE-918 Server-side request forgery | Covered | [ZTG-JS-009](docs/rules.md#ztg-js-009-server-side-request-forgery), [ZTG-PY-010](docs/rules.md#ztg-py-010-server-side-request-forgery) |
 | 23 | CWE-77 Command injection | Covered | [ZTG-JS-003](docs/rules.md#ztg-js-003-os-command-injection), [ZTG-PY-003](docs/rules.md#ztg-py-003-os-command-injection) |
 | 24 | CWE-639 Authorization bypass through a user-controlled key | Out of scope | Depends on who may do what in the app; the code alone does not show it |

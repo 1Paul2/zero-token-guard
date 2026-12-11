@@ -622,7 +622,6 @@ app.get('/search', (req, res) => {
 [[case]]
 cwe = "CWE-306"
 name = "WebSocket without login"
-gap = 150
 vulnerable = '''
 import { verifyToken } from './auth.js';
 

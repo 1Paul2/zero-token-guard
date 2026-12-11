@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 40)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 41)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1260,6 +1260,45 @@ def test_oauth_without_state(code):
     ],
 )
 def test_oauth_with_state(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-PY-040 WebSockets without login (#150) --------------------------------------------
+
+ROUTES = (
+    "from fastapi import Depends, FastAPI, WebSocket\napp = FastAPI()\n\n"
+    "@app.get('/me')\ndef me(user=Depends(get_current_user)):\n    return user\n\n"
+)
+LOGIN = "@app.route('/')\n@login_required\ndef home():\n    return 'hi'\n\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        ROUTES + "@app.websocket('/ws')\nasync def chat(websocket: WebSocket):\n"
+        "    await websocket.accept()\n    await broadcast(await websocket.receive_text())",
+        LOGIN + "@socketio.on('connect')\ndef connect():\n    emit('hello')",
+    ],
+)
+def test_websocket_without_login(code):
+    assert ids(code + "\n") == ["ZTG-PY-040"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        ROUTES + "@app.websocket('/ws')\nasync def chat(websocket: WebSocket, token: str):\n"
+        "    check(token)\n    await websocket.accept()",
+        ROUTES + "@app.websocket('/ws')\nasync def chat(websocket: WebSocket):\n"
+        "    user = read(websocket.cookies.get('sid'))\n    await websocket.accept()",
+        LOGIN + "@socketio.on('connect')\ndef connect():\n"
+        "    if not current_user.is_authenticated:\n        return False",
+        "@app.websocket('/ws')\nasync def chat(websocket):\n    await websocket.accept()",  # public
+        "class Chat(AsyncWebsocketConsumer):\n    async def connect(self):\n"
+        "        await self.accept()",
+    ],
+)
+def test_websocket_not_reported(code):
     assert ids(code + "\n") == []
 
 
