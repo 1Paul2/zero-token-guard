@@ -40,6 +40,7 @@ ISSUES = "https://github.com/1Paul2/zero-token-guard/issues"
 #: Short names of the weaknesses that are not in the CWE Top 25.
 OTHER_CWES = {
     "CWE-95": "Code run with eval",
+    "CWE-208": "Signature compared in variable time",
     "CWE-209": "Error details sent to the client",
     "CWE-250": "More privileges than needed",
     "CWE-259": "Password in the code",
@@ -47,9 +48,11 @@ OTHER_CWES = {
     "CWE-321": "Private key in the code",
     "CWE-327": "Broken encryption",
     "CWE-338": "Predictable token",
+    "CWE-346": "Origin of a message not checked",
     "CWE-347": "Signature not checked",
     "CWE-359": "Personal data in the code",
     "CWE-377": "Unsafe temporary file",
+    "CWE-409": "Archive that unpacks to a huge size",
     "CWE-489": "Debug mode on",
     "CWE-494": "Downloaded code run without a check",
     "CWE-532": "Secret in a log",
@@ -58,6 +61,7 @@ OTHER_CWES = {
     "CWE-613": "Session that does not expire",
     "CWE-614": "Cookie without Secure",
     "CWE-636": "Check that passes when it fails",
+    "CWE-693": "Protection that is never used",
     "CWE-732": "File or resource open to everyone",
     "CWE-798": "Token or key in the code",
     "CWE-829": "Code from an untrusted source",

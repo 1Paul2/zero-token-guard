@@ -233,7 +233,6 @@ fastify.get('/status', async (request, reply) => {
 cwe = "CWE-918"
 name = "Next.js route handler"
 path = "app/api/preview/route.ts"
-gap = 131
 vulnerable = '''
 export async function GET(request: NextRequest) {
   const url = request.nextUrl.searchParams.get('url');
@@ -253,7 +252,6 @@ export async function GET(request: NextRequest) {
 cwe = "CWE-918"
 name = "Hono and fetch"
 path = "app.ts"
-gap = 131
 vulnerable = '''
 app.get('/preview', async (c) => {
   const url = c.req.query('url');
@@ -271,7 +269,6 @@ app.get('/status', async (c) => {
 [[case]]
 cwe = "CWE-918"
 name = "Koa and fetch"
-gap = 131
 vulnerable = '''
 router.get('/preview', async (ctx) => {
   const answer = await fetch(ctx.query.url);
@@ -288,7 +285,6 @@ router.get('/status', async (ctx) => {
 [[case]]
 cwe = "CWE-918"
 name = "through a helper function"
-gap = 132
 vulnerable = '''
 async function load(address) {
   const answer = await fetch(address);
@@ -330,7 +326,6 @@ app.get('/files/:name', (req, res) => {
 cwe = "CWE-22"
 name = "Next.js route handler"
 path = "app/api/files/route.ts"
-gap = 131
 vulnerable = '''
 export async function POST(request: Request) {
   const { name } = await request.json();
@@ -382,7 +377,6 @@ exports.store = (password, salt) => crypto.scryptSync(password, salt, 64).toStri
 [[case]]
 cwe = "CWE-338"
 name = "reset token made with Math.random"
-gap = 134
 vulnerable = '''
 export function resetToken() {
   const token = Math.random().toString(36).slice(2);
@@ -397,7 +391,6 @@ export const color = () => `hsl(${Math.random() * 360}, 70%, 50%)`;
 [[case]]
 cwe = "CWE-327"
 name = "AES in ECB mode"
-gap = 135
 vulnerable = '''
 const cipher = crypto.createCipheriv('aes-128-ecb', key, null);
 '''
@@ -450,13 +443,32 @@ const agent = new https.Agent({ ca: fs.readFileSync('company-ca.pem') });
 [[case]]
 cwe = "CWE-1004"
 name = "session cookie that scripts can read"
-gap = 142
 vulnerable = '''
 res.cookie('session', id, { httpOnly: false, secure: true });
 '''
 safe = '''
 res.cookie('session', id, { httpOnly: true, secure: true, sameSite: 'lax' });
 res.cookie('theme', 'dark', { httpOnly: false });
+'''
+
+[[case]]
+cwe = "CWE-614"
+name = "express-session cookie without Secure"
+vulnerable = '''
+app.use(session({
+  secret: process.env.SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  cookie: { httpOnly: true, secure: false, sameSite: 'lax' },
+}));
+'''
+safe = '''
+app.use(session({
+  secret: process.env.SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  cookie: { httpOnly: true, secure: true, sameSite: 'lax' },
+}));
 '''
 
 [[case]]
@@ -489,7 +501,6 @@ app.get('/go', (req, res) => {
 [[case]]
 cwe = "CWE-943"
 name = "MongoDB query with fields of the body"
-gap = 139
 vulnerable = '''
 app.post('/login', async (req, res) => {
   const user = await User.findOne({ email: req.body.email, password: req.body.password });
@@ -506,7 +517,6 @@ app.post('/login', async (req, res) => {
 [[case]]
 cwe = "CWE-915"
 name = "whole body saved in a model"
-gap = 140
 vulnerable = '''
 app.post('/users', async (req, res) => {
   res.json(await User.create(req.body));
@@ -522,11 +532,47 @@ app.post('/users', async (req, res) => {
 [[case]]
 cwe = "CWE-942"
 name = "CORS for every site, with credentials"
-gap = 141
 vulnerable = '''
 app.use(cors({ origin: true, credentials: true }));
 '''
 safe = '''
+app.use(cors({ origin: 'https://app.example.com', credentials: true }));
+'''
+
+[[case]]
+cwe = "CWE-942"
+name = "Origin of the request sent back, with credentials"
+vulnerable = '''
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  next();
+});
+'''
+safe = '''
+const ALLOWED_ORIGINS = ['https://app.example.com'];
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  }
+  next();
+});
+'''
+
+[[case]]
+cwe = "CWE-942"
+name = "Koa CORS without origin, with credentials"
+vulnerable = '''
+import cors from '@koa/cors';
+
+app.use(cors({ credentials: true }));
+'''
+safe = '''
+import cors from '@koa/cors';
+
 app.use(cors({ origin: 'https://app.example.com', credentials: true }));
 '''
 
@@ -571,7 +617,6 @@ app.get('/search', (req, res) => {
 [[case]]
 cwe = "CWE-306"
 name = "WebSocket without login"
-gap = 150
 vulnerable = '''
 import { verifyToken } from './auth.js';
 
@@ -596,7 +641,6 @@ sockets.on('connection', (socket, request) => {
 [[case]]
 cwe = "CWE-770"
 name = "rate limit that is never used"
-gap = 151
 vulnerable = '''
 const loginLimiter = rateLimit({ windowMs: 60000, max: 5 });
 app.post('/login', login);
@@ -609,7 +653,6 @@ app.post('/login', loginLimiter, login);
 [[case]]
 cwe = "CWE-352"
 name = "OAuth without state"
-gap = 152
 vulnerable = '''
 app.get('/login/google', (req, res) => {
   res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=${CLIENT_ID}`);
@@ -662,4 +705,83 @@ safe = '''
 app.post('/login', (req, res) => {
   console.log('login', req.body.email);
 });
+'''
+
+[[case]]
+cwe = "CWE-208"
+name = "webhook signature compared with =="
+vulnerable = '''
+app.post("/webhook", (req, res) => {
+  const expected = crypto.createHmac("sha256", KEY).update(req.rawBody).digest("hex");
+  if (req.headers["x-signature"] !== expected) return res.sendStatus(401);
+  res.sendStatus(200);
+});
+'''
+safe = '''
+app.post("/webhook", (req, res) => {
+  const expected = crypto.createHmac("sha256", KEY).update(req.rawBody).digest();
+  const given = Buffer.from(req.headers["x-signature"] || "", "hex");
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+    return res.sendStatus(401);
+  }
+  res.sendStatus(200);
+});
+'''
+
+[[case]]
+cwe = "CWE-346"
+name = "message from any site accepted"
+vulnerable = '''
+window.addEventListener("message", (event) => {
+  localStorage.setItem("settings", event.data.settings);
+  runCommand(event.data.command);
+});
+'''
+safe = '''
+window.addEventListener("message", (event) => {
+  if (event.origin !== "https://app.example.com") return;
+  localStorage.setItem("settings", event.data.settings);
+  runCommand(event.data.command);
+});
+'''
+
+[[case]]
+cwe = "CWE-346"
+name = "token sent with postMessage to any site"
+vulnerable = '''
+function finish(token) {
+  window.opener.postMessage({ token }, "*");
+}
+'''
+safe = '''
+function finish(token) {
+  window.opener.postMessage({ token }, "https://app.example.com");
+}
+'''
+
+[[case]]
+cwe = "CWE-434"
+name = "upload saved in a public folder"
+vulnerable = '''
+const express = require("express");
+const multer = require("multer");
+const app = express();
+const storage = multer.diskStorage({
+  destination: "public/uploads",
+  filename: (req, file, cb) => cb(null, file.originalname),
+});
+app.post("/upload", multer({ storage }).single("file"), (req, res) => res.sendStatus(201));
+'''
+safe = '''
+const crypto = require("crypto");
+const express = require("express");
+const multer = require("multer");
+const app = express();
+const storage = multer.diskStorage({
+  destination: "private/uploads",
+  filename: (req, file, cb) => cb(null, crypto.randomUUID()),
+});
+const images = (req, file, cb) => cb(null, ["image/png", "image/jpeg"].includes(file.mimetype));
+const upload = multer({ storage, fileFilter: images, limits: { fileSize: 1000000 } });
+app.post("/upload", upload.single("file"), (req, res) => res.sendStatus(201));
 '''

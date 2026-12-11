@@ -12,6 +12,7 @@ import re
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.detectors.common.views import Views
 from zero_token_guard.detectors.javascript import (
+    access,
     auth,
     crypto,
     injection,
@@ -22,12 +23,15 @@ from zero_token_guard.detectors.javascript import (
     system,
     web,
 )
+from zero_token_guard.detectors.javascript.helpers import helpers
 from zero_token_guard.detectors.javascript.lexer import tokenize
+from zero_token_guard.detectors.javascript.request import MODEL_INPUT, carries_input, input_names
 from zero_token_guard.detectors.javascript.rule import DETECTOR_NAME
+from zero_token_guard.detectors.javascript.values import with_templates
 from zero_token_guard.findings import Finding
 
 JS_EXTENSIONS = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"})
-FAMILIES = (injection, sql, objects, web, redirects, auth, crypto, leaks, system)
+FAMILIES = (injection, sql, objects, web, redirects, auth, access, crypto, leaks, system)
 
 
 class JavaScriptRulesDetector(Detector):
@@ -42,6 +46,31 @@ class JavaScriptRulesDetector(Detector):
             for rule, offset in family.find(views):
                 line = bisect.bisect_right(line_starts, offset)
                 if not any(f.rule_id == rule.rule_id and f.line == line for f in findings):
-                    findings.append(rule.finding(source.path, line))
+                    if _from_model(views, line_starts, line):
+                        findings.append(rule.finding_from_model(source.path, line))
+                    else:
+                        findings.append(rule.finding(source.path, line))
+        for helper in helpers(views, lambda offset: bisect.bisect_right(line_starts, offset)):
+            for family in FAMILIES:
+                for rule, offset in family.find(helper.views):
+                    original = helper.file_offset(offset)
+                    if original is None:
+                        continue
+                    line = bisect.bisect_right(line_starts, original)
+                    if not any(f.rule_id == rule.rule_id and f.line == line for f in findings):
+                        message = (
+                            f"{rule.title}: the value is input passed to {helper.name}() "
+                            f"on line {helper.call_line}"
+                        )
+                        findings.append(rule.finding(source.path, line, message))
         findings.sort(key=lambda f: (f.line, f.rule_id))
         return findings
+
+
+def _from_model(views: Views, line_starts: list[int], line: int) -> bool:
+    """The reported line holds the answer of an AI model, directly or through a variable."""
+    if not MODEL_INPUT.search(views.code):
+        return False
+    end = line_starts[line] if line < len(line_starts) else len(views.code)
+    code = with_templates(views, line_starts[line - 1], end)
+    return carries_input(code, input_names(views, MODEL_INPUT), source=MODEL_INPUT)

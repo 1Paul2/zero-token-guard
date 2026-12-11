@@ -14,6 +14,19 @@
 - ZTG-PY-018 A tar archive extracted without `filter="data"`: a file called `../../.bashrc`
   inside it is written outside of the folder. `zipfile` already cleans the names.
 - ZTG-PY-026 Django's `ALLOWED_HOSTS = ["*"]` in production settings. Medium severity.
+- ZTG-PY-027 CORS open to every site with credentials: FastAPI and Starlette's
+  `CORSMiddleware`, Flask-CORS and django-cors-headers. These send back the site that asks, so
+  any page can read the answers for a logged-in user. `*` without credentials is fine.
+- ZTG-PY-037 The whole request saved in the database: `User(**request.json)`,
+  `User.objects.create(**request.POST.dict())`, `insert_one(request.get_json())`, or `setattr`
+  in a loop over the fields of the request. The client can then set any field, such as
+  `is_admin`. Pydantic models, forms and serializers check the fields and are not reported.
+- ZTG-PY-041 A ZIP or TAR file of the request read without looking at the size of its entries:
+  a small upload can unpack to gigabytes. Medium severity.
+- ZTG-PY-042 A `Limiter(...)` of Flask-Limiter or SlowAPI that the file never uses: no route has
+  `@limiter.limit(...)` and it has no `default_limits`, so nothing is limited.
+- ZTG-PY-038 A Django form or serializer with `fields = "__all__"`, which accepts every column
+  of the model. Medium severity.
 """
 
 from __future__ import annotations
@@ -28,11 +41,62 @@ from zero_token_guard.detectors.python.nodes import (
     is_constant,
     is_on,
     keyword_value,
+    name_chain,
     name_of,
     owner_of,
 )
 from zero_token_guard.detectors.python.rule import python_rule
 from zero_token_guard.findings import Severity
+
+MASS_RULE = python_rule(
+    "ZTG-PY-037",
+    "Whole request saved to the database",
+    "CWE-915",
+    "A08",
+    "pick the fields you expect, User(email=data['email']), or check the body with a schema",
+    "Mass_Assignment_Cheat_Sheet",
+)
+ALL_FIELDS_RULE = python_rule(
+    "ZTG-PY-038",
+    "Form or serializer that accepts every field",
+    "CWE-915",
+    "A08",
+    'list the fields that users may change: fields = ["name", "email"]',
+    "Mass_Assignment_Cheat_Sheet",
+    Severity.MEDIUM,
+)
+ARCHIVE_SIZE_RULE = python_rule(
+    "ZTG-PY-041",
+    "Archive from the request read without a size limit",
+    "CWE-409",
+    "A06",
+    "add up file_size of infolist() and refuse the archive above a limit before reading it",
+    "File_Upload_Cheat_Sheet",
+    Severity.MEDIUM,
+)
+UNUSED_LIMIT_RULE = python_rule(
+    "ZTG-PY-042",
+    "Rate limit defined but never used",
+    "CWE-770",
+    "A06",
+    'decorate the routes with @limiter.limit("5/minute"), or give the Limiter default_limits',
+    "Denial_of_Service_Cheat_Sheet",
+)
+#: Names that show a limit of size: `item.file_size`, `MAX_UNPACKED_SIZE`.
+SIZE_CHECK = re.compile(r"file_size|compress_size|uncompressed|max\w*size|size\w*limit", re.I)
+#: The parts of the request that hold every field that the client sends.
+WHOLE_REQUEST = frozenset(
+    {"json", "get_json", "form", "POST", "GET", "data", "values", "args", "dict", "to_dict"}
+)
+#: Calls that save the dict they get as a whole: `insert_one(data)`, `bulk_create(...)`.
+SAVING_CALLS = frozenset({"insert", "insert_one", "insert_many", "update_one", "update_many"})
+#: Calls of Django and SQLAlchemy that take the fields as `**data`.
+KEYWORD_SAVES = frozenset({"create", "update", "get_or_create", "update_or_create"})
+#: Classes that check the fields they get: pydantic models, forms, serializers.
+CHECKING_CLASS = re.compile(
+    r"(?:Schema|Form|Serializer|Request|Body|Input|Payload|In|Create|Update|Params|Query|Dto|DTO)$"
+)
+CHECKING_BASES = re.compile(r"BaseModel|Schema|Form|Serializer|TypedDict|NamedTuple")
 
 DEBUG_RULE = python_rule(
     "ZTG-PY-006",
@@ -98,6 +162,23 @@ HOSTS_RULE = python_rule(
     Severity.MEDIUM,
 )
 
+CORS_RULE = python_rule(
+    "ZTG-PY-027",
+    "CORS open to every site, with credentials",
+    "CWE-942",
+    "A02",
+    'list the sites that may call the API: allow_origins=["https://app.example.com"]; keep "*" '
+    "only for a public API without cookies",
+    "HTML5_Security_Cheat_Sheet",
+)
+
+#: Regular expressions for origins that match every site: `.*`, `^.+$`.
+ANY_ORIGIN_REGEX = re.compile(r"\^?\.[*+]\$?")
+#: Flask-CORS: `CORS(app, ...)` and `@cross_origin(...)`.
+FLASK_CORS_CALLS = frozenset({"CORS", "cross_origin"})
+#: django-cors-headers: allow every site (the second name is the one of version 2).
+DJANGO_CORS_ALL = frozenset({"CORS_ALLOW_ALL_ORIGINS", "CORS_ORIGIN_ALLOW_ALL"})
+
 #: Functions of a program that checks the files of an archive by itself.
 ARCHIVE_CHECK = re.compile(
     r"relative_to|common(?:path|prefix)|within|safe|check_?path", re.IGNORECASE
@@ -159,6 +240,16 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
         if context.from_request(address) and not context.stays_in_site(address):
             context.report(REDIRECT_RULE, node)
 
+    if _opens_uploaded_archive(node, name, owner, context) and not _checks_sizes(context):
+        if not context.in_non_production_file():
+            context.report(ARCHIVE_SIZE_RULE, node)
+
+    if _saves_whole_request(node, name, owner, context) and not context.in_non_production_file():
+        context.report(MASS_RULE, node)
+
+    if _opens_cors(node, name, context) and not context.in_non_production_file():
+        context.report(CORS_RULE, node)
+
     if (
         name == "run"
         and "flask" in context.modules
@@ -183,9 +274,18 @@ def check_definition(
 def check_assignment(node: ast.Assign, target: ast.expr, context: Context) -> None:
     if _names_csrf_setting(target) and is_constant(node.value, False):
         _report_csrf_off(node, context)
+    # `class Meta: fields = "__all__"` of a ModelForm or a ModelSerializer
+    if name_of(target) == "fields" and is_constant(node.value) and node.value.value == "__all__":
+        outer = context.classes[-2] if len(context.classes) > 1 else ""
+        if context.classes[-1:] == ["Meta"] and not re.search(r"Filter|Admin|Table", outer):
+            if not context.in_non_production_file():
+                context.report(ALL_FIELDS_RULE, node)
 
 
 def check_module(node: ast.Module, context: Context) -> None:
+    _check_django_cors(node, context)
+    if context.modules & {"flask_limiter", "slowapi"} and not context.in_non_production_file():
+        _check_unused_limiter(node, context)
     if not _is_production_settings(context.path):
         return
     for statement in node.body:
@@ -196,6 +296,63 @@ def check_module(node: ast.Module, context: Context) -> None:
             if any(is_constant(item) and item.value == "*" for item in statement.value.elts):
                 if any(name_of(target) == "ALLOWED_HOSTS" for target in statement.targets):
                     context.report(HOSTS_RULE, statement)
+
+
+def _opens_cors(node: ast.Call, name: str, context: Context) -> bool:
+    """`app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)`, also
+    `Middleware(CORSMiddleware, ...)`; `CORS(app, supports_credentials=True)` (Flask-CORS
+    allows every site unless `origins` says otherwise)."""
+    middleware = name == "CORSMiddleware" or any(
+        name_of(arg) == "CORSMiddleware" for arg in node.args[:1]
+    )
+    if middleware:
+        if not is_on(keyword_value(node, "allow_credentials")):
+            return False
+        regex = keyword_value(node, "allow_origin_regex")
+        return _any_origin(keyword_value(node, "allow_origins")) or (
+            is_constant(regex) and bool(ANY_ORIGIN_REGEX.fullmatch(str(regex.value)))
+        )
+    if name in FLASK_CORS_CALLS and "flask_cors" in context.modules:
+        if not is_on(keyword_value(node, "supports_credentials")):
+            return False
+        origins = keyword_value(node, "origins")
+        if origins is not None:
+            return _any_origin(origins)
+        # `resources={r"/api/*": {"origins": "https://app.example.com"}}` limits the sites.
+        resources = keyword_value(node, "resources")
+        return resources is None or all(
+            _any_origin(value)
+            for item in ast.walk(resources)
+            if isinstance(item, ast.Dict)
+            for key, value in zip(item.keys, item.values, strict=True)
+            if is_constant(key) and key.value == "origins"
+        )
+    return False
+
+
+def _any_origin(node: ast.AST | None) -> bool:
+    """`"*"`, `["*"]` or `r".*"`; a list of sites or a variable is not known to be open."""
+    if isinstance(node, ast.List | ast.Tuple | ast.Set):
+        return any(_any_origin(item) for item in node.elts)
+    if is_constant(node) and isinstance(node.value, str):
+        return node.value == "*" or bool(ANY_ORIGIN_REGEX.fullmatch(node.value))
+    return False
+
+
+def _check_django_cors(node: ast.Module, context: Context) -> None:
+    """django-cors-headers: `CORS_ALLOW_ALL_ORIGINS = True` with `CORS_ALLOW_CREDENTIALS = True`
+    in the same settings file. Development settings are not reported."""
+    allow_all: ast.Assign | None = None
+    credentials = False
+    for statement in node.body:
+        if not (isinstance(statement, ast.Assign) and is_on(statement.value)):
+            continue
+        names = {name_of(target) for target in statement.targets}
+        if names & DJANGO_CORS_ALL:
+            allow_all = statement
+        credentials = credentials or "CORS_ALLOW_CREDENTIALS" in names
+    if allow_all is not None and credentials and not context.in_non_production_file():
+        context.report(CORS_RULE, allow_all)
 
 
 def _report_csrf_off(node: ast.AST, context: Context) -> None:
@@ -308,3 +465,111 @@ def _is_production_settings(path: Path) -> bool:
     if not looks_like_settings:
         return False
     return not for_development(path)
+
+
+def _saves_whole_request(node: ast.Call, name: str, owner: str, context: Context) -> bool:
+    """`User(**request.json)`, `objects.create(**request.POST.dict())`, `insert_one(data)` for
+    `data = request.get_json()`, `user.__dict__.update(request.json)`."""
+    if name == "setattr":
+        return _setattr_over_request(node, context)
+    values = []
+    if name[:1].isupper() or name in KEYWORD_SAVES:  # `User(**data)`, `create(**data)`
+        values = [keyword.value for keyword in node.keywords if keyword.arg is None]
+    if name in SAVING_CALLS or name == "update" and owner == "__dict__":
+        values += node.args
+        for arg in node.args:  # `update_one(query, {"$set": request.json})`
+            if isinstance(arg, ast.Dict):
+                pairs = zip(arg.keys, arg.values, strict=True)
+                values += [
+                    value for key, value in pairs if is_constant(key) and key.value == "$set"
+                ]
+    elif name[:1].isupper() and _checks_fields(name, context):
+        return False
+    return any(_whole_request(value, context) for value in values)
+
+
+def _checks_fields(name: str, context: Context) -> bool:
+    """A pydantic model, a form or a serializer, which keeps only the fields that it names."""
+    if CHECKING_CLASS.search(name):
+        return True
+    definition = context.class_definitions.get(name)
+    bases = [name_of(base) for base in definition.bases] if definition else []
+    return any(CHECKING_BASES.search(base) for base in bases)
+
+
+def _whole_request(node: ast.AST, context: Context, depth: int = 0) -> bool:
+    """`request.json`, `request.get_json()`, `request.POST.dict()`, `await request.json()`, a
+    FastAPI parameter typed `dict`, or a name that holds one of them. Not a field of them."""
+    if depth > 4:
+        return False
+    if isinstance(node, ast.Await):
+        return _whole_request(node.value, context, depth + 1)
+    if isinstance(node, ast.Name):
+        annotation = context.scopes[-1].parameters.get(node.id)
+        if node.id in context.scopes[-1].inputs and name_of(annotation) in {"dict", "Dict"}:
+            return True
+        values = context.values_of(node.id)
+        return any(_whole_request(value, context, depth + 1) for value in values)
+    names = name_chain(node)
+    if isinstance(node, ast.Subscript) or "request" not in names:
+        return False
+    return names[-1] in WHOLE_REQUEST
+
+
+def _setattr_over_request(node: ast.Call, context: Context) -> bool:
+    """`for key, value in request.json.items(): setattr(user, key, value)`"""
+    if len(node.args) != 3 or not isinstance(node.args[1], ast.Name):
+        return False
+    key = node.args[1].id
+    for loop in context.nodes:
+        if not isinstance(loop, ast.For | ast.AsyncFor):
+            continue
+        targets = {child.id for child in ast.walk(loop.target) if isinstance(child, ast.Name)}
+        if key not in targets or not any(child is node for child in ast.walk(loop)):
+            continue
+        source = loop.iter
+        if isinstance(source, ast.Call) and name_of(source.func) in {"items", "keys"}:
+            source = getattr(source.func, "value", source)
+        return _whole_request(source, context)
+    return False
+
+
+def _opens_uploaded_archive(node: ast.Call, name: str, owner: str, context: Context) -> bool:
+    """`zipfile.ZipFile(request.files["file"])`, `tarfile.open(fileobj=upload.file)`."""
+    if name == "ZipFile" and owner in {"zipfile", ""} and "zipfile" in context.modules:
+        source = node.args[0] if node.args else keyword_value(node, "file")
+    elif name == "open" and owner == "tarfile":
+        source = keyword_value(node, "fileobj") or (node.args[0] if node.args else None)
+    else:
+        return False
+    return context.from_request(source)
+
+
+def _checks_sizes(context: Context) -> bool:
+    return any(
+        isinstance(node, ast.Attribute)
+        and SIZE_CHECK.search(node.attr)
+        or isinstance(node, ast.Name)
+        and SIZE_CHECK.search(node.id)
+        for node in context.nodes
+    )
+
+
+def _check_unused_limiter(node: ast.Module, context: Context) -> None:
+    """`limiter = Limiter(get_remote_address, app=app)`, and no `@limiter.limit(...)`."""
+    for statement in node.body:
+        if not isinstance(statement, ast.Assign) or not isinstance(statement.value, ast.Call):
+            continue
+        call = statement.value
+        if name_of(call.func) != "Limiter" or len(statement.targets) != 1:
+            continue
+        if keyword_value(call, "default_limits") or keyword_value(call, "application_limits"):
+            continue
+        name = name_of(statement.targets[0])
+        uses = [
+            child
+            for child in context.nodes
+            if isinstance(child, ast.Name) and child.id == name and isinstance(child.ctx, ast.Load)
+        ]
+        if not uses:
+            context.report(UNUSED_LIMIT_RULE, statement)

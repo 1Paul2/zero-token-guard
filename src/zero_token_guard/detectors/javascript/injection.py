@@ -4,6 +4,8 @@
 - ZTG-JS-003 A shell command built with values: `child_process` `exec`/`execSync` with a
   template string or `+`; `spawn`, `execFile` or `execa` with `shell: true`, or that start
   `sh -c`, `cmd /c` or `powershell -Command`; and raw text in `Bun.$`.
+- ZTG-JS-030 An XML parser that reads external entities: libxmljs with `noent: true`, so the XML
+  can include `/etc/passwd` or call an internal address.
 """
 
 from __future__ import annotations
@@ -11,8 +13,14 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
-from zero_token_guard.detectors.common.views import Views, call_arguments, split_values
+from zero_token_guard.detectors.common.views import (
+    Views,
+    call_arguments,
+    first_argument_end,
+    split_values,
+)
 from zero_token_guard.detectors.javascript.imports import module_calls
+from zero_token_guard.detectors.javascript.request import direct_input
 from zero_token_guard.detectors.javascript.rule import js_rule
 from zero_token_guard.detectors.javascript.values import built_string, is_constant_value
 from zero_token_guard.rules import Rule
@@ -57,13 +65,31 @@ BUN_RAW = re.compile(r"\$\{\s*\{\s*raw\s*:(?!\s*[\"'])")
 
 
 # Correccion - Poll: tambien se revisan spawn, execFile y execa cuando abren una terminal, y Bun.$
+XML_RULE = js_rule(
+    "ZTG-JS-030",
+    "XML parser that reads external entities",
+    "CWE-611",
+    "A02",
+    "remove noent: true; libxmljs does not read external entities by default",
+    "XML_External_Entity_Prevention_Cheat_Sheet",
+)
+#: libxmljs and libxmljs2 read external entities only with `noent: true`.
+XML_PARSE = re.compile(r"\bparseXml(?:String|Async)?\s*\(|\bSaxParser\b|\bfromXml\b")
+NOENT = re.compile(r"(?<![\w$.])noent\s*:\s*true\b")
+
+
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
+    if XML_PARSE.search(views.code):
+        for match in NOENT.finditer(views.code):
+            yield XML_RULE, match.start()
     for match in EVAL_CALL.finditer(views.code):
         if not is_constant_value(views, match.end(), ")"):
             yield EVAL_RULE, match.start()
 
     for call in module_calls(views, "child_process", SHELL_FUNCTIONS):
-        if built_string(views, call.end()):
+        span = call_arguments(views, call.end())
+        whole = span is not None and direct_input(views, span[0], first_argument_end(views, *span))
+        if built_string(views, call.end()) or whole:
             yield EXEC_RULE, call.start()
     for module, functions in PROGRAM_FUNCTIONS.items():
         for call in module_calls(views, module, functions):

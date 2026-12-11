@@ -14,6 +14,20 @@
   `javascript:...` runs code. Medium severity: React 19 and later block it.
 - ZTG-JS-015 A file of an archive written at the path that the archive says
   (`path.join(folder, entry.entryName)`), which can be `../../.bashrc`.
+- ZTG-JS-021 CORS open to every site with credentials: `cors({ origin: true, credentials: true })`
+  (also a regex or a function that accepts every site, and `@koa/cors` without `origin`), or the
+  `Origin` of the request sent back in `Access-Control-Allow-Origin` with credentials and
+  without a check. `origin: '*'` is not reported: browsers refuse it with credentials.
+- ZTG-JS-036 A `message` listener on `window` that uses `event.data` and never reads
+  `event.origin` or `event.source`: any page that opens this one or puts it in a frame gives
+  the orders. Workers, `MessageChannel`, `BroadcastChannel` and sockets are not open to other
+  sites and are not reported.
+- ZTG-JS-037 `postMessage(data, "*")` with a token, a session or a password in the data: it goes
+  to whatever page is there. With other data, ZTG-JS-038 of medium severity.
+- ZTG-JS-042 A rate limit (`rateLimit(...)`, `slowDown(...)`) kept in a name that the file never
+  uses nor exports: it looks like protection in a review, and it protects nothing.
+- ZTG-JS-043 The same for `helmet()`, a CSRF middleware, `passport.authenticate(...)` or a login
+  middleware `(req, res, next)` such as `requireAuth`.
 """
 
 from __future__ import annotations
@@ -21,11 +35,18 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
+from zero_token_guard.detectors.common.files import for_development
+from zero_token_guard.detectors.common.names import (
+    is_secret_name,
+    is_security_check,
+    is_session_name,
+)
 from zero_token_guard.detectors.common.views import (
     Views,
     argument_after_comma,
     call_arguments,
     first_argument_end,
+    split_values,
 )
 from zero_token_guard.detectors.javascript.checks import guarded_values
 from zero_token_guard.detectors.javascript.leaks import RESPONSE_CALL
@@ -34,11 +55,13 @@ from zero_token_guard.detectors.javascript.request import (
     PATH_CHECK,
     carries_input,
     checked_values,
+    host_is_fixed,
     input_names,
 )
 from zero_token_guard.detectors.javascript.rule import js_rule
 from zero_token_guard.detectors.javascript.values import (
     built_string,
+    enclosing_object,
     is_constant_value,
     top_level_code,
     with_templates,
@@ -138,7 +161,131 @@ FETCH_CALL = re.compile(
 
 
 # Correccion - Poll: se agregan jQuery, srcdoc, las respuestas con HTML y los enlaces
+CORS_RULE = js_rule(
+    "ZTG-JS-021",
+    "CORS open to every site, with credentials",
+    "CWE-942",
+    "A02",
+    "list the sites that may call the API: cors({ origin: ['https://app.example.com'], "
+    "credentials: true })",
+    "HTML5_Security_Cheat_Sheet",
+)
+
+#: `credentials: true` in the options of `cors(...)`, `enableCors(...)` or Socket.IO.
+CREDENTIALS_ON = re.compile(r"\bcredentials\s*:\s*true\b")
+#: An origin option that accepts every site: `true`, `/.*/`, or a function that always says yes
+#: (`(origin, callback) => callback(null, true)`).
+OPEN_ORIGIN = re.compile(
+    r"\borigin\s*:\s*(?:true\b|/\^?\.[*+]\$?/"
+    r"|(?:async\s+)?(?:function\s*[\w$]*\s*)?\([^()]*\)\s*(?:=>)?\s*\{?\s*(?:return\s+)?"
+    r"[\w$]+\s*\(\s*null\s*,\s*true\s*\))"
+)
+ORIGIN_OPTION = re.compile(r"\borigin\s*:")
+#: The header name, then the value that follows it: `setHeader('...', value)` or `{ '...': value }`.
+ALLOW_ORIGIN = re.compile(r"""['"`]access-control-allow-origin['"`]\s*[,:]\s*""", re.IGNORECASE)
+ALLOW_CREDENTIALS = re.compile(
+    r"""['"`]access-control-allow-credentials['"`]\s*[,:]\s*['"`]?true""", re.IGNORECASE
+)
+#: `req.headers.origin`, `req.get('origin')`, `request.headers.get('origin')`, `ctx.get('Origin')`.
+ORIGIN_READ = (
+    r"""(?:req|request|ctx|c)(?:\s*\.\s*(?:request|req))?\s*\.\s*(?:headers?\s*"""
+    r"""(?:\.\s*origin\b|\[\s*['"`]origin['"`]\s*\]|\.\s*get\s*\(\s*['"`]origin['"`]\s*\))"""
+    r"""|(?:get|header)\s*\(\s*['"`]origin['"`]\s*\))"""
+)
+ORIGIN_VALUE = re.compile(ORIGIN_READ, re.IGNORECASE)
+ORIGIN_VARIABLE = re.compile(
+    rf"\b(?:const|let|var)\s+(?:([\w$]+)\s*=\s*{ORIGIN_READ}"
+    r"|\{\s*origin\s*\}\s*=\s*(?:req|request)\s*\.\s*headers\b)",
+    re.IGNORECASE,
+)
+#: The origin is compared with something: a list of sites, a regex or a fixed name.
+ORIGIN_CHECK = re.compile(
+    r"(?:includes|has|indexOf|test|match|startsWith|endsWith)\s*\([^()]*origin"
+    r"|origin[\w$.'\"\]\[]*\s*[!=]==?",
+    re.IGNORECASE,
+)
+
+
+MESSAGE_RULE = js_rule(
+    "ZTG-JS-036",
+    "Message from any site accepted",
+    "CWE-346",
+    "A07",
+    "check event.origin against the sites that may send orders before using event.data",
+    "HTML5_Security_Cheat_Sheet",
+)
+SECRET_MESSAGE_RULE = js_rule(
+    "ZTG-JS-037",
+    "Secret sent with postMessage to any site",
+    "CWE-346",
+    "A07",
+    "name the site that may receive it: postMessage(data, 'https://app.example.com')",
+    "HTML5_Security_Cheat_Sheet",
+)
+ANY_SITE_MESSAGE_RULE = js_rule(
+    "ZTG-JS-038",
+    "Message sent with postMessage to any site",
+    "CWE-346",
+    "A07",
+    "name the site that may receive it: postMessage(data, 'https://app.example.com')",
+    "HTML5_Security_Cheat_Sheet",
+    Severity.MEDIUM,
+)
+#: `window.addEventListener("message", ...)` and `window.onmessage = ...`.
+WINDOW_MESSAGE = re.compile(
+    r"""\b(?:window|globalThis)\s*\.\s*(?:addEventListener\s*\(\s*['"]message['"]\s*,"""
+    r"""|onmessage\s*=(?!=))"""
+)
+SENDER_CHECK = re.compile(r"\borigin\b|\bsource\b")
+POST_MESSAGE = re.compile(r"(?P<receiver>[\w$]+)\s*\.\s*postMessage\s*\(")
+#: A window that posts to itself (a timer, as in the `setImmediate` of axios) reaches no other site.
+OWN_WINDOW = frozenset({"window", "self", "globalThis", "_global", "global", "root"})
+ANY_SITE = re.compile(r"""\s*(['"`])\*\1\s*""")
+
+
+UNUSED_LIMIT_RULE = js_rule(
+    "ZTG-JS-042",
+    "Rate limit defined but never used",
+    "CWE-770",
+    "A06",
+    "pass the limiter to the routes that it protects: app.post('/login', loginLimiter, login)",
+    "Denial_of_Service_Cheat_Sheet",
+)
+UNUSED_PROTECTION_RULE = js_rule(
+    "ZTG-JS-043",
+    "Protection defined but never used",
+    "CWE-693",
+    "A06",
+    "pass the middleware to app.use() or to the routes that it must protect",
+    "HTTP_Headers_Cheat_Sheet",
+)
+DECLARED = (
+    r"(?<![\w$.])(?P<export>export\s+)?(?:const|let|var)\s+(?P<name>[\w$]+)\s*=\s*(?:await\s+)?"
+)
+LIMITER = re.compile(
+    DECLARED + r"(?:rateLimit|slowDown|RateLimit|expressRateLimit|rateLimiter)\s*\("
+)
+PROTECTION = re.compile(
+    DECLARED
+    + r"(?:helmet|csrf|csurf|lusca\s*\.\s*csrf|csrfSync|doubleCsrf|passport\s*\.\s*authenticate"
+    r"|expressjwt|expressJwt)\s*\("
+)
+#: `function requireAuth(req, res, next) {` and `const requireAuth = (req, res, next) =>`.
+MIDDLEWARE = re.compile(
+    r"(?<![\w$.])(?P<export>export\s+)?(?:(?:async\s+)?function\s+(?P<name>[\w$]+)"
+    r"|(?:const|let|var)\s+(?P<arrow>[\w$]+)\s*=\s*(?:async\s*)?(?:function\s*)?)"
+    r"\s*\(\s*req\w*\s*,\s*res\w*\s*,\s*next\s*\)"
+)
+
+
+# Correccion - Poll: una URL cuyo servidor sale de variables del programa, y no de la entrada,
+# solo deja cambiar la ruta y no se reporta como SSRF
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
+    yield from _open_cors(views)
+    if not for_development(views.path):
+        yield from _unused_protection(views)
+    if "message" in views.text or "postMessage" in views.code:
+        yield from _window_messages(views)
     code, text = views.code, views.text
     for match in HTML_ASSIGN.finditer(code):
         value = match.end()
@@ -205,6 +352,8 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
         if FIXED_HOST.match(text[start:end]):
             continue
         inputs = input_names(views) if inputs is None else inputs
+        if host_is_fixed(text[start:end], inputs):
+            continue
         if carries_input(with_templates(views, start, end), inputs, guarded_values(views)):
             yield SSRF_RULE, match.start()
 
@@ -232,3 +381,83 @@ def _answers_html_with_input(views: Views, call: re.Match[str], start: int, end:
     if not HTML_TAG.search(views.text, start, end):
         return False
     return carries_input(top_level_code(views, start, end), input_names(views))
+
+
+def _open_cors(views: Views) -> Iterator[tuple[Rule, int]]:
+    code, text = views.code, views.text
+    if "cors" in text.casefold():
+        koa = "@koa/cors" in text
+        for match in CREDENTIALS_ON.finditer(code):
+            span = enclosing_object(code, match.start())
+            if span is None:
+                continue
+            options = text[span[0] : span[1]]
+            # `@koa/cors` sends back the site that asks when there is no `origin` option.
+            if OPEN_ORIGIN.search(options) or (koa and not ORIGIN_OPTION.search(options)):
+                yield CORS_RULE, match.start()
+    if not ALLOW_CREDENTIALS.search(text) or ORIGIN_CHECK.search(text):
+        return
+    names = {m.group(1) or "origin" for m in ORIGIN_VARIABLE.finditer(text)}
+    for match in ALLOW_ORIGIN.finditer(text):
+        value = text[match.end() : match.end() + 120]
+        name = re.match(r"[\w$]+(?![\w$.\[(])", value)
+        if ORIGIN_VALUE.match(value) or (name is not None and name.group(0) in names):
+            yield CORS_RULE, match.start()
+
+
+def _window_messages(views: Views) -> Iterator[tuple[Rule, int]]:
+    for match in WINDOW_MESSAGE.finditer(views.text):
+        handler = _handler(views, match.end())
+        if ".data" in handler and not SENDER_CHECK.search(handler):
+            yield MESSAGE_RULE, match.start()
+    for match in POST_MESSAGE.finditer(views.code):
+        if match.group("receiver") in OWN_WINDOW:
+            continue
+        span = call_arguments(views, match.end())
+        values = split_values(views, *span) if span else []
+        if len(values) != 2 or not ANY_SITE.fullmatch(views.text[slice(*values[1])]):
+            continue  # a worker or a port takes no site
+        data = views.text[slice(*values[0])]
+        words = re.findall(r"[A-Za-z_$][\w$]*", data)
+        if any(is_secret_name(word) or is_session_name(word) for word in words):
+            yield SECRET_MESSAGE_RULE, match.start()
+        else:
+            yield ANY_SITE_MESSAGE_RULE, match.start()
+
+
+def _handler(views: Views, start: int) -> str:
+    """The code of the function that receives the message: written there, or named."""
+    rest = views.text[start : start + 200].lstrip()
+    name = re.match(r"([A-Za-z_$][\w$.]*)\s*[,);\n]", rest)
+    if name is None:  # `(event) => { ... }` or `function (event) { ... }`
+        span = call_arguments(views, start) if views.text[start - 1] == "," else None
+        end = span[1] if span else views.text.find("\n}", start) + 2
+        return views.text[start:end]
+    plain = re.escape(name.group(1).split(".")[-1])
+    definition = re.search(
+        rf"\bfunction\s+{plain}\s*\(|\b{plain}\s*[=:]\s*(?:async\s*)?(?:function\b|\([^()]*\)\s*=>|[\w$]+\s*=>)",
+        views.text,
+    )
+    if definition is None:
+        return ""
+    brace = views.text.find("{", definition.end())
+    span = call_arguments(views, brace + 1) if brace >= 0 else None
+    return views.text[definition.start() : span[1]] if span else ""
+
+
+def _unused_protection(views: Views) -> Iterator[tuple[Rule, int]]:
+    """A protection kept in a name that appears only once in the file, and is not exported."""
+    found = [(UNUSED_LIMIT_RULE, m) for m in LIMITER.finditer(views.code)]
+    found += [(UNUSED_PROTECTION_RULE, m) for m in PROTECTION.finditer(views.code)]
+    found += [
+        (UNUSED_PROTECTION_RULE, m)
+        for m in MIDDLEWARE.finditer(views.code)
+        if is_security_check(m.group("name") or m.group("arrow"))
+    ]
+    for rule, match in found:
+        name = match.group("name") or match.group("arrow")
+        if match.group("export") or "module.exports" in views.code or "exports." in views.code:
+            continue
+        uses = re.findall(rf"(?<![\w$.]){re.escape(name)}(?![\w$])", views.code)
+        if len(uses) == 1:
+            yield rule, match.start()

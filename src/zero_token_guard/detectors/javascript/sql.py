@@ -3,6 +3,10 @@
 - ZTG-JS-004 SQL written in a template literal with `${...}`, or joined to a value with `+`
   or `+=` (tagged templates such as sql`...` are parameterized by the driver and not
   reported; neither are constants, escaped values and lists of placeholders).
+- ZTG-JS-031 NoSQL injection: `$where` or `$function` built with values, or the body or query
+  string of the request passed straight into a MongoDB filter (`findOne({ password:
+  req.body.password })`), where `{"$ne": null}` matches every user. `String(...)`, `$eq`, the
+  `where` of SQL libraries and files that check the body with a schema are not reported.
 """
 
 from __future__ import annotations
@@ -10,9 +14,16 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
-from zero_token_guard.detectors.common.views import Views, skip_space
+from zero_token_guard.detectors.common.views import (
+    Views,
+    call_arguments,
+    first_argument_end,
+    skip_space,
+)
 from zero_token_guard.detectors.javascript.leaks import LOG_CALL
+from zero_token_guard.detectors.javascript.request import direct_input, input_names
 from zero_token_guard.detectors.javascript.rule import js_rule
+from zero_token_guard.detectors.javascript.values import is_constant_value
 from zero_token_guard.rules import Rule
 
 SQL_RULE = js_rule(
@@ -22,6 +33,39 @@ SQL_RULE = js_rule(
     "A05",
     "use placeholders, e.g. db.query('... WHERE id = $1', [id]), or the driver's sql`` tag",
     "SQL_Injection_Prevention_Cheat_Sheet",
+)
+
+NOSQL_RULE = js_rule(
+    "ZTG-JS-031",
+    "NoSQL injection",
+    "CWE-943",
+    "A05",
+    "use String(value) or { $eq: value } for each field, or check the body with a schema",
+    "NoSQL_Security_Cheat_Sheet",
+)
+#: Methods of MongoDB and Mongoose whose first argument is a filter.
+MONGO_CALL = re.compile(
+    r"\.\s*(?:find|findOne|findOneAnd(?:Update|Delete|Replace)|(?:update|delete)(?:One|Many)"
+    r"|replaceOne|countDocuments|exists)\s*\("
+)
+#: The body and the query string can hold objects (`password[$ne]=`); path parameters cannot.
+BODY = re.compile(r"(?<![\w$.])(?:req|request|ctx\s*\.\s*request)\s*\.\s*(?:body|query)\b")
+BODY_VALUE = re.compile(
+    r"(?:req|request|ctx\s*\.\s*request)\s*\.\s*(?:body|query)"
+    r"(?:\s*\.\s*[\w$]+|\s*\[[^\[\]]*\])*"
+)
+#: `email: req.body.email` and `email` (shorthand) in a filter, but not `$eq: ...`.
+FILTER_FIELD = re.compile(
+    r"""(?:^|[{,])\s*(?:(['"]?)(?P<key>[\w$]+)\1\s*:\s*(?P<value>[^,{}]+?)|(?P<short>[\w$]+))"""
+    r"\s*(?=[,}])"
+)
+#: Operators whose value MongoDB runs as JavaScript.
+CODE_OPERATOR = re.compile(r"""(['"]?)\$(?P<operator>where|function|accumulator)\1\s*:\s*""")
+FUNCTION_BODY = re.compile(r"""(['"]?)(?:body|init|accumulate)\1\s*:\s*""")
+#: A check of the body with a schema, or a filter that removes the `$` keys.
+SCHEMA = re.compile(
+    r"\bz\s*\.\s*object\b|\bJoi\s*\.|\byup\s*\.|\bvalidationResult\b|\bcheckSchema\b"
+    r"|\bcelebrate\b|\bnew\s+Ajv\b|\bsanitizeFilter\b|mongo-sanitize|\bmongoSanitize\b"
 )
 
 SQL_START = re.compile(
@@ -54,8 +98,15 @@ SAFE_PART = re.compile(
 SQL_EVIDENCE = re.compile(r"\bwhere\b|=|\*|\bvalues\s*\(", re.IGNORECASE)
 
 
+#: A query that is the input itself: `db.query(req.body.sql)`, `knex.raw(answer)`.
+QUERY_CALL = re.compile(
+    r"(?<![\w$])[\w$]+\s*\.\s*(?:query|execute|raw|unsafe|\$queryRawUnsafe|\$executeRawUnsafe)\s*\("
+)
+
+
 # Correccion - Poll: el SQL armado con `+` o `+=` tambien se reporta, y `$${n}` (el numero
 # de un parametro) ya no cuenta como un valor dentro de la consulta
+# Correccion - Poll: una consulta que llega entera de la entrada (o de un modelo de IA) se reporta
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
     text = views.text
     for token in views.tokens:
@@ -69,6 +120,14 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
             yield SQL_RULE, token.start
     for offset in _concatenated_queries(views):
         yield SQL_RULE, offset
+    for match in QUERY_CALL.finditer(views.code):
+        span = call_arguments(views, match.end())
+        if span and span[0] < span[1]:
+            first = first_argument_end(views, *span)
+            if views.code[span[0] : first].strip() and direct_input(views, span[0], first):
+                yield SQL_RULE, match.start()
+    if "$" in views.text or BODY.search(views.code):
+        yield from _nosql(views)
 
 
 def _has_value(body: str) -> bool:
@@ -178,3 +237,55 @@ def _looks_like_sql(body: str) -> bool:
         return False
     verb = match.group(0).split()[0]
     return verb.isupper() or bool(SQL_EVIDENCE.search(body))
+
+
+def _nosql(views: Views) -> Iterator[tuple[Rule, int]]:
+    for match in CODE_OPERATOR.finditer(views.text):
+        if views.code[match.start()].isspace() and views.literal_at(match.start()) is None:
+            continue  # inside a longer string
+        if match.group("operator") == "where":
+            if not _is_code_written(views, match.end()):
+                yield NOSQL_RULE, match.start()
+            continue
+        span = call_arguments(views, match.end() + 1) if views.text[match.end()] == "{" else None
+        for part in FUNCTION_BODY.finditer(views.text, *span) if span else ():
+            if not _is_code_written(views, part.end()):
+                yield NOSQL_RULE, match.start()
+                break
+    if not BODY.search(views.code) or SCHEMA.search(views.text):
+        return
+    names = input_names(views, BODY)
+    for match in MONGO_CALL.finditer(views.code):
+        span = call_arguments(views, match.end())
+        if span is None:
+            continue
+        end = first_argument_end(views, *span)
+        if re.search(r"\bwhere\s*:", views.code[span[0] : end]):
+            continue  # Sequelize, TypeORM and Prisma take no `$` operators from text
+        if _raw_input(views.text[span[0] : end].strip(), names):
+            yield NOSQL_RULE, match.start()
+
+
+def _is_code_written(views: Views, start: int) -> bool:
+    """A string without values, or a function written in the code."""
+    start = skip_space(views.text, start)
+    if views.text.startswith("function", start) or views.text.startswith("(", start):
+        return True
+    return is_constant_value(views, start, ",}\n")
+
+
+def _raw_input(value: str, names: set[str]) -> bool:
+    """`req.body`, `filter` (a copy of it), or an object with a field that is one."""
+    if BODY_VALUE.fullmatch(value) or value in names:
+        return True
+    if not value.startswith("{"):
+        return False
+    for field in FILTER_FIELD.finditer(value):
+        if field.group("short"):
+            if field.group("short") in names:
+                return True
+        elif not field.group("key").startswith("$"):
+            inner = field.group("value").strip()
+            if BODY_VALUE.fullmatch(inner) or inner in names:
+                return True
+    return False

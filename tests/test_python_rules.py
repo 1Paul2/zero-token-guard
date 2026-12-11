@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 27)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 44)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -914,6 +914,623 @@ def test_allowed_hosts(code, name, expected):
     assert ids(code + "\n", name) == expected
 
 
+# --- ZTG-PY-030 tokens made with random (#134) ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "token = ''.join(random.choice(string.ascii_letters) for _ in range(32))",
+        "otp = random.randint(100000, 999999)",
+        "user.reset_code = str(random.randrange(10**6))",
+        "session_id = '%x' % random.getrandbits(128)",
+        "ALPHABET = '0123456789abcdef'\nsalt = ''.join(random.choices(ALPHABET, k=16))",
+        "def make_reset_token():\n    return ''.join(random.sample(string.digits, 6))",
+        "from random import randint\npin = randint(1000, 9999)",
+    ],
+)
+def test_token_made_with_random(code):
+    assert ids(f"import random, string\n{code}\n") == ["ZTG-PY-030"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "token = secrets.token_urlsafe(32)",
+        "otp = secrets.randbelow(10**6)",
+        "delay = 2 ** attempt + random.random()",
+        "color = random.choice(COLORS)",
+        "next_token = random.choice(vocabulary)",  # a word of a language model
+        "token = random.choice(tokens)",
+        "rng = random.SystemRandom()\ntoken = rng.getrandbits(128)",
+        "token_count = random.randint(1, 10)",
+        "def pick_color():\n    return random.choice('rgb')",
+    ],
+)
+def test_other_uses_of_random(code):
+    assert ids(f"import random, secrets\n{code}\n") == []
+
+
+def test_random_tokens_are_normal_in_tests():
+    assert ids("import random\ntoken = random.getrandbits(64)\n", "tests/test_api.py") == []
+
+
+# --- ZTG-PY-031 to ZTG-PY-033 broken encryption, fixed IVs and keys (#135) -----------------
+
+CIPHER = "from Crypto.Cipher import AES, ARC4, DES\n"
+HAZMAT = "from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes\n"
+AEAD = "from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        CIPHER + "cipher = AES.new(key, AES.MODE_ECB)",
+        CIPHER + "cipher = AES.new(key, mode=AES.MODE_ECB)",
+        CIPHER + "cipher = DES.new(key, DES.MODE_CBC, iv)",
+        CIPHER + "cipher = ARC4.new(key)",
+        HAZMAT + "c = Cipher(algorithms.AES(key), modes.ECB())",
+        HAZMAT + "c = Cipher(algorithms.TripleDES(key), modes.CBC(iv))",
+        "from Crypto.PublicKey import RSA\nprivate = RSA.generate(1024)",
+        "from cryptography.hazmat.primitives.asymmetric import rsa\n"
+        "k = rsa.generate_private_key(public_exponent=65537, key_size=1024)",
+        "import ssl\ncontext = ssl.SSLContext(ssl.PROTOCOL_TLSv1)",
+        "import ssl\ncontext = ssl.create_default_context()\n"
+        "context.minimum_version = ssl.TLSVersion.TLSv1_1",
+    ],
+)
+def test_weak_encryption(code):
+    assert ids(code + "\n") == ["ZTG-PY-031"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        CIPHER + "cipher = AES.new(key, AES.MODE_CBC, b'0000000000000000')",
+        CIPHER + "IV = b'\\x00' * 16\ncipher = AES.new(key, AES.MODE_CBC, iv=IV)",
+        CIPHER + "cipher = AES.new(key, AES.MODE_GCM, nonce=bytes(12))",
+        HAZMAT + "c = Cipher(algorithms.AES(key), modes.CBC(b'1234567890abcdef'))",
+        HAZMAT + "IV = bytes.fromhex('00112233445566778899aabbccddeeff')\n"
+        "c = Cipher(algorithms.AES(key), modes.CTR(IV))",
+        AEAD + "data = AESGCM(key).encrypt(b'fixed-nonce!', text, None)",
+    ],
+)
+def test_fixed_iv(code):
+    assert ids(code + "\n") == ["ZTG-PY-032"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        CIPHER + "cipher = AES.new(b'Sixteen byte key', AES.MODE_GCM)",
+        CIPHER + "KEY = 'my-secret-key-16'.encode()\ncipher = AES.new(KEY, AES.MODE_GCM)",
+        "import hashlib\n" + AEAD + "KEY = hashlib.sha256(b'correct horse').digest()\n"
+        "box = AESGCM(KEY)",
+        HAZMAT + "c = Cipher(algorithms.AES(b'k' * 32), modes.GCM(nonce))",
+        "from cryptography.fernet import Fernet\nKEY = b'demo-key'\nf = Fernet(KEY)",
+    ],
+)
+def test_key_written_in_the_code(code):
+    assert ids(code + "\n") == ["ZTG-PY-033"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        CIPHER + "cipher = AES.new(key, AES.MODE_GCM)",
+        CIPHER + "from Crypto.Random import get_random_bytes\niv = get_random_bytes(16)\n"
+        "cipher = AES.new(key, AES.MODE_CBC, iv)",
+        "import os\n" + AEAD + "nonce = os.urandom(12)\n"
+        "data = AESGCM(key).encrypt(nonce, text, None)",
+        "from cryptography.hazmat.primitives.asymmetric import rsa\n"
+        "k = rsa.generate_private_key(public_exponent=65537, key_size=4096)",
+        "import ssl\ncontext = ssl.create_default_context()\n"
+        "context.minimum_version = ssl.TLSVersion.TLSv1_2",
+        "import ssl\ncontext = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)",
+        "import os\nfrom cryptography.fernet import Fernet\nf = Fernet(os.environ['FERNET_KEY'])",
+        "import os\n" + CIPHER + "cipher = AES.new(os.environ['KEY'].encode(), AES.MODE_GCM)",
+        CIPHER + "def encrypt(key, data):\n    return AES.new(key, AES.MODE_GCM).encrypt(data)",
+        "import hashlib\ndigest = hashlib.sha256(b'abc').digest()",
+        "h = hashlib.new('md5')\nmac = hmac.new(key, data, 'sha256')",
+        CIPHER + "subkey = factory.new(key, factory.MODE_ECB).encrypt(block)",  # inside a library
+    ],
+)
+def test_encryption_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+def test_encryption_in_tests_is_not_reported():
+    code = CIPHER + "cipher = AES.new(b'Sixteen byte key', AES.MODE_ECB)\n"
+    assert ids(code, "tests/test_crypto.py") == []
+
+
+# --- ZTG-PY-034 signatures and secrets compared with == (#209) -----------------------------
+
+WEBHOOK = "import hashlib, hmac, os\nfrom flask import abort, request\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def hook():\n    expected = hmac.new(KEY, request.data, hashlib.sha256).hexdigest()\n"
+        "    if request.headers.get('X-Signature') != expected:\n        abort(401)",
+        "def hook():\n    given = request.headers['X-Hub-Signature-256']\n"
+        "    if given != 'sha256=' + hmac.new(KEY, request.data, 'sha256').hexdigest():\n"
+        "        abort(401)",
+        "def check(body, signature):\n"
+        "    return hmac.digest(KEY, body, 'sha256').hex() == signature",
+        "API_KEY = os.environ['API_KEY']\ndef hook():\n"
+        "    if request.headers.get('X-Api-Key') != API_KEY:\n        abort(401)",
+        "def hook():\n    if request.args.get('token') == os.environ.get('WEBHOOK_TOKEN'):\n"
+        "        return 'ok'",
+        "def hook():\n    if request.META['HTTP_X_TOKEN'] != settings.WEBHOOK_SECRET:\n"
+        "        abort(403)",
+    ],
+)
+def test_signature_compared_with_equals(code):
+    assert ids(WEBHOOK + code + "\n") == ["ZTG-PY-034"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def hook():\n    expected = hmac.new(KEY, request.data, hashlib.sha256).hexdigest()\n"
+        "    if not hmac.compare_digest(request.headers.get('X-Signature', ''), expected):\n"
+        "        abort(401)",
+        "def same(path, digest):\n"
+        "    return hashlib.sha256(open(path, 'rb').read()).hexdigest() == digest",
+        "def hook():\n    if request.headers.get('X-Api-Key') is None:\n        abort(401)",
+        "def hook():\n    if request.form['password'] != request.form['password_again']:\n"
+        "        abort(400)",
+        "def hook():\n    if request.form['token'] != request.cookies['token']:\n"
+        "        abort(400)",
+        "def hook():\n    if API_KEY == '':\n        abort(500)",
+        "def size(signature):\n    return len(signature) == 64",
+    ],
+)
+def test_comparisons_not_reported(code):
+    assert ids(WEBHOOK + code + "\n") == []
+
+
+def test_signature_compared_in_tests_is_not_reported():
+    code = (
+        WEBHOOK + "def test_hook():\n    assert hmac.new(KEY, b'x', 'sha256').hexdigest() == SIG\n"
+    )
+    assert ids(code, "tests/test_hook.py") == []
+
+
+# --- ZTG-PY-035 XML parsers that read external entities (#143) -----------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from lxml import etree\nparser = etree.XMLParser(resolve_entities=True, no_network=False)",
+        "from lxml import etree\nparser = etree.XMLParser(no_network=False)",
+        "from lxml.etree import XMLParser\nparser = XMLParser(load_dtd=True)",
+        "import xml.sax\nfrom xml.sax.handler import feature_external_ges\n"
+        "parser = xml.sax.make_parser()\nparser.setFeature(feature_external_ges, True)",
+        "import xml.sax\nparser = xml.sax.make_parser()\n"
+        "parser.setFeature(xml.sax.handler.feature_external_pes, 1)",
+    ],
+)
+def test_xml_parser_reads_external_entities(code):
+    assert ids(code + "\n") == ["ZTG-PY-035"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from lxml import etree\nparser = etree.XMLParser(resolve_entities=False, no_network=True)",
+        "from lxml import etree\nparser = etree.XMLParser(remove_blank_text=True)",
+        "import xml.etree.ElementTree as ET\nroot = ET.fromstring(data)",
+        "from xml.sax.handler import feature_external_ges\n"
+        "parser.setFeature(feature_external_ges, False)",
+        "import defusedxml.ElementTree as ET\nroot = ET.fromstring(data)",
+        "parser = html.parser.HTMLParser()\nother = XMLParser(load_dtd=True)",  # not lxml
+    ],
+)
+def test_xml_parser_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-PY-036 NoSQL injection (#139) ------------------------------------------------------
+
+FLASK = "from flask import request\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def login():\n    data = request.get_json()\n"
+        "    return db.users.find_one({'email': data['email'], 'password': data['password']})",
+        "def login():\n    return db.users.find_one(request.json)",
+        "def login():\n    return db.users.delete_many({'owner': request.json.get('owner')})",
+        "def search():\n    n = request.args['n']\n"
+        "    return db.users.find({'$where': f\"this.name == '{n}'\"})",
+        "def search(code):\n    stage = {'$function': {'body': code, 'args': [], 'lang': 'js'}}\n"
+        "    return db.users.aggregate([{'$match': {'$expr': stage}}])",
+        "async def login(request):\n    body = await request.json()\n"
+        "    return await users.find_one({'email': body.get('email')})",
+    ],
+)
+def test_nosql_injection(code):
+    assert ids(FLASK + code + "\n") == ["ZTG-PY-036"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def login():\n    data = request.get_json()\n"
+        "    return db.users.find_one({'email': str(data['email'])})",
+        "def login():\n    data = request.get_json()\n"
+        "    return db.users.find_one({'email': {'$eq': data['email']}})",
+        "def search():\n    return db.users.find({'$where': 'this.age > 18'})",
+        "def search():\n    return db.users.find_one({'name': request.args.get('n')})",
+        "def search(text):\n    return text.find(request.args['n'])",
+        "def login(body: LoginBody):\n    return db.users.find_one({'email': body.email})",
+    ],
+)
+def test_nosql_not_reported(code):
+    assert ids(FLASK + code + "\n") == []
+
+
+# --- ZTG-PY-037 and ZTG-PY-038 whole request saved (#140) ----------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def create():\n    db.session.add(User(**request.json))\n    db.session.commit()",
+        "def create(request):\n    return User.objects.create(**request.POST.dict())",
+        "def create():\n    data = request.get_json()\n    return db.users.insert_one(data)",
+        "def edit(user):\n    for key, value in request.json.items():\n"
+        "        setattr(user, key, value)",
+        "def edit(user):\n    user.__dict__.update(request.json)",
+        "def edit(id):\n    db.users.update_one({'_id': id}, {'$set': request.get_json()})",
+    ],
+)
+def test_whole_request_saved(code):
+    assert ids(FLASK + code + "\n") == ["ZTG-PY-037"]
+
+
+def test_whole_body_of_fastapi_saved():
+    code = "from fastapi import FastAPI\napp = FastAPI()\n\n@app.post('/users')\n"
+    code += "def create(data: dict):\n    return User(**data)\n"
+    assert ids(code) == ["ZTG-PY-037"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def create():\n"
+        "    db.session.add(User(email=request.json['email'], name=request.json['name']))",
+        "def create():\n    body = LoginBody(**request.json)\n    return body",
+        "class NewUser(BaseModel):\n    name: str\n\ndef create():\n"
+        "    return NewUser(**request.json)",
+        "def show():\n    return jsonify(**request.json)",
+        "def search():\n    settings = {}\n    settings.update(request.args)",
+        "def edit(user, changes):\n    for key, value in changes.items():\n"
+        "        setattr(user, key, value)",
+    ],
+)
+def test_whole_request_not_reported(code):
+    assert ids(FLASK + code + "\n") == []
+
+
+def test_form_with_every_field():
+    code = "class UserForm(forms.ModelForm):\n    class Meta:\n        model = User\n"
+    assert ids(code + "        fields = '__all__'\n") == ["ZTG-PY-038"]
+    assert ids(code + "        fields = ['name', 'email']\n") == []
+    other = code.replace("UserForm(forms.ModelForm)", "UserFilter(django_filters.FilterSet)")
+    assert ids(other + "        fields = '__all__'\n") == []
+
+
+# --- ZTG-PY-039 OAuth login without state (#152) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def login():\n    return redirect(f'https://x/auth?response_type=code&client_id={ID}')",
+        "def login():\n"
+        "    return redirect(AUTH + '?' + urlencode({'response_type': 'code', 'client_id': ID}))",
+        "def login():\n"
+        "    return redirect(f'https://x/auth?response_type=code&client_id={ID}&state=fixed')",
+        "from flask import request\ndef callback():\n    code = request.args.get('code')\n"
+        "    return requests.post(URL, data={'grant_type': 'authorization_code', 'code': code})",
+    ],
+)
+def test_oauth_without_state(code):
+    assert ids(code + "\n") == ["ZTG-PY-039"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def login():\n    session['state'] = s = secrets.token_urlsafe()\n"
+        "    return redirect(f'https://x/auth?response_type=code&client_id={ID}&state={s}')",
+        "def login():\n    return redirect(AUTH + '?' + urlencode(\n"
+        "        {'response_type': 'code', 'client_id': ID, 'state': new_state()}))",
+        "def login():\n    return oauth.google.authorize_redirect(redirect_uri)",
+        "from flask import request\ndef callback():\n"
+        "    if request.args['state'] != session.pop('state'):\n        abort(403)\n"
+        "    return exchange({'grant_type': 'authorization_code', 'code': request.args['code']})",
+        "from flask import request\ndef confirm():\n    return check(request.args.get('code'))",
+    ],
+)
+def test_oauth_with_state(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-PY-040 WebSockets without login (#150) --------------------------------------------
+
+ROUTES = (
+    "from fastapi import Depends, FastAPI, WebSocket\napp = FastAPI()\n\n"
+    "@app.get('/me')\ndef me(user=Depends(get_current_user)):\n    return user\n\n"
+)
+LOGIN = "@app.route('/')\n@login_required\ndef home():\n    return 'hi'\n\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        ROUTES + "@app.websocket('/ws')\nasync def chat(websocket: WebSocket):\n"
+        "    await websocket.accept()\n    await broadcast(await websocket.receive_text())",
+        LOGIN + "@socketio.on('connect')\ndef connect():\n    emit('hello')",
+    ],
+)
+def test_websocket_without_login(code):
+    assert ids(code + "\n") == ["ZTG-PY-040"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        ROUTES + "@app.websocket('/ws')\nasync def chat(websocket: WebSocket, token: str):\n"
+        "    check(token)\n    await websocket.accept()",
+        ROUTES + "@app.websocket('/ws')\nasync def chat(websocket: WebSocket):\n"
+        "    user = read(websocket.cookies.get('sid'))\n    await websocket.accept()",
+        LOGIN + "@socketio.on('connect')\ndef connect():\n"
+        "    if not current_user.is_authenticated:\n        return False",
+        "@app.websocket('/ws')\nasync def chat(websocket):\n    await websocket.accept()",  # public
+        "class Chat(AsyncWebsocketConsumer):\n    async def connect(self):\n"
+        "        await self.accept()",
+    ],
+)
+def test_websocket_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-PY-041 archives of the request without a size limit (#210) -----------------------
+
+ARCHIVE = "import tarfile, zipfile\nfrom flask import request\n\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def imported():\n    with zipfile.ZipFile(request.files['file']) as archive:\n"
+        "        return [archive.read(name) for name in archive.namelist()]",
+        "def imported():\n    with tarfile.open(fileobj=request.files['file'].stream) as archive:\n"
+        "        return archive.getnames()",
+    ],
+)
+def test_archive_without_size_limit(code):
+    assert ids(ARCHIVE + code + "\n") == ["ZTG-PY-041"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def imported():\n    with zipfile.ZipFile(request.files['file']) as archive:\n"
+        "        if sum(item.file_size for item in archive.infolist()) > MAX_SIZE:\n"
+        "            raise ValueError('too large')\n"
+        "        return [archive.read(name) for name in archive.namelist()]",
+        "def load(path):\n    with zipfile.ZipFile(path) as archive:\n"
+        "        return archive.namelist()",
+    ],
+)
+def test_archive_not_reported(code):
+    assert ids(ARCHIVE + code + "\n") == []
+
+
+# --- ZTG-PY-042 rate limit defined but never used (#151) -----------------------------------
+
+LIMITER = "from flask_limiter import Limiter\nlimiter = Limiter(get_remote_address, app=app)\n"
+ROUTE = "@app.post('/login')\nDECORATOR\ndef login():\n    return 'ok'\n"
+
+
+def test_rate_limit_never_used():
+    assert ids(LIMITER + ROUTE.replace("DECORATOR\n", "")) == ["ZTG-PY-042"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        LIMITER + ROUTE.replace("DECORATOR", "@limiter.limit('5/minute')"),
+        "from flask_limiter import Limiter\n"
+        "limiter = Limiter(get_remote_address, app=app, default_limits=['200 per day'])\n",
+        "from slowapi import Limiter\nlimiter = Limiter(key_func=get_remote_address)\n"
+        "app.state.limiter = limiter\n",
+    ],
+)
+def test_rate_limit_used(code):
+    assert ids(code) == []
+
+
+# --- ZTG-PY-043 route that changes data without a login check (#149) -----------------------
+
+LOGIN_FLASK = (
+    "from flask_login import login_required\n"
+    "@app.route('/account', methods=['POST'])\n@login_required\ndef account():\n    return save()\n"
+)
+LOGIN_FASTAPI = (
+    "@router.post('/items')\n"
+    "def create(item: Item, user: User = Depends(get_current_user)):\n    return save(item)\n"
+)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        LOGIN_FLASK + "@app.route('/admin/delete/<int:user_id>', methods=['POST'])\n"
+        "def delete_user(user_id):\n    return remove(user_id)\n",
+        LOGIN_FLASK + "@app.route('/admin/users')\ndef users():\n    return list_users()\n",
+        LOGIN_FASTAPI
+        + "@router.delete('/items/{item_id}')\ndef delete(item_id: int):\n    return remove()\n",
+        "@login_required\n@require_POST\ndef edit(request):\n    pass\n"
+        "@require_POST\ndef remove(request, pk):\n    Item.objects.filter(pk=pk).delete()\n",
+        "class A(ModelViewSet):\n    permission_classes = [IsAuthenticated]\n"
+        "class B(ModelViewSet):\n    queryset = B.objects.all()\n",
+    ],
+)
+def test_route_without_login(code):
+    assert ids(code) == ["ZTG-PY-043"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        LOGIN_FLASK
+        + "@app.route('/admin/delete/<int:user_id>', methods=['POST'])\n@login_required\n"
+        "def delete_user(user_id):\n    return remove(user_id)\n",
+        "@app.route('/admin/delete/<int:user_id>', methods=['POST'])\n"
+        "def delete_user(user_id):\n    return remove(user_id)\n",
+        LOGIN_FLASK + "@app.route('/posts')\ndef posts():\n    return list_posts()\n",
+        LOGIN_FLASK
+        + "@app.route('/signup', methods=['POST'])\ndef signup():\n    return create()\n",
+        LOGIN_FLASK + "@app.post('/webhooks/stripe')\ndef stripe_webhook():\n    return handle()\n",
+        LOGIN_FLASK
+        + "@app.route('/users', methods=['POST'])\ndef create_user():\n    return create()\n",
+        LOGIN_FLASK + "@app.delete('/posts/<int:pid>')\ndef delete_post(pid):\n"
+        "    if not current_user.is_admin:\n        abort(403)\n    return remove(pid)\n",
+        LOGIN_FLASK + "@app.before_request\ndef check():\n    pass\n"
+        "@app.route('/x', methods=['POST'])\ndef x():\n    return 1\n",
+        "router = APIRouter(dependencies=[Depends(verify)])\n"
+        + LOGIN_FASTAPI
+        + "@router.delete('/items/{item_id}')\ndef delete(item_id: int):\n    return remove()\n",
+        LOGIN_FASTAPI + "@router.delete('/items/{item_id}')\n"
+        "def delete(item_id: int, current_user: CurrentUser):\n    return remove()\n",
+        "class A(APIView):\n    permission_classes = [IsAuthenticated]\n"
+        "class B(APIView):\n    def post(self, request):\n"
+        "        if not request.user.is_staff:\n            raise PermissionDenied\n",
+    ],
+)
+def test_route_with_login_or_public(code):
+    assert ids(code) == []
+
+
+def test_route_without_login_in_tests_not_reported():
+    code = LOGIN_FLASK + "@app.post('/admin/wipe')\ndef wipe_all():\n    return wipe()\n"
+    assert ids(code) == ["ZTG-PY-043"]
+    assert ids(code, name="tests/test_app.py") == []
+
+
+# --- answers of AI models used as input (#146) ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code, expected",
+    [
+        ("def ask(llm, conn, q):\n    sql = llm.invoke(q).content\n    return conn.execute(sql)",
+         "ZTG-PY-001"),
+        ("def ask(client, cur, q):\n    r = client.chat.completions.create(model='m', messages=q)\n"
+         "    cur.execute(r.choices[0].message.content)", "ZTG-PY-001"),
+        ("def ask(client, cur):\n"
+         "    name = client.responses.create(model='m', input='x').output_text\n"
+         "    cur.execute(f\"SELECT * FROM t WHERE name = '{name}'\")", "ZTG-PY-001"),
+        ("import subprocess\nasync def run(client):\n"
+         "    msg = await client.messages.create(model='m', max_tokens=9, messages=[])\n"
+         "    subprocess.run(msg.content[0].text, shell=True)", "ZTG-PY-003"),
+        ("def calc(model, p):\n    return eval(model.generate_content(p).text)", "ZTG-PY-002"),
+        ("def go(chain, q):\n    exec(chain.invoke({'q': q}))", "ZTG-PY-002"),
+    ],
+)  # fmt: skip
+def test_model_answer_is_input(code, expected):
+    findings = PythonRulesDetector().scan(SourceFile(Path("app.py"), code + "\n"))
+    assert [f.rule_id for f in findings] == [expected]
+    assert findings[0].message.endswith("the value is text written by an AI model")
+    assert findings[0].fix_hint.startswith("treat the answer of the model as user input")
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def ask(llm, conn, q):\n    name = llm.invoke(q).content\n"
+        "    return conn.execute('SELECT * FROM t WHERE name = ?', (name,))",
+        "import json\ndef go(llm, cur, q):\n    data = json.loads(llm.invoke(q).content)\n"
+        "    cur.execute('SELECT 1 WHERE a = ?', (data['a'],))",
+        "def go(model, x):\n    return model.predict(x)",
+    ],
+)
+def test_model_answer_used_safely(code):
+    assert ids(code + "\n") == []
+
+
+def test_whole_query_from_the_request():
+    code = (
+        "from flask import request\n@app.get('/q')\ndef q():\n    cur.execute(request.args['q'])\n"
+    )
+    findings = PythonRulesDetector().scan(SourceFile(Path("app.py"), code))
+    assert [(f.rule_id, f.message) for f in findings] == [("ZTG-PY-001", "SQL injection")]
+
+
+def test_other_values_keep_the_message():
+    code = "def go(model, cur, x):\n    y = model.predict(x)\n"
+    code += "    cur.execute(f'INSERT INTO t VALUES ({y})')\n"
+    findings = PythonRulesDetector().scan(SourceFile(Path("app.py"), code))
+    assert [(f.rule_id, f.message) for f in findings] == [("ZTG-PY-001", "SQL injection")]
+
+
+# --- input followed into functions of the same file (#132) ---------------------------------
+
+HELPER = "from flask import request\nimport requests\n"
+
+
+@pytest.mark.parametrize(
+    "code, line, caller, helper",
+    [
+        (HELPER + "def fetch(address):\n    return requests.get(address, timeout=5).text\n"
+         "def preview():\n    return fetch(request.args['url'])", 4, "preview", "fetch"),
+        (HELPER + "def fetch(address, quiet=False):\n    return requests.get(address, timeout=5)\n"
+         "def preview():\n    return fetch(address=request.args['url'])", 4, "preview", "fetch"),
+        (HELPER + "def low(u):\n    return requests.get(u, timeout=5)\n"
+         "def mid(u):\n    return low(u)\n"
+         "def preview():\n    return mid(request.args['url'])", 4, "mid", "low"),
+        (HELPER + "class Api:\n    def get(self, u):\n        return requests.get(u, timeout=5)\n"
+         "    def view(self):\n        return self.get(request.args['url'])", 5, "view", "get"),
+    ],
+)  # fmt: skip
+def test_input_followed_into_a_helper(code, line, caller, helper):
+    findings = PythonRulesDetector().scan(SourceFile(Path("app.py"), code + "\n"))
+    assert [(f.rule_id, f.line) for f in findings] == [("ZTG-PY-010", line)]
+    assert findings[0].message == (
+        f"Server-side request forgery: the value is input that {caller}() passes to {helper}()"
+    )
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        HELPER + "def fetch(address):\n    return requests.get(address, timeout=5).text\n"
+        "def preview():\n    return fetch('https://status.example.com/')",
+        HELPER + "def fetch(name, address):\n    return requests.get(address, timeout=5)\n"
+        "def view():\n    return fetch(request.args['n'], 'https://x.example.com/')",
+        HELPER + "def get_user(uid):\n"
+        "    return requests.get(f'https://api.example.com/users/{uid}', timeout=5)\n"
+        "def view():\n    return get_user(request.args['id'])",
+        HELPER + "def fetch(address):\n    return requests.get(address, timeout=5)\n"
+        "def fetch(address):\n    return None\n"
+        "def view():\n    return fetch(request.args['url'])",
+        HELPER
+        + "def walk(u):\n    return walk(u)\ndef view():\n    return walk(request.args['u'])",
+    ],
+)
+def test_helper_without_input_not_reported(code):
+    assert ids(code + "\n") == []
+
+
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------
 
 
@@ -1058,6 +1675,163 @@ def test_csrf_off_reported(code):
     ],
 )
 def test_csrf_off_not_reported(code, name):
+    assert ids(code, name) == []
+
+
+# --- ZTG-PY-027 CORS open to every site, with credentials (#141) -----------------------------
+
+FASTAPI_CORS = "from fastapi.middleware.cors import CORSMiddleware\n"
+FLASK_CORS = "from flask_cors import CORS, cross_origin\n"
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        (
+            FASTAPI_CORS + 'app.add_middleware(CORSMiddleware, allow_origins=["*"], '
+            "allow_credentials=True)\n",
+            "main.py",
+        ),
+        (
+            FASTAPI_CORS
+            + "app.add_middleware(\n    CORSMiddleware,\n    allow_origin_regex='.*',\n"
+            "    allow_credentials=True,\n)\n",
+            "main.py",
+        ),
+        (
+            FASTAPI_CORS + "middleware = [Middleware(CORSMiddleware, allow_origins=('*',), "
+            "allow_credentials=True)]\n",
+            "main.py",
+        ),
+        (FLASK_CORS + "CORS(app, supports_credentials=True)\n", "app.py"),
+        (FLASK_CORS + 'CORS(app, origins="*", supports_credentials=True)\n', "app.py"),
+        (
+            FLASK_CORS + 'CORS(app, resources={r"/api/*": {"origins": "*"}}, '
+            "supports_credentials=True)\n",
+            "app.py",
+        ),
+        (
+            FLASK_CORS + "@app.route('/me')\n@cross_origin(supports_credentials=True)\n"
+            "def me():\n    return 'x'\n",
+            "app.py",
+        ),
+        ("CORS_ALLOW_ALL_ORIGINS = True\nCORS_ALLOW_CREDENTIALS = True\n", "shop/settings.py"),
+        ("CORS_ORIGIN_ALLOW_ALL = True\nCORS_ALLOW_CREDENTIALS = True\n", "config/prod.py"),
+    ],
+)
+def test_open_cors_with_credentials(code, name):
+    assert ids(code, name) == ["ZTG-PY-027"]
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        (
+            FASTAPI_CORS + 'app.add_middleware(CORSMiddleware, allow_origins=["*"], '
+            "allow_credentials=False)\n",
+            "main.py",
+        ),
+        (FASTAPI_CORS + 'app.add_middleware(CORSMiddleware, allow_origins=["*"])\n', "main.py"),
+        (
+            FASTAPI_CORS
+            + 'app.add_middleware(CORSMiddleware, allow_origins=["https://a.example"], '
+            "allow_credentials=True)\n",
+            "main.py",
+        ),
+        (
+            FASTAPI_CORS + "app.add_middleware(CORSMiddleware, allow_origins=settings.ORIGINS, "
+            "allow_credentials=True)\n",
+            "main.py",
+        ),
+        (
+            FASTAPI_CORS + "app.add_middleware(CORSMiddleware, "
+            r"allow_origin_regex=r'https://.*\.example\.com', allow_credentials=True)" + "\n",
+            "main.py",
+        ),
+        (FLASK_CORS + "CORS(app)\n", "app.py"),
+        (
+            FLASK_CORS
+            + 'CORS(app, origins=["https://app.example.com"], supports_credentials=True)\n',
+            "app.py",
+        ),
+        (
+            FLASK_CORS + 'CORS(app, resources={r"/api/*": {"origins": "https://app.example.com"}}, '
+            "supports_credentials=True)\n",
+            "app.py",
+        ),
+        ("CORS(app, supports_credentials=True)\n", "app.py"),  # not Flask-CORS
+        ("CORS_ALLOW_ALL_ORIGINS = True\n", "shop/settings.py"),  # a public API
+        ("CORS_ALLOW_ALL_ORIGINS = True\nCORS_ALLOW_CREDENTIALS = True\n", "settings/local.py"),
+        (
+            "CORS_ALLOWED_ORIGINS = ['https://app.example.com']\nCORS_ALLOW_CREDENTIALS = True\n",
+            "shop/settings.py",
+        ),
+        (
+            FASTAPI_CORS + 'app.add_middleware(CORSMiddleware, allow_origins=["*"], '
+            "allow_credentials=True)\n",
+            "tests/conftest.py",
+        ),
+    ],
+)
+def test_cors_not_reported(code, name):
+    assert ids(code, name) == []
+
+
+# --- ZTG-PY-028 and ZTG-PY-029 cookie flags (#142) --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "name", "expected"),
+    [
+        ("SESSION_COOKIE_SECURE = False\n", "shop/settings.py", ["ZTG-PY-028"]),
+        ("CSRF_COOKIE_SECURE = False\n", "config/production.py", ["ZTG-PY-028"]),
+        ("SESSION_COOKIE_HTTPONLY = False\n", "shop/settings.py", ["ZTG-PY-029"]),
+        (
+            "class ProductionConfig:\n    SESSION_COOKIE_SECURE = False\n",
+            "config.py",
+            ["ZTG-PY-028"],
+        ),
+        ('app.config["SESSION_COOKIE_HTTPONLY"] = False\n', "app.py", ["ZTG-PY-029"]),
+        ("app.config.update(REMEMBER_COOKIE_SECURE=False)\n", "app.py", ["ZTG-PY-028"]),
+        (
+            'response.set_cookie("session", token, httponly=False, secure=True)\n',
+            "views.py",
+            ["ZTG-PY-029"],
+        ),
+        (
+            'response.set_cookie(key="access_token", value=token, secure=False)\n',
+            "views.py",
+            ["ZTG-PY-028"],
+        ),
+        (
+            'response.set_cookie("sessionid", sid, samesite="None", httponly=True)\n',
+            "views.py",
+            ["ZTG-PY-028"],
+        ),
+    ],
+)
+def test_cookie_flags_off(code, name, expected):
+    assert ids(code, name) == expected
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        ("SESSION_COOKIE_SECURE = True\nSESSION_COOKIE_HTTPONLY = True\n", "shop/settings.py"),
+        ("SESSION_COOKIE_SECURE = False\n", "shop/settings/local.py"),
+        ("SESSION_COOKIE_SECURE = False\n", "tests/settings.py"),
+        ("class DevelopmentConfig:\n    SESSION_COOKIE_SECURE = False\n", "config.py"),
+        ("CSRF_COOKIE_HTTPONLY = False\n", "shop/settings.py"),  # the Django default
+        ("SESSION_COOKIE_SECURE = not DEBUG\n", "shop/settings.py"),
+        ('response.set_cookie("theme", "dark", httponly=False)\n', "views.py"),
+        ('response.set_cookie("csrftoken", token, httponly=False)\n', "views.py"),
+        ('response.set_cookie("session", token, httponly=True, secure=True)\n', "views.py"),
+        ('response.set_cookie("session", sid, samesite="None", secure=True)\n', "views.py"),
+        ("response.set_cookie(name, token, httponly=False)\n", "views.py"),
+        ("hasher.update(data)\n", "app.py"),
+    ],
+)
+def test_cookie_flags_not_reported(code, name):
     assert ids(code, name) == []
 
 

@@ -2,6 +2,10 @@
 
 A new rule goes in the file of its family, not here: each family checks every call, and some of
 them also the functions, the assignments or the returned values.
+
+Input is also followed into the functions of the same file (#132): when a call such as
+`fetch(request.args["url"])` gives input to a function of the file, that function is checked
+again with the parameter as input, up to `HELPER_STEPS` times (a helper that calls another).
 """
 
 from __future__ import annotations
@@ -10,6 +14,7 @@ import ast
 
 from zero_token_guard.detectors.base import PYTHON_EXTENSIONS, Detector, SourceFile
 from zero_token_guard.detectors.python import (
+    access,
     auth,
     crypto,
     html,
@@ -25,7 +30,10 @@ from zero_token_guard.detectors.python.routes import request_parameters, safe_fi
 from zero_token_guard.detectors.python.rule import DETECTOR_NAME
 from zero_token_guard.findings import Finding
 
-FAMILIES = (injection, html, web, auth, crypto, leaks, models, system)
+FAMILIES = (injection, html, web, auth, access, crypto, leaks, models, system)
+#: How many times input is followed into the functions of the file that receive it.
+HELPER_STEPS = 3
+Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 def _checks(moment: str) -> list:
@@ -39,17 +47,21 @@ DEFINITION_CHECKS = _checks("check_definition")
 ASSIGNMENT_CHECKS = _checks("check_assignment")
 MODULE_CHECKS = _checks("check_module")
 TRY_CHECKS = _checks("check_try")
+COMPARE_CHECKS = _checks("check_compare")
 
 
 class _Visitor(ast.NodeVisitor):
     def __init__(self, context: Context) -> None:
         self.context = context
+        #: Functions of the file that got input in a call, to check again.
+        self.pending: dict[int, Function] = {}
 
     def _visit_function(self, node: ast.AST) -> None:
         scope = Scope(function=node)
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             classes = self.context.class_definitions
             scope.inputs = request_parameters(node, self.context.modules, classes)
+            scope.inputs |= self.context.helper_inputs.get(id(node), set())
             if scope.inputs:
                 scope.safe_fields = safe_fields(node, classes)
             for check in DEFINITION_CHECKS:
@@ -100,6 +112,41 @@ class _Visitor(ast.NodeVisitor):
         name, owner = name_of(node.func), owner_of(node.func)
         for check in CALL_CHECKS:
             check(node, name, owner, self.context)
+        self._gives_input(node)
+
+    def _gives_input(self, node: ast.Call) -> None:
+        """`fetch(request.args["url"])`, where `fetch` is a function of the file: remember that
+        its parameter gets input, and who passes it."""
+        target = None
+        if isinstance(node.func, ast.Name) or owner_of(node.func) in {"self", "cls"}:
+            target = self.context.functions.get(name_of(node.func))
+        scope = self.context.scopes[-1]
+        if target is None or target is scope.function:
+            return
+        positional = [a.arg for a in [*target.args.posonlyargs, *target.args.args]]
+        if isinstance(node.func, ast.Attribute) and positional[:1] in (["self"], ["cls"]):
+            positional = positional[1:]
+        given = set()
+        for parameter, argument in zip(positional, node.args, strict=False):
+            if isinstance(argument, ast.Starred):
+                break
+            if self.context.from_request(argument):
+                given.add(parameter)
+        named = set(positional) | {a.arg for a in target.args.kwonlyargs}
+        for keyword in node.keywords:
+            if keyword.arg in named and self.context.from_request(keyword.value):
+                given.add(keyword.arg)
+        known = self.context.helper_inputs.setdefault(id(target), set())
+        if given - known:
+            known |= given
+            caller = getattr(scope.function, "name", "") or "the module"
+            self.context.callers.setdefault(id(target), caller)
+            self.pending[id(target)] = target
+
+    def visit_Compare(self, node: ast.Compare) -> None:
+        self.generic_visit(node)
+        for check in COMPARE_CHECKS:
+            check(node, self.context)
 
     def visit_Return(self, node: ast.Return) -> None:
         self.generic_visit(node)
@@ -109,6 +156,12 @@ class _Visitor(ast.NodeVisitor):
     def visit_Module(self, node: ast.Module) -> None:
         self.context.nodes = list(ast.walk(node))
         self.context.modules = imported_modules(self.context.nodes)
+        definitions: dict[str, list[Function]] = {}
+        for child in self.context.nodes:
+            if isinstance(child, Function):
+                definitions.setdefault(child.name, []).append(child)
+        # Two functions with the same name: the call could be either, so it is not followed.
+        self.context.functions = {name: d[0] for name, d in definitions.items() if len(d) == 1}
         self.context.class_definitions = {
             statement.name: statement
             for statement in node.body
@@ -135,5 +188,12 @@ class PythonRulesDetector(Detector):
             return []  # not Python, or not readable: `source.broken_line` says it
         context = Context(source.path)
         # The runner reports a RecursionError as a check that failed.
-        _Visitor(context).visit(tree)
+        visitor = _Visitor(context)
+        visitor.visit(tree)
+        for _ in range(HELPER_STEPS):
+            pending, visitor.pending = visitor.pending, {}
+            for function in pending.values():
+                context.helper = (function.name, context.callers[id(function)])
+                visitor.visit(function)
+            context.helper = None
         return sorted(context.findings, key=lambda f: (f.line, f.rule_id))

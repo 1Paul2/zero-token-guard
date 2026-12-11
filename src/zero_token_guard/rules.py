@@ -46,10 +46,13 @@ OWASP_BY_CWE: dict[str, str] = {
     "CWE-259": "A07",  # hard-coded password
     "CWE-295": "A07",  # improper certificate validation
     "CWE-321": "A04",  # hard-coded cryptographic key
+    "CWE-327": "A04",  # broken or risky cryptographic algorithm
+    "CWE-329": "A04",  # IV that is not random
     "CWE-347": "A04",  # signature not checked
     "CWE-352": "A01",  # cross-site request forgery
     "CWE-359": "A01",  # exposure of private personal information
     "CWE-377": "A01",  # insecure temporary file
+    "CWE-434": "A06",  # upload of dangerous files
     "CWE-489": "A02",  # active debug code
     "CWE-502": "A08",  # deserialization of untrusted data
     "CWE-601": "A01",  # open redirect
@@ -58,6 +61,7 @@ OWASP_BY_CWE: dict[str, str] = {
     "CWE-732": "A01",  # wrong permissions for a file
     "CWE-798": "A07",  # hard-coded credentials
     "CWE-829": "A08",  # functionality from an untrusted control sphere
+    "CWE-915": "A08",  # fields of an object changed without control (mass assignment)
     "CWE-916": "A04",  # password hash with too little effort
     "CWE-918": "A01",  # server-side request forgery
     "CWE-1357": "A03",  # reliance on an insufficiently trustworthy component
@@ -146,6 +150,16 @@ class Rule:
             message=message or self.title,
             fix_hint=fix_hint or self.fix_hint,
             cwe=self.cwe,
+        )
+
+    def finding_from_model(self, file: Path, line: int) -> Finding:
+        """A finding whose value is the answer of an AI model (#146): whoever writes part of the
+        prompt can choose that text, so it is treated as input of the user."""
+        return self.finding(
+            file,
+            line,
+            f"{self.title}: the value is text written by an AI model",
+            f"treat the answer of the model as user input; {self.fix_hint}",
         )
 
 

@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 21)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 45)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -845,7 +845,7 @@ ARROW = (
         ("data[user.id][req.params.b] = 1;", []),
         ("const { a, b } = req.body;\nif (!FIELDS.includes(a)) return;\ndata[a][b] = 1;", []),
         ("const { a, b } = req.body;\nconst same = data[a][b] === 1;", []),
-        ("Object.assign(settings, req.body);", []),
+        ("Object.assign(settings, req.body);", ["ZTG-JS-032"]),  # not pollution (#140)
     ],
 )
 def test_prototype_pollution(code, expected):
@@ -912,6 +912,808 @@ def test_checks_that_deny(code):
 )
 def test_small_unsafe_settings(code, expected):
     assert ids(code + "\n") == expected
+
+
+# --- ZTG-JS-021 CORS open to every site, with credentials (#141) -----------------------------
+
+ACAO = "res.setHeader('Access-Control-Allow-Origin', "
+ACAC = "res.setHeader('Access-Control-Allow-Credentials', 'true');\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "app.use(cors({ origin: true, credentials: true }));",
+        "const corsOptions = {\n  origin: true,\n  credentials: true,\n};\n"
+        "app.use(cors(corsOptions));",
+        "app.enableCors({ origin: /.*/, credentials: true });",
+        "app.use(cors({ origin: (origin, callback) => callback(null, true), credentials: true }));",
+        "app.use(cors({ credentials: true, origin: function (o, cb) { cb(null, true); } }));",
+        "const io = new Server(server, { cors: { origin: true, credentials: true } });",
+        "import cors from '@koa/cors';\napp.use(cors({ credentials: true }));",
+        ACAC + ACAO + "req.headers.origin);",
+        ACAC + ACAO + "req.get('origin'));",
+        "res.set({\n  'Access-Control-Allow-Origin': req.header('Origin'),\n"
+        "  'Access-Control-Allow-Credentials': 'true',\n});",
+        "const origin = req.headers.origin;\n" + ACAO + "origin);\n" + ACAC,
+        "const { origin } = req.headers;\n" + ACAO + "origin);\n" + ACAC,
+    ],
+)
+def test_open_cors_with_credentials(code):
+    assert ids(code + "\n") == ["ZTG-JS-021"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "app.use(cors({ origin: 'https://app.example.com', credentials: true }));",
+        "app.use(cors({ origin: ['https://a.example', 'https://b.example'], credentials: true }));",
+        "app.use(cors({ origin: allowedOrigins, credentials: true }));",
+        "app.use(cors({ origin: /\\.example\\.com$/, credentials: true }));",
+        "app.use(cors({ origin: true }));",  # a public API: no cookies are sent
+        "app.use(cors());",
+        "app.use(cors({ origin: '*', credentials: true }));",  # browsers refuse it
+        "app.use(cors({\n  origin: (origin, cb) => cb(null, ALLOWED.includes(origin)),\n"
+        "  credentials: true,\n}));",
+        "import cors from '@koa/cors';\napp.use(cors({ origin: 'https://app.example.com', "
+        "credentials: true }));",
+        "const session = { secure: true, credentials: true, origin: true };",  # not CORS
+        ACAC + ACAO + "'https://app.example.com');",
+        ACAO + "req.headers.origin);",  # no credentials
+        "const origin = req.headers.origin;\nif (ALLOWED.includes(origin)) {\n  "
+        + ACAO
+        + "origin);\n  "
+        + ACAC
+        + "}",
+        "if (req.headers.origin === 'https://app.example.com') {\n  "
+        + ACAO
+        + "req.headers.origin);\n  "
+        + ACAC
+        + "}",
+    ],
+)
+def test_cors_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-022 to ZTG-JS-024 cookies and stored tokens (#142) ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("res.cookie('session', id, { httpOnly: false, secure: true });", ["ZTG-JS-022"]),
+        ("res.cookie('token', jwt, { httpOnly: true, secure: false });", ["ZTG-JS-023"]),
+        (
+            "res.cookie('connect.sid', id, { httpOnly: false, secure: false });",
+            ["ZTG-JS-022", "ZTG-JS-023"],
+        ),
+        ("res.cookie('auth', t, { httpOnly: true, sameSite: 'none' });", ["ZTG-JS-023"]),
+        ("cookies().set('session', token, { httpOnly: false });", ["ZTG-JS-022"]),
+        ("ctx.cookies.set('refresh_token', t, { secure: false });", ["ZTG-JS-023"]),
+        ("setCookie(c, 'session', id, { httpOnly: false });", ["ZTG-JS-022"]),  # Hono
+        (
+            "app.use(session({\n  secret: process.env.SECRET,\n"
+            "  cookie: { httpOnly: false, maxAge: 3600000 },\n}));",
+            ["ZTG-JS-022"],
+        ),
+        ("localStorage.setItem('token', data.token);", ["ZTG-JS-024"]),
+        ("localStorage.setItem(ACCESS_TOKEN_KEY, token);", ["ZTG-JS-024"]),
+        ("localStorage.authToken = token;", ["ZTG-JS-024"]),
+        ("localStorage['jwt'] = token;", ["ZTG-JS-024"]),
+    ],
+)
+def test_cookie_flags_and_stored_tokens(code, expected):
+    assert ids(code + "\n") == expected
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "res.cookie('session', id, { httpOnly: true, secure: true, sameSite: 'lax' });",
+        "res.cookie('theme', 'dark', { httpOnly: false });",
+        "res.cookie('XSRF-TOKEN', req.csrfToken(), { httpOnly: false });",
+        "res.cookie('session', id, { secure: process.env.NODE_ENV === 'production' });",
+        "res.cookie('session', id, { sameSite: 'none', secure: true });",
+        "res.cookie(name, value, { httpOnly: false });",
+        "app.use(session({ cookie: { httpOnly: true, secure: true } }));",
+        "const options = { cookie: { httpOnly: false } };",  # no session in the file
+        "localStorage.setItem('theme', 'dark');",
+        "const token = localStorage.getItem('token');",
+        "localStorage.removeItem('token');",
+    ],
+)
+def test_cookie_flags_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+def test_cookie_flags_not_reported_in_development_files():
+    code = "res.cookie('session', id, { httpOnly: false, secure: false });\n"
+    assert ids(code, "test/server.test.js") == []
+    assert ids("localStorage.setItem('access_token', 'invalid');\n", "tests/login.spec.ts") == []
+
+
+# --- ZTG-JS-025 tokens made with Math.random (#134) -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const token = Math.random().toString(36).slice(2);",
+        "user.resetCode = Math.floor(100000 + Math.random() * 900000);",
+        "const session = { sessionId: Math.random().toString(16) };",
+        "let otp: number = Math.floor(Math.random() * 1e6);",
+        "function generateToken() {\n  return Math.random().toString(36).substring(2);\n}",
+        "export const makeNonce = () => Math.random().toString(36);",
+    ],
+)
+def test_token_made_with_math_random(code):
+    assert ids(code + "\n") == ["ZTG-JS-025"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const token = crypto.randomUUID();",
+        "const color = `hsl(${Math.random() * 360}, 70%, 50%)`;",
+        "const delay = base * 2 ** attempt + Math.random() * 100;",
+        "items.map((item) => <Row key={Math.random()} item={item} />);",
+        "function rollDice() {\n  return Math.floor(Math.random() * 6) + 1;\n}",
+        "const tokenCount = Math.floor(Math.random() * 10);",
+        "if (Math.random() < 0.1) sample(token);",
+    ],
+)
+def test_other_uses_of_math_random(code):
+    assert ids(code + "\n") == []
+
+
+def test_random_tokens_are_normal_in_tests():
+    assert ids("const token = Math.random().toString(36);\n", "test/api.spec.js") == []
+
+
+# --- ZTG-JS-026 to ZTG-JS-028 broken encryption, fixed IVs and keys (#135) -----------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const cipher = crypto.createCipheriv('aes-128-ecb', key, null);",
+        "const cipher = crypto.createCipheriv('des-ede3-cbc', key, iv);",
+        "const cipher = crypto.createCipher('aes-256-cbc', password);",
+        "const cipher = forge.cipher.createCipher('DES-CBC', key);",
+        "const data = CryptoJS.TripleDES.encrypt(text, key);",
+        "const data = CryptoJS.AES.encrypt(text, key, { mode: CryptoJS.mode.ECB });",
+        "const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 1024 });",
+        "const keys = forge.pki.rsa.generateKeyPair({ bits: 512 });",
+        "const server = https.createServer({ key, cert, minVersion: 'TLSv1' }, app);",
+        "tls.connect({ host, port, secureProtocol: 'TLSv1_method' });",
+    ],
+)
+def test_weak_encryption(code):
+    assert ids(code + "\n") == ["ZTG-JS-026"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const cipher = crypto.createCipheriv('aes-256-cbc', key, Buffer.alloc(16, 0));",
+        "const IV = Buffer.from('a1b2c3d4e5f6a7b8');\n"
+        "const cipher = crypto.createCipheriv('aes-256-cbc', key, IV);",
+        "const data = CryptoJS.AES.encrypt(t, key, { iv: CryptoJS.enc.Hex.parse('0000') });",
+        "const data = await subtle.encrypt({ name: 'AES-GCM', iv: new Uint8Array(12) }, key, t);",
+    ],
+)
+def test_fixed_iv(code):
+    assert ids(code + "\n") == ["ZTG-JS-027"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const cipher = crypto.createCipheriv('aes-256-gcm', 'abcdefghijklmnopqrstuvwxyz12', iv);",
+        "const data = CryptoJS.AES.encrypt(text, 'my passphrase').toString();",
+        "const KEY = crypto.scryptSync('my password', 'salt', 32);\n"
+        "const cipher = crypto.createCipheriv('aes-256-gcm', KEY, iv);",
+        "const raw = Buffer.from('0123456789abcdef');\n"
+        "const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);",
+    ],
+)
+def test_key_written_in_the_code(code):
+    assert ids(code + "\n") == ["ZTG-JS-028"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const cipher = crypto.createCipheriv('aes-256-gcm', key, crypto.randomBytes(12));",
+        "const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 4096 });",
+        "const server = https.createServer({ key, cert, minVersion: 'TLSv1.2' }, app);",
+        "tls.connect({ host, port, secureProtocol: 'SSLv23_method' });",
+        "const data = CryptoJS.AES.encrypt(text, process.env.SECRET).toString();",
+        "const iv = crypto.randomBytes(16);\n"
+        "const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);",
+        "const key = crypto.scryptSync(password, salt, 32);\n"
+        "const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);",
+        "const cipher = forge.cipher.createCipher('AES-GCM', key);",
+        "const hash = crypto.createHash('sha256').update(text).digest('hex');",
+        "const help = \"call crypto.createCipheriv('des-cbc', key, iv)\";",
+        "CryptoJS.mode.ECB = (function () { return {}; })();",  # inside the library
+    ],
+)
+def test_encryption_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+def test_encryption_in_tests_is_not_reported():
+    code = "const cipher = crypto.createCipheriv('aes-128-ecb', 'abcdefghijklmnop', null);\n"
+    assert ids(code, "test/crypto.spec.js") == []
+
+
+# --- ZTG-JS-029 signatures and secrets compared with === (#209) ----------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const expected = crypto.createHmac('sha256', KEY).update(req.rawBody).digest('hex');\n"
+        "if (req.headers['x-signature'] !== expected) return res.sendStatus(401);",
+        "if (crypto.createHmac('sha256', key).update(body).digest('hex') === signature) ok();",
+        "const hash = CryptoJS.HmacSHA256(body, key).toString();\nif (hash != given) deny();",
+        "if (req.headers['x-api-key'] !== process.env.API_KEY) return res.sendStatus(401);",
+        "const { token } = req.body;\nif (token != config.webhookSecret) deny();",
+        "if (ctx.request.query.key === SECRET_KEY) next();",
+    ],
+)
+def test_signature_compared_with_equals(code):
+    assert ids(code + "\n") == ["ZTG-JS-029"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const expected = crypto.createHmac('sha256', KEY).update(req.rawBody).digest();\n"
+        "const given = Buffer.from(req.headers['x-signature'] || '', 'hex');\n"
+        "if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) deny();",
+        "const sum = crypto.createHash('sha256').update(file).digest('hex');\n"
+        "if (sum !== manifest.checksum) fail();",
+        "if (typeof token !== 'string') return;",
+        "if (apiKey == null) throw new Error('missing key');",
+        "if (req.body.token !== req.cookies.token) deny();",
+        "if (user.password === req.body.password) ok();",
+        "const same = a.length === b.length;",
+        "if (req.query.sort === 'key') sortByKey();",
+    ],
+)
+def test_comparisons_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+def test_signature_compared_in_tests_is_not_reported():
+    code = "expect(crypto.createHmac('sha256', k).update(b).digest('hex') === sig).toBe(true);\n"
+    assert ids(code, "test/hook.spec.js") == []
+
+
+# --- ZTG-JS-030 XML parsers that read external entities (#143) -----------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const doc = libxmljs.parseXml(req.body, { noent: true });",
+        "const doc = libxml.parseXmlString(xml, { noblanks: true, noent: true });",
+        "const options = { noent: true, dtdload: true };\nconst doc = parseXml(text, options);",
+    ],
+)
+def test_xml_parser_reads_external_entities(code):
+    assert ids(code + "\n") == ["ZTG-JS-030"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const doc = libxmljs.parseXml(req.body);",
+        "const doc = libxmljs.parseXml(req.body, { noent: false, noblanks: true });",
+        "const parser = new XMLParser({ ignoreAttributes: false });\nparser.parse(xml);",
+        "const config = { noent: true };",  # no XML parser in the file
+    ],
+)
+def test_xml_parser_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-031 NoSQL injection (#139) ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "await User.findOne({ email: req.body.email, password: req.body.password });",
+        'await users.find({ $where: "this.name == \'" + req.query.n + "\'" });',
+        "const { email, password } = req.body;\nawait User.findOne({ email, password });",
+        "const items = await db.collection('items').find(req.query).toArray();",
+        "await User.deleteMany({ 'owner': req.body['owner'] });",
+        "await users.aggregate([{ $match: { $expr: { $function: { body: code, args: [] } } } }]);",
+    ],
+)
+def test_nosql_injection(code):
+    assert ids(code + "\n") == ["ZTG-JS-031"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "await User.findOne({ email: String(req.body.email) });",
+        "await User.findOne({ email: { $eq: req.body.email } });",
+        "await User.findOne({ where: { email: req.body.email } });",  # Sequelize
+        "await users.find({ $where: 'this.age > 18' });",
+        "await users.find({ $where: function () { return this.age > 18; } });",
+        "const item = list.find((item) => item.id === req.body.id);",
+        "await User.findOne({ _id: req.params.id });",
+        "const schema = z.object({ email: z.string() });\n"
+        "const { email } = schema.parse(req.body);\nawait User.findOne({ email });",
+        "const text = 'use $where: ' + value;",
+    ],
+)
+def test_nosql_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-032 whole request body saved (#140) ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "res.json(await User.create(req.body));",
+        "await User.findByIdAndUpdate(req.params.id, req.body, { new: true });",
+        "const user = new User(req.body);\nawait user.save();",
+        "Object.assign(user, req.body);\nawait user.save();",
+        "await prisma.user.create({ data: req.body });",
+        "await prisma.user.update({ where: { id }, data: { ...req.body, at: new Date() } });",
+        "const data = req.body;\nawait Post.create(data);",
+        "await users.updateOne({ _id: id }, { $set: req.body });",
+    ],
+)
+def test_whole_body_saved(code):
+    assert ids(code + "\n") == ["ZTG-JS-032"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const { email, name } = req.body;\nres.json(await User.create({ email, name }));",
+        "const hmac = crypto.createHmac('sha256', key);\nhmac.update(req.body);",
+        "crypto.createHash('sha256').update(req.body).digest('hex');",
+        "const params = new URLSearchParams(req.body);",
+        "const copy = Object.assign({}, req.body);",
+        "await User.create({ email: req.body.email });",
+        "const data = schema.parse(req.body);\nawait User.create(data);",
+        "const body = z.object({ name: z.string() }).parse(req.body);\n"
+        "await User.create(req.body);",
+        "cache.set(key, req.body);",
+        "Tutorial.updateById(id, new Tutorial(req.body), done);",
+    ],
+)
+def test_whole_body_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-033 OAuth login without state (#152) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "res.redirect(`https://x/o/oauth2/auth?response_type=code&client_id=${CLIENT_ID}`);",
+        "res.redirect(`https://x/auth?response_type=code&client_id=${ID}&state=12345`);",
+        "const params = new URLSearchParams({ response_type: 'code', client_id: ID });",
+        "app.get('/cb', async (req, res) => {\n  const { code } = req.query;\n"
+        "  await exchange({ grant_type: 'authorization_code', code });\n});",
+    ],
+)
+def test_oauth_without_state(code):
+    assert ids(code + "\n") == ["ZTG-JS-033"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const state = crypto.randomUUID();\nreq.session.state = state;\n"
+        "res.redirect(`https://x/auth?response_type=code&client_id=${ID}&state=${state}`);",
+        "const params = new URLSearchParams({ response_type: 'code', client_id: ID, state });",
+        "app.get('/cb', async (req, res) => {\n"
+        "  if (req.query.state !== req.session.state) return res.sendStatus(403);\n"
+        "  await exchange({ grant_type: 'authorization_code', code: req.query.code });\n});",
+        "app.get('/auth/google', passport.authenticate('google', { state: true }));",
+        "const coupon = await Coupon.findOne({ code: String(req.query.code) });",
+    ],
+)
+def test_oauth_with_state(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-034 and ZTG-JS-035 WebSockets without login (#150) -----------------------------
+
+SOCKETS = "import { verifyToken } from './auth.js';\napp.use('/api', verifyToken);\n"
+IO = "const { Server } = require('socket.io');\napp.use(requireAuth);\n"
+
+
+@pytest.mark.parametrize(
+    "code, expected",
+    [
+        (
+            SOCKETS + "const sockets = new WebSocketServer({ server });\n"
+            "sockets.on('connection', (socket) => {\n"
+            "  socket.on('message', (data) => saveScore(JSON.parse(data)));\n});",
+            ["ZTG-JS-034"],
+        ),
+        (
+            IO + "const io = new Server(server, { cors: { origin: '*', credentials: true } });\n"
+            "io.on('connection', (socket) => { socket.on('chat', send); });",
+            ["ZTG-JS-035", "ZTG-JS-034"],
+        ),
+        (
+            IO + "const io = new Server(server, { cors: { credentials: true, origin: '*' } });\n"
+            "io.use((socket, next) => check(socket.handshake.auth.token, next));",
+            ["ZTG-JS-035"],
+        ),
+    ],
+)
+def test_websocket_without_login(code, expected):
+    assert ids(code + "\n") == expected
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        SOCKETS + "const sockets = new WebSocketServer({ server });\n"
+        "sockets.on('connection', (socket, request) => {\n"
+        "  const user = userOf(request.headers.cookie);\n  if (!user) return socket.close();\n});",
+        IO + "const io = new Server(server);\n"
+        "io.use((socket, next) => check(socket.handshake.auth.token, next));\n"
+        "io.on('connection', (socket) => { socket.on('chat', send); });",
+        SOCKETS + "const wss = new WebSocketServer({ noServer: true });\n"
+        "server.on('upgrade', (req, socket, head) => wss.handleUpgrade(req, socket, head, done));\n"
+        "wss.on('connection', (ws) => ws.on('message', echo));",
+        "const wss = new WebSocketServer({ port: 8080 });\n"  # no login anywhere: a public socket
+        "wss.on('connection', (ws) => ws.on('message', echo));",
+        IO + "const io = new Server(server, { cors: { origin: ['https://app.example.com'] } });\n"
+        "io.use(authenticateSocket);",
+    ],
+)
+def test_websocket_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-036 to ZTG-JS-038 messages between windows (#211) ------------------------------
+
+LISTENER = (
+    'window.addEventListener("message", (event) => {\n  CHECK  runCommand(event.data.command);\n});'
+)
+
+
+@pytest.mark.parametrize(
+    "code, expected",
+    [
+        (LISTENER.replace("CHECK", ""), ["ZTG-JS-036"]),
+        ("function onMessage(event) {\n  apply(event.data);\n}\n"
+         "window.addEventListener('message', onMessage);", ["ZTG-JS-036"]),
+        ("window.onmessage = (e) => {\n  show(e.data);\n};", ["ZTG-JS-036"]),
+        ('window.opener.postMessage({ token }, "*");', ["ZTG-JS-037"]),
+        ("parent.postMessage({ type: 'session', accessToken }, '*');", ["ZTG-JS-037"]),
+        ("parent.postMessage({ height: document.body.scrollHeight }, '*');", ["ZTG-JS-038"]),
+    ],
+)  # fmt: skip
+def test_messages_between_windows(code, expected):
+    assert ids(code + "\n") == expected
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        LISTENER.replace("CHECK", 'if (event.origin !== "https://app.example.com") return;\n'),
+        LISTENER.replace("CHECK", "if (event.source !== frame.contentWindow) return;\n"),
+        "const onMessage = ({ origin, data }) => {\n  if (origin !== SITE) return;\n"
+        "  apply(data);\n};\n"
+        "window.addEventListener('message', onMessage);",
+        "window.addEventListener('message', () => refresh());",
+        'window.opener.postMessage({ token }, "https://app.example.com");',
+        "worker.postMessage({ token });\nport.postMessage(data);",
+        "_global.postMessage(token, '*');",  # a timer that posts to its own window
+        "self.addEventListener('message', (event) => run(event.data));",
+        "socket.addEventListener('message', (event) => show(event.data));",
+        "channel.onmessage = (event) => show(event.data);",
+    ],
+)
+def test_messages_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-039 to ZTG-JS-041 uploads (#210) ------------------------------------------------
+
+STORAGE = "const storage = multer.diskStorage({\n  destination: FOLDER,\n  filename: NAME,\n});\n"
+LIMITS = "const upload = multer({ storage, fileFilter: images, limits: { fileSize: 1e6 } });"
+
+
+@pytest.mark.parametrize(
+    "code, expected",
+    [
+        (STORAGE.replace("FOLDER", "'public/uploads'")
+         .replace("NAME", "(req, file, cb) => cb(null, file.originalname)") + LIMITS,
+         ["ZTG-JS-039"]),
+        (STORAGE.replace("FOLDER", "'data/uploads'")
+         .replace("NAME", "(req, file, cb) => cb(null, Date.now() + '-' + "
+                  "file.originalname)") + LIMITS,
+         ["ZTG-JS-040"]),
+        ("const file = req.files.avatar;\nfile.mv(path.join(__dirname, 'public', file.name));",
+         ["ZTG-JS-039"]),
+        ("const upload = multer({ dest: 'uploads/' });", ["ZTG-JS-041"]),
+        ("app.post('/up', multer().single('file'), save);", ["ZTG-JS-041"]),
+    ],
+)  # fmt: skip
+def test_uploads(code, expected):
+    assert ids(code + "\n") == expected
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        STORAGE.replace("FOLDER", "'public/uploads'").replace(
+            "NAME", "(req, file, cb) => cb(null, crypto.randomUUID())"
+        )
+        + LIMITS,
+        "const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5e6 } });",
+        "await fs.writeFile(path.join(dir, user.name + '.json'), data);",
+        "const upload = multer({ fileFilter: images });",
+    ],
+)
+def test_uploads_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-042 and ZTG-JS-043 protection defined but never used (#151) --------------------
+
+
+@pytest.mark.parametrize(
+    "code, expected",
+    [
+        ("const loginLimiter = rateLimit({ windowMs: 60000, max: 5 });\napp.post('/login', login);",
+         ["ZTG-JS-042"]),
+        ("const headers = helmet();\napp.listen(3000);", ["ZTG-JS-043"]),
+        ("const csrfProtection = csrf({ cookie: true });\napp.post('/pay', pay);", ["ZTG-JS-043"]),
+        ("function requireAuth(req, res, next) {\n  if (!req.user) return res.sendStatus(401);\n"
+         "  next();\n}\napp.get('/admin', admin);", ["ZTG-JS-043"]),
+    ],
+)  # fmt: skip
+def test_protection_never_used(code, expected):
+    assert ids(code + "\n") == expected
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const loginLimiter = rateLimit({ windowMs: 60000, max: 5 });\n"
+        "app.post('/login', loginLimiter, login);",
+        "export const loginLimiter = rateLimit({ windowMs: 60000, max: 5 });",
+        "const limiter = rateLimit({ max: 5 });\nmodule.exports = { limiter };",
+        "app.use(helmet());",
+        "const requireAuth = (req, res, next) => next();\napp.get('/admin', requireAuth, admin);",
+        "function logRequest(req, res, next) {\n  next();\n}",
+    ],
+)
+def test_protection_used(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-044 route that changes data without a login check (#149) -----------------------
+
+ROUTER = "const router = express.Router();\nrouter.put('/profile', requireAuth, updateProfile);\n"
+NEXT_GET = (
+    "export async function GET(req) {\n  const session = await auth();\n"
+    "  if (!session) return new Response(null, { status: 401 });\n  return Response.json([]);\n}\n"
+)
+
+
+@pytest.mark.parametrize(
+    "code, name",
+    [
+        (ROUTER + "router.delete('/posts/:id', deletePost);", "routes.js"),
+        (ROUTER + "router.post('/posts', async (req, res) => {\n"
+         "  await Post.create({ title: req.body.title });\n});",
+         "routes.js"),
+        (ROUTER + "router.get('/admin/users', listUsers);", "routes.js"),
+        (NEXT_GET + "export async function DELETE(req) {\n  await removeAll();\n}",
+         "app/api/posts/route.ts"),
+    ],
+)  # fmt: skip
+def test_route_without_login(code, name):
+    assert ids(code + "\n", name) == ["ZTG-JS-044"]
+
+
+@pytest.mark.parametrize(
+    "code, name",
+    [
+        (ROUTER + "router.delete('/posts/:id', requireAuth, deletePost);", "routes.js"),
+        ("const router = express.Router();\nrouter.delete('/posts/:id', deletePost);", "routes.js"),
+        ("const router = express.Router();\nrouter.use(requireAuth);\n"
+         "router.delete('/posts/:id', deletePost);\n"
+         "router.put('/me', isAdmin, save);", "routes.js"),
+        (ROUTER + "router.post('/login', login);\nrouter.post('/webhooks/stripe', onStripe);",
+         "routes.js"),
+        (ROUTER + "router.post('/users', async (req, res) => {\n"
+         "  await User.create({ name: req.body.name });\n});",
+         "routes.js"),
+        (ROUTER + "router.delete('/posts/:id', async (req, res) => {\n"
+         "  if (!req.user) return res.sendStatus(401);\n});", "routes.js"),
+        (ROUTER + "axios.post('/api/posts', data);", "routes.js"),
+        (ROUTER + "router.get('/posts', listPosts);", "routes.js"),
+        (NEXT_GET + "export const DELETE = withAuth(async (req) => {\n  await removeAll();\n});",
+         "app/api/posts/route.ts"),
+        (NEXT_GET + "export async function POST(req) {\n  await handle(req);\n}",
+         "app/api/webhooks/stripe/route.ts"),
+        (ROUTER + "router.delete('/posts/:id', deletePost);", "test/routes.test.js"),
+    ],
+)  # fmt: skip
+def test_route_with_login_or_public(code, name):
+    assert ids(code + "\n", name) == []
+
+
+# --- answers of AI models used as input (#146) ----------------------------------------------
+
+COMPLETION = (
+    "const completion = await openai.chat.completions.create({\n  model,\n  messages,\n});\n"
+)
+
+
+@pytest.mark.parametrize(
+    "code, expected",
+    [
+        (COMPLETION + "const sql = completion.choices[0].message.content;\nawait db.query(sql);",
+         "ZTG-JS-004"),
+        ("const answer = completion.choices[0].message.content;\n"
+         "await db.query(`SELECT * FROM t WHERE name = '${answer}'`);", "ZTG-JS-004"),
+        ("const { exec } = require('child_process');\n"
+         "const { text } = await generateText({ model, prompt });\nexec(text);", "ZTG-JS-003"),
+        ("const msg = await anthropic.messages.create({ model, max_tokens: 9, messages });\n"
+         "el.innerHTML = msg.content[0].text;", "ZTG-JS-002"),
+        ("const res = await llm.invoke(question);\neval(res.content);", "ZTG-JS-001"),
+    ],
+)  # fmt: skip
+def test_model_answer_is_input(code, expected):
+    findings = JavaScriptRulesDetector().scan(SourceFile(Path("app.js"), code + "\n"))
+    assert [f.rule_id for f in findings] == [expected]
+    assert findings[0].message.endswith("the value is text written by an AI model")
+    assert findings[0].fix_hint.startswith("treat the answer of the model as user input")
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const { text } = await generateText({ model, prompt });\n"
+        "await db.query('SELECT * FROM t WHERE name = $1', [text]);",
+        "const { text } = await generateText({ model, prompt });\nel.textContent = text;",
+        "const { exec } = require('child_process');\n"
+        "const data = await ipcRenderer.invoke('read');\nexec(data);",
+        "const query = buildQuery(req.body);\nawait db.query(query);",
+    ],
+)
+def test_model_answer_used_safely(code):
+    assert ids(code + "\n") == []
+
+
+def test_whole_query_from_the_request():
+    findings = JavaScriptRulesDetector().scan(
+        SourceFile(Path("app.js"), "db.query(req.body.sql);\n")
+    )
+    assert [(f.rule_id, f.message) for f in findings] == [("ZTG-JS-004", "SQL injection")]
+
+
+# --- input followed into functions of the same file (#132) ---------------------------------
+
+LOAD = (
+    "async function load(address) {\n  const answer = await fetch(address);\n"
+    "  return answer.json();\n}\n"
+)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        LOAD + "app.get('/p', async (req, res) => {\n  res.json(await load(req.query.url));\n});",
+        LOAD.replace("async function load(address) {", "const load = async (address) => {")
+        + "app.get('/p', async (req, res) => {\n  res.json(await load(req.query.url));\n});",
+        LOAD + "app.get('/p', async (req, res) => {\n  const { url } = req.query;\n"
+        "  res.json(await load(url));\n});",
+    ],
+)
+def test_input_followed_into_a_helper(code):
+    findings = JavaScriptRulesDetector().scan(SourceFile(Path("app.js"), code + "\n"))
+    assert [(f.rule_id, f.line) for f in findings] == [("ZTG-JS-009", 2)]
+    assert findings[0].message.startswith(
+        "Server-side request forgery: the value is input passed to load() on line "
+    )
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        LOAD + "app.get('/s', async (req, res) => res.json(await load('https://x.example.com/')));",
+        "function get(id, address) {\n  return fetch(address);\n}\n"
+        "app.get('/x', (req, res) => get(req.query.id, 'https://x.example.com/'));",
+        LOAD + "function load(x) {\n  return 1;\n}\n"
+        "app.get('/p', async (req, res) => res.json(await load(req.query.url)));",
+        "function show(id) {\n  return db.query('SELECT * FROM t WHERE id = $1', [id]);\n}\n"
+        "app.get('/s', (req, res) => show(req.params.id));",
+    ],
+)
+def test_helper_without_input_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- input in Next.js, Hono and Koa (#131) --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code, name, expected",
+    [
+        ("export async function GET(request) {\n"
+         "  const url = request.nextUrl.searchParams.get('url');\n  return fetch(url!);\n}",
+         "app/api/preview/route.ts", "ZTG-JS-009"),
+        ("export async function GET(request) {\n"
+         "  const url = new URL(request.url).searchParams.get('url');\n  return fetch(url);\n}",
+         "app/api/preview/route.ts", "ZTG-JS-009"),
+        ("export async function POST(request) {\n  const { name } = await request.json();\n"
+         "  return fs.readFile(path.join(process.cwd(), 'files', name));\n}",
+         "app/api/files/route.ts", "ZTG-JS-008"),
+        ("export async function POST(request) {\n  const form = await request.formData();\n"
+         "  return fetch(form.get('url'));\n}", "app/api/u/route.ts", "ZTG-JS-009"),
+        ("export default async function Page({ searchParams }) {\n"
+         "  const r = await fetch(searchParams.url);\n  return r.text();\n}",
+         "app/preview/page.tsx", "ZTG-JS-009"),
+        ("'use server';\nexport async function readNote(name) {\n"
+         "  return fs.readFile(path.join('notes', name));\n}", "app/actions.ts", "ZTG-JS-008"),
+        ("export default function Form() {\n  async function save(formData) {\n"
+         "    'use server';\n    await fetch(formData.get('url'));\n  }\n}", "app/form.tsx",
+         "ZTG-JS-009"),
+        ("app.get('/p', async (c) => {\n  const url = c.req.query('url');\n"
+         "  return c.json(await fetch(url));\n});", "app.ts", "ZTG-JS-009"),
+        ("app.get('/f/:name', async (c) => {\n"
+         "  return c.body(await fs.readFile(path.join('files', c.req.param('name'))));\n});",
+         "app.ts", "ZTG-JS-008"),
+        ("router.get('/p', async (ctx) => {\n  ctx.body = await fetch(ctx.query.url);\n});",
+         "app.js", "ZTG-JS-009"),
+        ("router.post('/p', async (ctx) => {\n  await fetch(ctx.request.body.url);\n});",
+         "app.js", "ZTG-JS-009"),
+    ],
+)  # fmt: skip
+def test_input_of_next_hono_and_koa(code, name, expected):
+    assert ids(code + "\n", name) == [expected]
+
+
+@pytest.mark.parametrize(
+    "code, name",
+    [
+        ("export async function GET(request) {\n"
+         "  const id = Number(request.nextUrl.searchParams.get('id'));\n"
+         "  return fetch(`https://api.example.com/pages/${id}`);\n}", "app/api/preview/route.ts"),
+        ("export async function POST(request) {\n  const { name } = await request.json();\n"
+         "  return fs.readFile(path.join(process.cwd(), 'files', path.basename(name)));\n}",
+         "app/api/files/route.ts"),
+        ("export async function readNote(name) {\n"
+         "  return fs.readFile(path.join('notes', name));\n}", "app/util.ts"),
+        ("export async function load(params) {\n  return fetch(params.url);\n}", "lib/api.ts"),
+        ("app.get('/f/:file', (c) =>\n"
+         "  fetch(`http://${server.address}:${server.port}/${c.req.param('file')}`));", "app.ts"),
+    ],
+)  # fmt: skip
+def test_safe_input_of_next_hono_and_koa(code, name):
+    assert ids(code + "\n", name) == []
+
+
+def test_input_chooses_the_server_of_a_template():
+    assert ids("app.get('/f', (req, res) => fetch(`http://${req.query.host}/x`));\n") == [
+        "ZTG-JS-009"
+    ]
 
 
 def test_hook_end_to_end(tmp_path):
