@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 30)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 31)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1191,6 +1191,34 @@ def test_comparisons_not_reported(code):
 def test_signature_compared_in_tests_is_not_reported():
     code = "expect(crypto.createHmac('sha256', k).update(b).digest('hex') === sig).toBe(true);\n"
     assert ids(code, "test/hook.spec.js") == []
+
+
+# --- ZTG-JS-030 XML parsers that read external entities (#143) -----------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const doc = libxmljs.parseXml(req.body, { noent: true });",
+        "const doc = libxml.parseXmlString(xml, { noblanks: true, noent: true });",
+        "const options = { noent: true, dtdload: true };\nconst doc = parseXml(text, options);",
+    ],
+)
+def test_xml_parser_reads_external_entities(code):
+    assert ids(code + "\n") == ["ZTG-JS-030"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const doc = libxmljs.parseXml(req.body);",
+        "const doc = libxmljs.parseXml(req.body, { noent: false, noblanks: true });",
+        "const parser = new XMLParser({ ignoreAttributes: false });\nparser.parse(xml);",
+        "const config = { noent: true };",  # no XML parser in the file
+    ],
+)
+def test_xml_parser_not_reported(code):
+    assert ids(code + "\n") == []
 
 
 def test_hook_end_to_end(tmp_path):
