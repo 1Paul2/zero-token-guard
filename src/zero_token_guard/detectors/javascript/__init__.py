@@ -4,8 +4,8 @@ There is no JS parser in the standard library, so they use a small lexer (`lexer
 views of the file that it makes possible (`common/views.py`) and careful regular expressions.
 
 - `detector.py` reads the file and calls the rules.
-- `injection.py`, `sql.py`, `web.py`, `crypto.py` and `leaks.py` have the rules, grouped by
-  family.
+- `injection.py`, `sql.py`, `objects.py`, `web.py`, `redirects.py`, `auth.py`, `access.py`,
+  `crypto.py`, `leaks.py` and `system.py` have the rules, grouped by family.
 - `request.py` knows which values come from the request, and `values.py` reads one value.
 
 Known limits of the approach:

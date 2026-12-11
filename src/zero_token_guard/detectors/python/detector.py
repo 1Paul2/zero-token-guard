@@ -10,6 +10,7 @@ import ast
 
 from zero_token_guard.detectors.base import PYTHON_EXTENSIONS, Detector, SourceFile
 from zero_token_guard.detectors.python import (
+    access,
     auth,
     crypto,
     html,
@@ -25,7 +26,7 @@ from zero_token_guard.detectors.python.routes import request_parameters, safe_fi
 from zero_token_guard.detectors.python.rule import DETECTOR_NAME
 from zero_token_guard.findings import Finding
 
-FAMILIES = (injection, html, web, auth, crypto, leaks, models, system)
+FAMILIES = (injection, html, web, auth, access, crypto, leaks, models, system)
 
 
 def _checks(moment: str) -> list:

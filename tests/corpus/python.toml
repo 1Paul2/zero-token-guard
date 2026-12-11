@@ -885,6 +885,7 @@ def create():
 [[case]]
 cwe = "CWE-306"
 name = "admin route without login, next to one with it"
+# ZTG-PY-043 reports it with medium severity, which is off by default
 gap = 149
 vulnerable = '''
 from flask import Flask
