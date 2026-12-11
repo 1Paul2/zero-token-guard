@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 25)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 26)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1031,6 +1031,44 @@ def test_cookie_flags_not_reported_in_development_files():
     code = "res.cookie('session', id, { httpOnly: false, secure: false });\n"
     assert ids(code, "test/server.test.js") == []
     assert ids("localStorage.setItem('access_token', 'invalid');\n", "tests/login.spec.ts") == []
+
+
+# --- ZTG-JS-025 tokens made with Math.random (#134) -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const token = Math.random().toString(36).slice(2);",
+        "user.resetCode = Math.floor(100000 + Math.random() * 900000);",
+        "const session = { sessionId: Math.random().toString(16) };",
+        "let otp: number = Math.floor(Math.random() * 1e6);",
+        "function generateToken() {\n  return Math.random().toString(36).substring(2);\n}",
+        "export const makeNonce = () => Math.random().toString(36);",
+    ],
+)
+def test_token_made_with_math_random(code):
+    assert ids(code + "\n") == ["ZTG-JS-025"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const token = crypto.randomUUID();",
+        "const color = `hsl(${Math.random() * 360}, 70%, 50%)`;",
+        "const delay = base * 2 ** attempt + Math.random() * 100;",
+        "items.map((item) => <Row key={Math.random()} item={item} />);",
+        "function rollDice() {\n  return Math.floor(Math.random() * 6) + 1;\n}",
+        "const tokenCount = Math.floor(Math.random() * 10);",
+        "if (Math.random() < 0.1) sample(token);",
+    ],
+)
+def test_other_uses_of_math_random(code):
+    assert ids(code + "\n") == []
+
+
+def test_random_tokens_are_normal_in_tests():
+    assert ids("const token = Math.random().toString(36);\n", "test/api.spec.js") == []
 
 
 def test_hook_end_to_end(tmp_path):

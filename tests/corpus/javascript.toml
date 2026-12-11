@@ -382,7 +382,6 @@ exports.store = (password, salt) => crypto.scryptSync(password, salt, 64).toStri
 [[case]]
 cwe = "CWE-338"
 name = "reset token made with Math.random"
-gap = 134
 vulnerable = '''
 export function resetToken() {
   const token = Math.random().toString(36).slice(2);

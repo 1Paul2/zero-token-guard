@@ -630,7 +630,6 @@ def store(password, salt):
 [[case]]
 cwe = "CWE-338"
 name = "reset token made with random"
-gap = 134
 vulnerable = '''
 import random
 import string

@@ -65,3 +65,26 @@ def is_session_name(name: str) -> bool:
     `XSRF-TOKEN`, `csrftoken`, `author`: no."""
     words = {w.casefold() for w in WORD.findall(name)}
     return bool(words & SESSION_WORDS) and not words & CSRF_WORDS
+
+
+#: The last word of a value that nobody may guess: `reset_token`, `otp`, `csrf_nonce`.
+UNGUESSABLE_WORDS = frozenset({"otp", "nonce", "salt", "pin", "passcode", "totp"})
+#: A code that proves something: `reset_code`, `verificationCode`, `invite_code`.
+CODE_WORDS = frozenset(
+    {"reset", "verification", "verify", "confirmation", "confirm", "activation", "invite",
+     "invitation", "otp", "login", "auth", "magic", "recovery", "one", "access"}
+)  # fmt: skip
+
+
+def is_unguessable_name(name: str) -> bool:
+    """`token`, `reset_token`, `otp`, `session_id`, `verificationCode`, `generate_token`: yes.
+    `token_count`, `color`, `key`, `code`: no."""
+    words = [w.casefold() for w in WORD.findall(name)]
+    if not words:
+        return False
+    last = words[-1]
+    if is_secret_name(name) or last in UNGUESSABLE_WORDS:
+        return True
+    if last in {"id", "ids"} and len(words) > 1 and words[-2] in {"session", "sess"}:
+        return True
+    return last in {"code", "link", "url"} and bool(CODE_WORDS & set(words[:-1]))
