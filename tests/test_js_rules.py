@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 36)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 39)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1382,6 +1382,50 @@ def test_websocket_without_login(code, expected):
     ],
 )
 def test_websocket_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-036 to ZTG-JS-038 messages between windows (#211) ------------------------------
+
+LISTENER = (
+    'window.addEventListener("message", (event) => {\n  CHECK  runCommand(event.data.command);\n});'
+)
+
+
+@pytest.mark.parametrize(
+    "code, expected",
+    [
+        (LISTENER.replace("CHECK", ""), ["ZTG-JS-036"]),
+        ("function onMessage(event) {\n  apply(event.data);\n}\n"
+         "window.addEventListener('message', onMessage);", ["ZTG-JS-036"]),
+        ("window.onmessage = (e) => {\n  show(e.data);\n};", ["ZTG-JS-036"]),
+        ('window.opener.postMessage({ token }, "*");', ["ZTG-JS-037"]),
+        ("parent.postMessage({ type: 'session', accessToken }, '*');", ["ZTG-JS-037"]),
+        ("parent.postMessage({ height: document.body.scrollHeight }, '*');", ["ZTG-JS-038"]),
+    ],
+)  # fmt: skip
+def test_messages_between_windows(code, expected):
+    assert ids(code + "\n") == expected
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        LISTENER.replace("CHECK", 'if (event.origin !== "https://app.example.com") return;\n'),
+        LISTENER.replace("CHECK", "if (event.source !== frame.contentWindow) return;\n"),
+        "const onMessage = ({ origin, data }) => {\n  if (origin !== SITE) return;\n"
+        "  apply(data);\n};\n"
+        "window.addEventListener('message', onMessage);",
+        "window.addEventListener('message', () => refresh());",
+        'window.opener.postMessage({ token }, "https://app.example.com");',
+        "worker.postMessage({ token });\nport.postMessage(data);",
+        "_global.postMessage(token, '*');",  # a timer that posts to its own window
+        "self.addEventListener('message', (event) => run(event.data));",
+        "socket.addEventListener('message', (event) => show(event.data));",
+        "channel.onmessage = (event) => show(event.data);",
+    ],
+)
+def test_messages_not_reported(code):
     assert ids(code + "\n") == []
 
 

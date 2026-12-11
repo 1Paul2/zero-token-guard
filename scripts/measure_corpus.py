@@ -48,6 +48,7 @@ OTHER_CWES = {
     "CWE-321": "Private key in the code",
     "CWE-327": "Broken encryption",
     "CWE-338": "Predictable token",
+    "CWE-346": "Origin of a message not checked",
     "CWE-347": "Signature not checked",
     "CWE-359": "Personal data in the code",
     "CWE-377": "Unsafe temporary file",

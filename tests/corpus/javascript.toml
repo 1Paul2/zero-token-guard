@@ -733,3 +733,34 @@ app.post("/webhook", (req, res) => {
   res.sendStatus(200);
 });
 '''
+
+[[case]]
+cwe = "CWE-346"
+name = "message from any site accepted"
+vulnerable = '''
+window.addEventListener("message", (event) => {
+  localStorage.setItem("settings", event.data.settings);
+  runCommand(event.data.command);
+});
+'''
+safe = '''
+window.addEventListener("message", (event) => {
+  if (event.origin !== "https://app.example.com") return;
+  localStorage.setItem("settings", event.data.settings);
+  runCommand(event.data.command);
+});
+'''
+
+[[case]]
+cwe = "CWE-346"
+name = "token sent with postMessage to any site"
+vulnerable = '''
+function finish(token) {
+  window.opener.postMessage({ token }, "*");
+}
+'''
+safe = '''
+function finish(token) {
+  window.opener.postMessage({ token }, "https://app.example.com");
+}
+'''
