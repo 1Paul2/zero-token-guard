@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 21)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 22)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -912,6 +912,68 @@ def test_checks_that_deny(code):
 )
 def test_small_unsafe_settings(code, expected):
     assert ids(code + "\n") == expected
+
+
+# --- ZTG-JS-021 CORS open to every site, with credentials (#141) -----------------------------
+
+ACAO = "res.setHeader('Access-Control-Allow-Origin', "
+ACAC = "res.setHeader('Access-Control-Allow-Credentials', 'true');\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "app.use(cors({ origin: true, credentials: true }));",
+        "const corsOptions = {\n  origin: true,\n  credentials: true,\n};\n"
+        "app.use(cors(corsOptions));",
+        "app.enableCors({ origin: /.*/, credentials: true });",
+        "app.use(cors({ origin: (origin, callback) => callback(null, true), credentials: true }));",
+        "app.use(cors({ credentials: true, origin: function (o, cb) { cb(null, true); } }));",
+        "const io = new Server(server, { cors: { origin: true, credentials: true } });",
+        "import cors from '@koa/cors';\napp.use(cors({ credentials: true }));",
+        ACAC + ACAO + "req.headers.origin);",
+        ACAC + ACAO + "req.get('origin'));",
+        "res.set({\n  'Access-Control-Allow-Origin': req.header('Origin'),\n"
+        "  'Access-Control-Allow-Credentials': 'true',\n});",
+        "const origin = req.headers.origin;\n" + ACAO + "origin);\n" + ACAC,
+        "const { origin } = req.headers;\n" + ACAO + "origin);\n" + ACAC,
+    ],
+)
+def test_open_cors_with_credentials(code):
+    assert ids(code + "\n") == ["ZTG-JS-021"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "app.use(cors({ origin: 'https://app.example.com', credentials: true }));",
+        "app.use(cors({ origin: ['https://a.example', 'https://b.example'], credentials: true }));",
+        "app.use(cors({ origin: allowedOrigins, credentials: true }));",
+        "app.use(cors({ origin: /\\.example\\.com$/, credentials: true }));",
+        "app.use(cors({ origin: true }));",  # a public API: no cookies are sent
+        "app.use(cors());",
+        "app.use(cors({ origin: '*', credentials: true }));",  # browsers refuse it
+        "app.use(cors({\n  origin: (origin, cb) => cb(null, ALLOWED.includes(origin)),\n"
+        "  credentials: true,\n}));",
+        "import cors from '@koa/cors';\napp.use(cors({ origin: 'https://app.example.com', "
+        "credentials: true }));",
+        "const session = { secure: true, credentials: true, origin: true };",  # not CORS
+        ACAC + ACAO + "'https://app.example.com');",
+        ACAO + "req.headers.origin);",  # no credentials
+        "const origin = req.headers.origin;\nif (ALLOWED.includes(origin)) {\n  "
+        + ACAO
+        + "origin);\n  "
+        + ACAC
+        + "}",
+        "if (req.headers.origin === 'https://app.example.com') {\n  "
+        + ACAO
+        + "req.headers.origin);\n  "
+        + ACAC
+        + "}",
+    ],
+)
+def test_cors_not_reported(code):
+    assert ids(code + "\n") == []
 
 
 def test_hook_end_to_end(tmp_path):

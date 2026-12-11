@@ -14,6 +14,9 @@
 - ZTG-PY-018 A tar archive extracted without `filter="data"`: a file called `../../.bashrc`
   inside it is written outside of the folder. `zipfile` already cleans the names.
 - ZTG-PY-026 Django's `ALLOWED_HOSTS = ["*"]` in production settings. Medium severity.
+- ZTG-PY-027 CORS open to every site with credentials: FastAPI and Starlette's
+  `CORSMiddleware`, Flask-CORS and django-cors-headers. These send back the site that asks, so
+  any page can read the answers for a logged-in user. `*` without credentials is fine.
 """
 
 from __future__ import annotations
@@ -98,6 +101,23 @@ HOSTS_RULE = python_rule(
     Severity.MEDIUM,
 )
 
+CORS_RULE = python_rule(
+    "ZTG-PY-027",
+    "CORS open to every site, with credentials",
+    "CWE-942",
+    "A02",
+    'list the sites that may call the API: allow_origins=["https://app.example.com"]; keep "*" '
+    "only for a public API without cookies",
+    "HTML5_Security_Cheat_Sheet",
+)
+
+#: Regular expressions for origins that match every site: `.*`, `^.+$`.
+ANY_ORIGIN_REGEX = re.compile(r"\^?\.[*+]\$?")
+#: Flask-CORS: `CORS(app, ...)` and `@cross_origin(...)`.
+FLASK_CORS_CALLS = frozenset({"CORS", "cross_origin"})
+#: django-cors-headers: allow every site (the second name is the one of version 2).
+DJANGO_CORS_ALL = frozenset({"CORS_ALLOW_ALL_ORIGINS", "CORS_ORIGIN_ALLOW_ALL"})
+
 #: Functions of a program that checks the files of an archive by itself.
 ARCHIVE_CHECK = re.compile(
     r"relative_to|common(?:path|prefix)|within|safe|check_?path", re.IGNORECASE
@@ -159,6 +179,9 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
         if context.from_request(address) and not context.stays_in_site(address):
             context.report(REDIRECT_RULE, node)
 
+    if _opens_cors(node, name, context) and not context.in_non_production_file():
+        context.report(CORS_RULE, node)
+
     if (
         name == "run"
         and "flask" in context.modules
@@ -186,6 +209,7 @@ def check_assignment(node: ast.Assign, target: ast.expr, context: Context) -> No
 
 
 def check_module(node: ast.Module, context: Context) -> None:
+    _check_django_cors(node, context)
     if not _is_production_settings(context.path):
         return
     for statement in node.body:
@@ -196,6 +220,63 @@ def check_module(node: ast.Module, context: Context) -> None:
             if any(is_constant(item) and item.value == "*" for item in statement.value.elts):
                 if any(name_of(target) == "ALLOWED_HOSTS" for target in statement.targets):
                     context.report(HOSTS_RULE, statement)
+
+
+def _opens_cors(node: ast.Call, name: str, context: Context) -> bool:
+    """`app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)`, also
+    `Middleware(CORSMiddleware, ...)`; `CORS(app, supports_credentials=True)` (Flask-CORS
+    allows every site unless `origins` says otherwise)."""
+    middleware = name == "CORSMiddleware" or any(
+        name_of(arg) == "CORSMiddleware" for arg in node.args[:1]
+    )
+    if middleware:
+        if not is_on(keyword_value(node, "allow_credentials")):
+            return False
+        regex = keyword_value(node, "allow_origin_regex")
+        return _any_origin(keyword_value(node, "allow_origins")) or (
+            is_constant(regex) and bool(ANY_ORIGIN_REGEX.fullmatch(str(regex.value)))
+        )
+    if name in FLASK_CORS_CALLS and "flask_cors" in context.modules:
+        if not is_on(keyword_value(node, "supports_credentials")):
+            return False
+        origins = keyword_value(node, "origins")
+        if origins is not None:
+            return _any_origin(origins)
+        # `resources={r"/api/*": {"origins": "https://app.example.com"}}` limits the sites.
+        resources = keyword_value(node, "resources")
+        return resources is None or all(
+            _any_origin(value)
+            for item in ast.walk(resources)
+            if isinstance(item, ast.Dict)
+            for key, value in zip(item.keys, item.values, strict=True)
+            if is_constant(key) and key.value == "origins"
+        )
+    return False
+
+
+def _any_origin(node: ast.AST | None) -> bool:
+    """`"*"`, `["*"]` or `r".*"`; a list of sites or a variable is not known to be open."""
+    if isinstance(node, ast.List | ast.Tuple | ast.Set):
+        return any(_any_origin(item) for item in node.elts)
+    if is_constant(node) and isinstance(node.value, str):
+        return node.value == "*" or bool(ANY_ORIGIN_REGEX.fullmatch(node.value))
+    return False
+
+
+def _check_django_cors(node: ast.Module, context: Context) -> None:
+    """django-cors-headers: `CORS_ALLOW_ALL_ORIGINS = True` with `CORS_ALLOW_CREDENTIALS = True`
+    in the same settings file. Development settings are not reported."""
+    allow_all: ast.Assign | None = None
+    credentials = False
+    for statement in node.body:
+        if not (isinstance(statement, ast.Assign) and is_on(statement.value)):
+            continue
+        names = {name_of(target) for target in statement.targets}
+        if names & DJANGO_CORS_ALL:
+            allow_all = statement
+        credentials = credentials or "CORS_ALLOW_CREDENTIALS" in names
+    if allow_all is not None and credentials and not context.in_non_production_file():
+        context.report(CORS_RULE, allow_all)
 
 
 def _report_csrf_off(node: ast.AST, context: Context) -> None:

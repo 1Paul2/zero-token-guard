@@ -14,6 +14,10 @@
   `javascript:...` runs code. Medium severity: React 19 and later block it.
 - ZTG-JS-015 A file of an archive written at the path that the archive says
   (`path.join(folder, entry.entryName)`), which can be `../../.bashrc`.
+- ZTG-JS-021 CORS open to every site with credentials: `cors({ origin: true, credentials: true })`
+  (also a regex or a function that accepts every site, and `@koa/cors` without `origin`), or the
+  `Origin` of the request sent back in `Access-Control-Allow-Origin` with credentials and
+  without a check. `origin: '*'` is not reported: browsers refuse it with credentials.
 """
 
 from __future__ import annotations
@@ -138,7 +142,53 @@ FETCH_CALL = re.compile(
 
 
 # Correccion - Poll: se agregan jQuery, srcdoc, las respuestas con HTML y los enlaces
+CORS_RULE = js_rule(
+    "ZTG-JS-021",
+    "CORS open to every site, with credentials",
+    "CWE-942",
+    "A02",
+    "list the sites that may call the API: cors({ origin: ['https://app.example.com'], "
+    "credentials: true })",
+    "HTML5_Security_Cheat_Sheet",
+)
+
+#: `credentials: true` in the options of `cors(...)`, `enableCors(...)` or Socket.IO.
+CREDENTIALS_ON = re.compile(r"\bcredentials\s*:\s*true\b")
+#: An origin option that accepts every site: `true`, `/.*/`, or a function that always says yes
+#: (`(origin, callback) => callback(null, true)`).
+OPEN_ORIGIN = re.compile(
+    r"\borigin\s*:\s*(?:true\b|/\^?\.[*+]\$?/"
+    r"|(?:async\s+)?(?:function\s*[\w$]*\s*)?\([^()]*\)\s*(?:=>)?\s*\{?\s*(?:return\s+)?"
+    r"[\w$]+\s*\(\s*null\s*,\s*true\s*\))"
+)
+ORIGIN_OPTION = re.compile(r"\borigin\s*:")
+#: The header name, then the value that follows it: `setHeader('...', value)` or `{ '...': value }`.
+ALLOW_ORIGIN = re.compile(r"""['"`]access-control-allow-origin['"`]\s*[,:]\s*""", re.IGNORECASE)
+ALLOW_CREDENTIALS = re.compile(
+    r"""['"`]access-control-allow-credentials['"`]\s*[,:]\s*['"`]?true""", re.IGNORECASE
+)
+#: `req.headers.origin`, `req.get('origin')`, `request.headers.get('origin')`, `ctx.get('Origin')`.
+ORIGIN_READ = (
+    r"""(?:req|request|ctx|c)(?:\s*\.\s*(?:request|req))?\s*\.\s*(?:headers?\s*"""
+    r"""(?:\.\s*origin\b|\[\s*['"`]origin['"`]\s*\]|\.\s*get\s*\(\s*['"`]origin['"`]\s*\))"""
+    r"""|(?:get|header)\s*\(\s*['"`]origin['"`]\s*\))"""
+)
+ORIGIN_VALUE = re.compile(ORIGIN_READ, re.IGNORECASE)
+ORIGIN_VARIABLE = re.compile(
+    rf"\b(?:const|let|var)\s+(?:([\w$]+)\s*=\s*{ORIGIN_READ}"
+    r"|\{\s*origin\s*\}\s*=\s*(?:req|request)\s*\.\s*headers\b)",
+    re.IGNORECASE,
+)
+#: The origin is compared with something: a list of sites, a regex or a fixed name.
+ORIGIN_CHECK = re.compile(
+    r"(?:includes|has|indexOf|test|match|startsWith|endsWith)\s*\([^()]*origin"
+    r"|origin[\w$.'\"\]\[]*\s*[!=]==?",
+    re.IGNORECASE,
+)
+
+
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
+    yield from _open_cors(views)
     code, text = views.code, views.text
     for match in HTML_ASSIGN.finditer(code):
         value = match.end()
@@ -232,3 +282,49 @@ def _answers_html_with_input(views: Views, call: re.Match[str], start: int, end:
     if not HTML_TAG.search(views.text, start, end):
         return False
     return carries_input(top_level_code(views, start, end), input_names(views))
+
+
+def _open_cors(views: Views) -> Iterator[tuple[Rule, int]]:
+    code, text = views.code, views.text
+    if "cors" in text.casefold():
+        koa = "@koa/cors" in text
+        for match in CREDENTIALS_ON.finditer(code):
+            span = _enclosing_object(code, match.start())
+            if span is None:
+                continue
+            options = text[span[0] : span[1]]
+            # `@koa/cors` sends back the site that asks when there is no `origin` option.
+            if OPEN_ORIGIN.search(options) or (koa and not ORIGIN_OPTION.search(options)):
+                yield CORS_RULE, match.start()
+    if not ALLOW_CREDENTIALS.search(text) or ORIGIN_CHECK.search(text):
+        return
+    names = {m.group(1) or "origin" for m in ORIGIN_VARIABLE.finditer(text)}
+    for match in ALLOW_ORIGIN.finditer(text):
+        value = text[match.end() : match.end() + 120]
+        name = re.match(r"[\w$]+(?![\w$.\[(])", value)
+        if ORIGIN_VALUE.match(value) or (name is not None and name.group(0) in names):
+            yield CORS_RULE, match.start()
+
+
+def _enclosing_object(code: str, i: int) -> tuple[int, int] | None:
+    """The `{ ... }` around position `i` of the code, braces included."""
+    depth, start = 0, None
+    for j in range(i - 1, -1, -1):
+        if code[j] == "}":
+            depth += 1
+        elif code[j] == "{":
+            if depth == 0:
+                start = j
+                break
+            depth -= 1
+    if start is None:
+        return None
+    depth = 0
+    for j in range(start, len(code)):
+        if code[j] == "{":
+            depth += 1
+        elif code[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return start, j + 1
+    return None
