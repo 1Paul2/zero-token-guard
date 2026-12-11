@@ -317,7 +317,7 @@ pairs of vulnerable and safe programs.
 
 | Category | Status | Rules or reason |
 |---|---|---|
-| A01 Broken Access Control | Covered | [20 rules](docs/rules.md): ZTG-JS ×6, ZTG-PII ×7, ZTG-PY ×7 |
+| A01 Broken Access Control | Covered | [22 rules](docs/rules.md): ZTG-JS ×7, ZTG-PII ×7, ZTG-PY ×8 |
 | A02 Security Misconfiguration | Covered | [11 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×6 |
 | A03 Software Supply Chain Failures | Covered | [ZTG-PKG-001](docs/rules.md#ztg-pkg-001-package-does-not-exist), [ZTG-PKG-002](docs/rules.md#ztg-pkg-002-package-is-very-new), [ZTG-PKG-003](docs/rules.md#ztg-pkg-003-name-close-to-a-popular-package), [ZTG-PKG-004](docs/rules.md#ztg-pkg-004-dependency-version-has-known-vulnerabilities) |
 | A04 Cryptographic Failures | Covered | [15 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7, ZTG-SEC ×1 |
@@ -334,7 +334,7 @@ pairs of vulnerable and safe programs.
 |---|---|---|---|
 | 1 | CWE-79 Cross-site scripting | Covered | [ZTG-JS-002](docs/rules.md#ztg-js-002-cross-site-scripting-html-from-variables), [ZTG-JS-010](docs/rules.md#ztg-js-010-link-to-an-address-written-by-a-user), [ZTG-PY-012](docs/rules.md#ztg-py-012-cross-site-scripting-html-with-request-data) |
 | 2 | CWE-89 SQL injection | Covered | [ZTG-JS-004](docs/rules.md#ztg-js-004-sql-injection), [ZTG-PY-001](docs/rules.md#ztg-py-001-sql-injection) |
-| 3 | CWE-352 Cross-site request forgery | Covered | [ZTG-PY-011](docs/rules.md#ztg-py-011-csrf-protection-turned-off) |
+| 3 | CWE-352 Cross-site request forgery | Covered | [ZTG-JS-033](docs/rules.md#ztg-js-033-oauth-login-without-state), [ZTG-PY-011](docs/rules.md#ztg-py-011-csrf-protection-turned-off), [ZTG-PY-039](docs/rules.md#ztg-py-039-oauth-login-without-state) |
 | 4 | CWE-862 Missing authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 5 | CWE-787 Out-of-bounds write | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 6 | CWE-22 Path traversal | Covered | [ZTG-JS-008](docs/rules.md#ztg-js-008-path-traversal), [ZTG-JS-015](docs/rules.md#ztg-js-015-archive-extracted-without-checking-its-paths), [ZTG-PY-009](docs/rules.md#ztg-py-009-path-traversal), [ZTG-PY-018](docs/rules.md#ztg-py-018-archive-extracted-without-checking-its-paths) |
