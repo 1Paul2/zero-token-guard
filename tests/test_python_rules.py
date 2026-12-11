@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 43)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 44)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1357,6 +1357,74 @@ def test_rate_limit_never_used():
 )
 def test_rate_limit_used(code):
     assert ids(code) == []
+
+
+# --- ZTG-PY-043 route that changes data without a login check (#149) -----------------------
+
+LOGIN_FLASK = (
+    "from flask_login import login_required\n"
+    "@app.route('/account', methods=['POST'])\n@login_required\ndef account():\n    return save()\n"
+)
+LOGIN_FASTAPI = (
+    "@router.post('/items')\n"
+    "def create(item: Item, user: User = Depends(get_current_user)):\n    return save(item)\n"
+)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        LOGIN_FLASK + "@app.route('/admin/delete/<int:user_id>', methods=['POST'])\n"
+        "def delete_user(user_id):\n    return remove(user_id)\n",
+        LOGIN_FLASK + "@app.route('/admin/users')\ndef users():\n    return list_users()\n",
+        LOGIN_FASTAPI
+        + "@router.delete('/items/{item_id}')\ndef delete(item_id: int):\n    return remove()\n",
+        "@login_required\n@require_POST\ndef edit(request):\n    pass\n"
+        "@require_POST\ndef remove(request, pk):\n    Item.objects.filter(pk=pk).delete()\n",
+        "class A(ModelViewSet):\n    permission_classes = [IsAuthenticated]\n"
+        "class B(ModelViewSet):\n    queryset = B.objects.all()\n",
+    ],
+)
+def test_route_without_login(code):
+    assert ids(code) == ["ZTG-PY-043"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        LOGIN_FLASK
+        + "@app.route('/admin/delete/<int:user_id>', methods=['POST'])\n@login_required\n"
+        "def delete_user(user_id):\n    return remove(user_id)\n",
+        "@app.route('/admin/delete/<int:user_id>', methods=['POST'])\n"
+        "def delete_user(user_id):\n    return remove(user_id)\n",
+        LOGIN_FLASK + "@app.route('/posts')\ndef posts():\n    return list_posts()\n",
+        LOGIN_FLASK
+        + "@app.route('/signup', methods=['POST'])\ndef signup():\n    return create()\n",
+        LOGIN_FLASK + "@app.post('/webhooks/stripe')\ndef stripe_webhook():\n    return handle()\n",
+        LOGIN_FLASK
+        + "@app.route('/users', methods=['POST'])\ndef create_user():\n    return create()\n",
+        LOGIN_FLASK + "@app.delete('/posts/<int:pid>')\ndef delete_post(pid):\n"
+        "    if not current_user.is_admin:\n        abort(403)\n    return remove(pid)\n",
+        LOGIN_FLASK + "@app.before_request\ndef check():\n    pass\n"
+        "@app.route('/x', methods=['POST'])\ndef x():\n    return 1\n",
+        "router = APIRouter(dependencies=[Depends(verify)])\n"
+        + LOGIN_FASTAPI
+        + "@router.delete('/items/{item_id}')\ndef delete(item_id: int):\n    return remove()\n",
+        LOGIN_FASTAPI + "@router.delete('/items/{item_id}')\n"
+        "def delete(item_id: int, current_user: CurrentUser):\n    return remove()\n",
+        "class A(APIView):\n    permission_classes = [IsAuthenticated]\n"
+        "class B(APIView):\n    def post(self, request):\n"
+        "        if not request.user.is_staff:\n            raise PermissionDenied\n",
+    ],
+)
+def test_route_with_login_or_public(code):
+    assert ids(code) == []
+
+
+def test_route_without_login_in_tests_not_reported():
+    code = LOGIN_FLASK + "@app.post('/admin/wipe')\ndef wipe_all():\n    return wipe()\n"
+    assert ids(code) == ["ZTG-PY-043"]
+    assert ids(code, name="tests/test_app.py") == []
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

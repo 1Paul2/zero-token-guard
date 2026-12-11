@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 44)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 45)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1503,6 +1503,59 @@ def test_protection_never_used(code, expected):
 )
 def test_protection_used(code):
     assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-044 route that changes data without a login check (#149) -----------------------
+
+ROUTER = "const router = express.Router();\nrouter.put('/profile', requireAuth, updateProfile);\n"
+NEXT_GET = (
+    "export async function GET(req) {\n  const session = await auth();\n"
+    "  if (!session) return new Response(null, { status: 401 });\n  return Response.json([]);\n}\n"
+)
+
+
+@pytest.mark.parametrize(
+    "code, name",
+    [
+        (ROUTER + "router.delete('/posts/:id', deletePost);", "routes.js"),
+        (ROUTER + "router.post('/posts', async (req, res) => {\n"
+         "  await Post.create({ title: req.body.title });\n});",
+         "routes.js"),
+        (ROUTER + "router.get('/admin/users', listUsers);", "routes.js"),
+        (NEXT_GET + "export async function DELETE(req) {\n  await removeAll();\n}",
+         "app/api/posts/route.ts"),
+    ],
+)  # fmt: skip
+def test_route_without_login(code, name):
+    assert ids(code + "\n", name) == ["ZTG-JS-044"]
+
+
+@pytest.mark.parametrize(
+    "code, name",
+    [
+        (ROUTER + "router.delete('/posts/:id', requireAuth, deletePost);", "routes.js"),
+        ("const router = express.Router();\nrouter.delete('/posts/:id', deletePost);", "routes.js"),
+        ("const router = express.Router();\nrouter.use(requireAuth);\n"
+         "router.delete('/posts/:id', deletePost);\n"
+         "router.put('/me', isAdmin, save);", "routes.js"),
+        (ROUTER + "router.post('/login', login);\nrouter.post('/webhooks/stripe', onStripe);",
+         "routes.js"),
+        (ROUTER + "router.post('/users', async (req, res) => {\n"
+         "  await User.create({ name: req.body.name });\n});",
+         "routes.js"),
+        (ROUTER + "router.delete('/posts/:id', async (req, res) => {\n"
+         "  if (!req.user) return res.sendStatus(401);\n});", "routes.js"),
+        (ROUTER + "axios.post('/api/posts', data);", "routes.js"),
+        (ROUTER + "router.get('/posts', listPosts);", "routes.js"),
+        (NEXT_GET + "export const DELETE = withAuth(async (req) => {\n  await removeAll();\n});",
+         "app/api/posts/route.ts"),
+        (NEXT_GET + "export async function POST(req) {\n  await handle(req);\n}",
+         "app/api/webhooks/stripe/route.ts"),
+        (ROUTER + "router.delete('/posts/:id', deletePost);", "test/routes.test.js"),
+    ],
+)  # fmt: skip
+def test_route_with_login_or_public(code, name):
+    assert ids(code + "\n", name) == []
 
 
 def test_hook_end_to_end(tmp_path):

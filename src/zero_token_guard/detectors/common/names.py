@@ -88,3 +88,31 @@ def is_unguessable_name(name: str) -> bool:
     if last in {"id", "ids"} and len(words) > 1 and words[-2] in {"session", "sess"}:
         return True
     return last in {"code", "link", "url"} and bool(CODE_WORDS & set(words[:-1]))
+
+
+#: Words of routes that are open on purpose: `/login`, `/signup`, `/webhooks/stripe`, `/health`,
+#: and `create_user` (signing up through an API).
+OPEN_WORDS = frozenset(
+    {"login", "logout", "signin", "signup", "signout", "register", "registration", "webhook",
+     "webhooks", "hook", "hooks", "health", "healthz", "healthcheck", "callback", "token",
+     "tokens", "reset", "forgot", "oauth", "oauth2", "auth", "authorize", "verify",
+     "verification", "confirm", "confirmation", "public", "csrf", "ping", "status", "ready",
+     "readiness", "liveness", "metrics", "contact", "subscribe", "unsubscribe", "feedback",
+     "invite", "activate", "activation", "password", "session", "sessions", "captcha",
+     "refresh", "createuser", "createaccount", "newuser", "newaccount"}
+)  # fmt: skip
+
+
+#: The address that creates a user in a REST API: `/users`, `/api/v1/accounts/`.
+SIGN_UP_ADDRESS = re.compile(r"""['"`]?/(?:[\w-]+/)*(?:users|accounts)/?['"`]?(?:\s|$)""")
+
+
+def is_open_route(text: str) -> bool:
+    """A route that is public on purpose, from its address or the name of its handler:
+    `/login`, `sign_up`, `/webhooks/stripe`, `createUser`, `/api/users`. `/posts`, `delete_user`,
+    `/users/:id`: no."""
+    if SIGN_UP_ADDRESS.search(text) and "admin" not in text.casefold():
+        return True
+    words = [word.casefold() for word in WORD.findall(text)]
+    pairs = {first + second for first, second in zip(words, words[1:], strict=False)}
+    return bool(OPEN_WORDS & (set(words) | pairs))

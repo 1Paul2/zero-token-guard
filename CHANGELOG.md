@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (120 rules)
+### Checks (122 rules)
 
 - **Secrets** (24 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, `.env` files, secrets with a
@@ -46,7 +46,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - **Dependencies** (4 rules): packages that do not exist (hallucinated), very new packages,
   names one typo away from a popular package, and pinned versions with known
   vulnerabilities from the public OSV database.
-- **Python** (42 rules, using `ast`): SQL injection, code injection, OS command injection,
+- **Python** (43 rules, using `ast`): SQL injection, code injection, OS command injection,
   TLS verification turned off, unsafe deserialization, debug mode left on (Django settings
   and Flask `app.run(debug=True)`), secrets in logs, tracebacks sent to the client, path
   traversal, server-side request forgery, open redirects, CSRF protection turned off, HTML
@@ -61,8 +61,9 @@ The first version people can install and use (`pip install zero-token-guard`).
   entities, NoSQL injection, whole requests saved to the database, OAuth logins without
   state, WebSockets without login, rate limits that are never used and, with medium
   severity, session tokens without an expiry, Django sites that answer to any name, forms,
-  serializers that accept every field and archives of the request read without a size limit.
-- **JavaScript and TypeScript** (43 rules): code injection, cross-site scripting, OS command
+  serializers that accept every field, archives of the request read without a size limit and
+  routes that change data without a login check, next to routes that have one.
+- **JavaScript and TypeScript** (44 rules): code injection, cross-site scripting, OS command
   injection, SQL injection (template strings and `+`), TLS verification turned off, secrets
   in logs, error stacks sent to the client, path traversal, server-side request forgery,
   open redirects, passwords stored with a fast hash, session tokens (JWT) without a checked
@@ -78,7 +79,8 @@ The first version people can install and use (`pip install zero-token-guard`).
   client's name, rate limits and protections that are never used and, with medium severity,
   session tokens without an expiry, links to addresses written by users, session tokens kept
   in localStorage, Socket.IO open to every site with credentials, messages sent with
-  postMessage to any site, uploads saved with the client's name and uploads without limits.
+  postMessage to any site, uploads saved with the client's name, uploads without limits and
+  routes that change data without a login check, next to routes that have one.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
   measured with 144 pairs of programs in [docs/detection.md](docs/detection.md). Together they
