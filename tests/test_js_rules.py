@@ -1558,6 +1558,56 @@ def test_route_with_login_or_public(code, name):
     assert ids(code + "\n", name) == []
 
 
+# --- answers of AI models used as input (#146) ----------------------------------------------
+
+COMPLETION = (
+    "const completion = await openai.chat.completions.create({\n  model,\n  messages,\n});\n"
+)
+
+
+@pytest.mark.parametrize(
+    "code, expected",
+    [
+        (COMPLETION + "const sql = completion.choices[0].message.content;\nawait db.query(sql);",
+         "ZTG-JS-004"),
+        ("const answer = completion.choices[0].message.content;\n"
+         "await db.query(`SELECT * FROM t WHERE name = '${answer}'`);", "ZTG-JS-004"),
+        ("const { exec } = require('child_process');\n"
+         "const { text } = await generateText({ model, prompt });\nexec(text);", "ZTG-JS-003"),
+        ("const msg = await anthropic.messages.create({ model, max_tokens: 9, messages });\n"
+         "el.innerHTML = msg.content[0].text;", "ZTG-JS-002"),
+        ("const res = await llm.invoke(question);\neval(res.content);", "ZTG-JS-001"),
+    ],
+)  # fmt: skip
+def test_model_answer_is_input(code, expected):
+    findings = JavaScriptRulesDetector().scan(SourceFile(Path("app.js"), code + "\n"))
+    assert [f.rule_id for f in findings] == [expected]
+    assert findings[0].message.endswith("the value is text written by an AI model")
+    assert findings[0].fix_hint.startswith("treat the answer of the model as user input")
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const { text } = await generateText({ model, prompt });\n"
+        "await db.query('SELECT * FROM t WHERE name = $1', [text]);",
+        "const { text } = await generateText({ model, prompt });\nel.textContent = text;",
+        "const { exec } = require('child_process');\n"
+        "const data = await ipcRenderer.invoke('read');\nexec(data);",
+        "const query = buildQuery(req.body);\nawait db.query(query);",
+    ],
+)
+def test_model_answer_used_safely(code):
+    assert ids(code + "\n") == []
+
+
+def test_whole_query_from_the_request():
+    findings = JavaScriptRulesDetector().scan(
+        SourceFile(Path("app.js"), "db.query(req.body.sql);\n")
+    )
+    assert [(f.rule_id, f.message) for f in findings] == [("ZTG-JS-004", "SQL injection")]
+
+
 def test_hook_end_to_end(tmp_path):
     path = tmp_path / "api.ts"
     path.write_text("db.query(`SELECT * FROM t WHERE id = ${req.params.id}`);\n", encoding="utf-8")

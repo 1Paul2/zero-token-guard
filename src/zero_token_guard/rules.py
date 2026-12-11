@@ -152,6 +152,16 @@ class Rule:
             cwe=self.cwe,
         )
 
+    def finding_from_model(self, file: Path, line: int) -> Finding:
+        """A finding whose value is the answer of an AI model (#146): whoever writes part of the
+        prompt can choose that text, so it is treated as input of the user."""
+        return self.finding(
+            file,
+            line,
+            f"{self.title}: the value is text written by an AI model",
+            f"treat the answer of the model as user input; {self.fix_hint}",
+        )
+
 
 _REGISTRY: dict[str, Rule] = {}
 

@@ -1427,6 +1427,62 @@ def test_route_without_login_in_tests_not_reported():
     assert ids(code, name="tests/test_app.py") == []
 
 
+# --- answers of AI models used as input (#146) ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code, expected",
+    [
+        ("def ask(llm, conn, q):\n    sql = llm.invoke(q).content\n    return conn.execute(sql)",
+         "ZTG-PY-001"),
+        ("def ask(client, cur, q):\n    r = client.chat.completions.create(model='m', messages=q)\n"
+         "    cur.execute(r.choices[0].message.content)", "ZTG-PY-001"),
+        ("def ask(client, cur):\n"
+         "    name = client.responses.create(model='m', input='x').output_text\n"
+         "    cur.execute(f\"SELECT * FROM t WHERE name = '{name}'\")", "ZTG-PY-001"),
+        ("import subprocess\nasync def run(client):\n"
+         "    msg = await client.messages.create(model='m', max_tokens=9, messages=[])\n"
+         "    subprocess.run(msg.content[0].text, shell=True)", "ZTG-PY-003"),
+        ("def calc(model, p):\n    return eval(model.generate_content(p).text)", "ZTG-PY-002"),
+        ("def go(chain, q):\n    exec(chain.invoke({'q': q}))", "ZTG-PY-002"),
+    ],
+)  # fmt: skip
+def test_model_answer_is_input(code, expected):
+    findings = PythonRulesDetector().scan(SourceFile(Path("app.py"), code + "\n"))
+    assert [f.rule_id for f in findings] == [expected]
+    assert findings[0].message.endswith("the value is text written by an AI model")
+    assert findings[0].fix_hint.startswith("treat the answer of the model as user input")
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def ask(llm, conn, q):\n    name = llm.invoke(q).content\n"
+        "    return conn.execute('SELECT * FROM t WHERE name = ?', (name,))",
+        "import json\ndef go(llm, cur, q):\n    data = json.loads(llm.invoke(q).content)\n"
+        "    cur.execute('SELECT 1 WHERE a = ?', (data['a'],))",
+        "def go(model, x):\n    return model.predict(x)",
+    ],
+)
+def test_model_answer_used_safely(code):
+    assert ids(code + "\n") == []
+
+
+def test_whole_query_from_the_request():
+    code = (
+        "from flask import request\n@app.get('/q')\ndef q():\n    cur.execute(request.args['q'])\n"
+    )
+    findings = PythonRulesDetector().scan(SourceFile(Path("app.py"), code))
+    assert [(f.rule_id, f.message) for f in findings] == [("ZTG-PY-001", "SQL injection")]
+
+
+def test_other_values_keep_the_message():
+    code = "def go(model, cur, x):\n    y = model.predict(x)\n"
+    code += "    cur.execute(f'INSERT INTO t VALUES ({y})')\n"
+    findings = PythonRulesDetector().scan(SourceFile(Path("app.py"), code))
+    assert [(f.rule_id, f.message) for f in findings] == [("ZTG-PY-001", "SQL injection")]
+
+
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------
 
 

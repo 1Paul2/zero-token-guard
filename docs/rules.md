@@ -610,10 +610,10 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 - **Severity:** high
 - **CWE:** [CWE-89](https://cwe.mitre.org/data/definitions/89.html)
 - **OWASP Top 10:2025:** [A05:2025 Injection](https://owasp.org/Top10/2025/A05_2025-Injection/)
-- **Vulnerable example** ([`tests/rules/ZTG-PY-001/vulnerable-format.py`](../tests/rules/ZTG-PY-001/vulnerable-format.py)):
+- **Vulnerable example** ([`tests/rules/ZTG-PY-001/vulnerable-ai.py`](../tests/rules/ZTG-PY-001/vulnerable-ai.py)):
 
   ```python
-  session.execute(text("DELETE FROM items WHERE id = {}".format(item_id)))
+  return conn.execute(sql).fetchall()
   ```
 
 - **How to fix:** use a parameterized query: execute(sql, params) with placeholders, never string building. See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html).
@@ -1198,10 +1198,10 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 - **Severity:** high
 - **CWE:** [CWE-78](https://cwe.mitre.org/data/definitions/78.html)
 - **OWASP Top 10:2025:** [A05:2025 Injection](https://owasp.org/Top10/2025/A05_2025-Injection/)
-- **Vulnerable example** ([`tests/rules/ZTG-JS-003/vulnerable-import.mjs`](../tests/rules/ZTG-JS-003/vulnerable-import.mjs)):
+- **Vulnerable example** ([`tests/rules/ZTG-JS-003/vulnerable-ai.js`](../tests/rules/ZTG-JS-003/vulnerable-ai.js)):
 
-  ```text
-  export const size = (dir) => execSync("du -sh " + dir).toString();
+  ```javascript
+  exec(text);
   ```
 
 - **How to fix:** pass the values in an array of arguments to execFile or spawn, without a shell. See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html).
@@ -1211,10 +1211,10 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 - **Severity:** high
 - **CWE:** [CWE-89](https://cwe.mitre.org/data/definitions/89.html)
 - **OWASP Top 10:2025:** [A05:2025 Injection](https://owasp.org/Top10/2025/A05_2025-Injection/)
-- **Vulnerable example** ([`tests/rules/ZTG-JS-004/vulnerable-concat.js`](../tests/rules/ZTG-JS-004/vulnerable-concat.js)):
+- **Vulnerable example** ([`tests/rules/ZTG-JS-004/vulnerable-ai.js`](../tests/rules/ZTG-JS-004/vulnerable-ai.js)):
 
   ```javascript
-  const user = await db.query("SELECT * FROM users WHERE id = " + req.params.id);
+  const rows = await db.query(sql);
   ```
 
 - **How to fix:** use placeholders, e.g. db.query('... WHERE id = $1', [id]), or the driver's sql`` tag. See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html).
