@@ -23,6 +23,8 @@
   `is_admin`. Pydantic models, forms and serializers check the fields and are not reported.
 - ZTG-PY-041 A ZIP or TAR file of the request read without looking at the size of its entries:
   a small upload can unpack to gigabytes. Medium severity.
+- ZTG-PY-042 A `Limiter(...)` of Flask-Limiter or SlowAPI that the file never uses: no route has
+  `@limiter.limit(...)` and it has no `default_limits`, so nothing is limited.
 - ZTG-PY-038 A Django form or serializer with `fields = "__all__"`, which accepts every column
   of the model. Medium severity.
 """
@@ -71,6 +73,14 @@ ARCHIVE_SIZE_RULE = python_rule(
     "add up file_size of infolist() and refuse the archive above a limit before reading it",
     "File_Upload_Cheat_Sheet",
     Severity.MEDIUM,
+)
+UNUSED_LIMIT_RULE = python_rule(
+    "ZTG-PY-042",
+    "Rate limit defined but never used",
+    "CWE-770",
+    "A06",
+    'decorate the routes with @limiter.limit("5/minute"), or give the Limiter default_limits',
+    "Denial_of_Service_Cheat_Sheet",
 )
 #: Names that show a limit of size: `item.file_size`, `MAX_UNPACKED_SIZE`.
 SIZE_CHECK = re.compile(r"file_size|compress_size|uncompressed|max\w*size|size\w*limit", re.I)
@@ -274,6 +284,8 @@ def check_assignment(node: ast.Assign, target: ast.expr, context: Context) -> No
 
 def check_module(node: ast.Module, context: Context) -> None:
     _check_django_cors(node, context)
+    if context.modules & {"flask_limiter", "slowapi"} and not context.in_non_production_file():
+        _check_unused_limiter(node, context)
     if not _is_production_settings(context.path):
         return
     for statement in node.body:
@@ -541,3 +553,23 @@ def _checks_sizes(context: Context) -> bool:
         and SIZE_CHECK.search(node.id)
         for node in context.nodes
     )
+
+
+def _check_unused_limiter(node: ast.Module, context: Context) -> None:
+    """`limiter = Limiter(get_remote_address, app=app)`, and no `@limiter.limit(...)`."""
+    for statement in node.body:
+        if not isinstance(statement, ast.Assign) or not isinstance(statement.value, ast.Call):
+            continue
+        call = statement.value
+        if name_of(call.func) != "Limiter" or len(statement.targets) != 1:
+            continue
+        if keyword_value(call, "default_limits") or keyword_value(call, "application_limits"):
+            continue
+        name = name_of(statement.targets[0])
+        uses = [
+            child
+            for child in context.nodes
+            if isinstance(child, ast.Name) and child.id == name and isinstance(child.ctx, ast.Load)
+        ]
+        if not uses:
+            context.report(UNUSED_LIMIT_RULE, statement)

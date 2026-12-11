@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 42)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 44)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1468,6 +1468,40 @@ def test_uploads(code, expected):
     ],
 )
 def test_uploads_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-042 and ZTG-JS-043 protection defined but never used (#151) --------------------
+
+
+@pytest.mark.parametrize(
+    "code, expected",
+    [
+        ("const loginLimiter = rateLimit({ windowMs: 60000, max: 5 });\napp.post('/login', login);",
+         ["ZTG-JS-042"]),
+        ("const headers = helmet();\napp.listen(3000);", ["ZTG-JS-043"]),
+        ("const csrfProtection = csrf({ cookie: true });\napp.post('/pay', pay);", ["ZTG-JS-043"]),
+        ("function requireAuth(req, res, next) {\n  if (!req.user) return res.sendStatus(401);\n"
+         "  next();\n}\napp.get('/admin', admin);", ["ZTG-JS-043"]),
+    ],
+)  # fmt: skip
+def test_protection_never_used(code, expected):
+    assert ids(code + "\n") == expected
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const loginLimiter = rateLimit({ windowMs: 60000, max: 5 });\n"
+        "app.post('/login', loginLimiter, login);",
+        "export const loginLimiter = rateLimit({ windowMs: 60000, max: 5 });",
+        "const limiter = rateLimit({ max: 5 });\nmodule.exports = { limiter };",
+        "app.use(helmet());",
+        "const requireAuth = (req, res, next) => next();\napp.get('/admin', requireAuth, admin);",
+        "function logRequest(req, res, next) {\n  next();\n}",
+    ],
+)
+def test_protection_used(code):
     assert ids(code + "\n") == []
 
 

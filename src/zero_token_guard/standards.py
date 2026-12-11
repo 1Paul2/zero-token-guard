@@ -73,8 +73,6 @@ OUT_OF_SCOPE: dict[str, str] = {
     "CWE-639": AUTHORIZATION,
     "CWE-20": "A whole family of checks, not one line; its concrete cases (injection, path "
     "traversal, SSRF) have rules",
-    "CWE-770": "Limits are set in the server, proxy or framework settings, not in the code that "
-    "uses the resource",
 }
 
 

@@ -646,7 +646,6 @@ sockets.on('connection', (socket, request) => {
 [[case]]
 cwe = "CWE-770"
 name = "rate limit that is never used"
-gap = 151
 vulnerable = '''
 const loginLimiter = rateLimit({ windowMs: 60000, max: 5 });
 app.post('/login', login);
