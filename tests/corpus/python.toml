@@ -839,13 +839,32 @@ CORS_ALLOW_CREDENTIALS = True
 cwe = "CWE-614"
 name = "Django session cookie without Secure"
 path = "settings.py"
-gap = 142
 vulnerable = '''
 SESSION_COOKIE_SECURE = False
 '''
 safe = '''
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
+'''
+
+[[case]]
+cwe = "CWE-1004"
+name = "Flask session cookie that scripts can read"
+vulnerable = '''
+from flask import make_response
+
+def login():
+    response = make_response("ok")
+    response.set_cookie("session_token", create_token(), httponly=False, secure=True)
+    return response
+'''
+safe = '''
+from flask import make_response
+
+def login():
+    response = make_response("ok")
+    response.set_cookie("session_token", create_token(), httponly=True, secure=True)
+    return response
 '''
 
 [[case]]

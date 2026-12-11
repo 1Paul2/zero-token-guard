@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 22)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 25)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -974,6 +974,63 @@ def test_open_cors_with_credentials(code):
 )
 def test_cors_not_reported(code):
     assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-022 to ZTG-JS-024 cookies and stored tokens (#142) ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("res.cookie('session', id, { httpOnly: false, secure: true });", ["ZTG-JS-022"]),
+        ("res.cookie('token', jwt, { httpOnly: true, secure: false });", ["ZTG-JS-023"]),
+        (
+            "res.cookie('connect.sid', id, { httpOnly: false, secure: false });",
+            ["ZTG-JS-022", "ZTG-JS-023"],
+        ),
+        ("res.cookie('auth', t, { httpOnly: true, sameSite: 'none' });", ["ZTG-JS-023"]),
+        ("cookies().set('session', token, { httpOnly: false });", ["ZTG-JS-022"]),
+        ("ctx.cookies.set('refresh_token', t, { secure: false });", ["ZTG-JS-023"]),
+        ("setCookie(c, 'session', id, { httpOnly: false });", ["ZTG-JS-022"]),  # Hono
+        (
+            "app.use(session({\n  secret: process.env.SECRET,\n"
+            "  cookie: { httpOnly: false, maxAge: 3600000 },\n}));",
+            ["ZTG-JS-022"],
+        ),
+        ("localStorage.setItem('token', data.token);", ["ZTG-JS-024"]),
+        ("localStorage.setItem(ACCESS_TOKEN_KEY, token);", ["ZTG-JS-024"]),
+        ("localStorage.authToken = token;", ["ZTG-JS-024"]),
+        ("localStorage['jwt'] = token;", ["ZTG-JS-024"]),
+    ],
+)
+def test_cookie_flags_and_stored_tokens(code, expected):
+    assert ids(code + "\n") == expected
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "res.cookie('session', id, { httpOnly: true, secure: true, sameSite: 'lax' });",
+        "res.cookie('theme', 'dark', { httpOnly: false });",
+        "res.cookie('XSRF-TOKEN', req.csrfToken(), { httpOnly: false });",
+        "res.cookie('session', id, { secure: process.env.NODE_ENV === 'production' });",
+        "res.cookie('session', id, { sameSite: 'none', secure: true });",
+        "res.cookie(name, value, { httpOnly: false });",
+        "app.use(session({ cookie: { httpOnly: true, secure: true } }));",
+        "const options = { cookie: { httpOnly: false } };",  # no session in the file
+        "localStorage.setItem('theme', 'dark');",
+        "const token = localStorage.getItem('token');",
+        "localStorage.removeItem('token');",
+    ],
+)
+def test_cookie_flags_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+def test_cookie_flags_not_reported_in_development_files():
+    code = "res.cookie('session', id, { httpOnly: false, secure: false });\n"
+    assert ids(code, "test/server.test.js") == []
+    assert ids("localStorage.setItem('access_token', 'invalid');\n", "tests/login.spec.ts") == []
 
 
 def test_hook_end_to_end(tmp_path):
