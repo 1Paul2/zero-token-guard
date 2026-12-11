@@ -23,6 +23,7 @@ from zero_token_guard.detectors.javascript import (
     system,
     web,
 )
+from zero_token_guard.detectors.javascript.helpers import helpers
 from zero_token_guard.detectors.javascript.lexer import tokenize
 from zero_token_guard.detectors.javascript.request import MODEL_INPUT, carries_input, input_names
 from zero_token_guard.detectors.javascript.rule import DETECTOR_NAME
@@ -49,6 +50,19 @@ class JavaScriptRulesDetector(Detector):
                         findings.append(rule.finding_from_model(source.path, line))
                     else:
                         findings.append(rule.finding(source.path, line))
+        for helper in helpers(views, lambda offset: bisect.bisect_right(line_starts, offset)):
+            for family in FAMILIES:
+                for rule, offset in family.find(helper.views):
+                    original = helper.file_offset(offset)
+                    if original is None:
+                        continue
+                    line = bisect.bisect_right(line_starts, original)
+                    if not any(f.rule_id == rule.rule_id and f.line == line for f in findings):
+                        message = (
+                            f"{rule.title}: the value is input passed to {helper.name}() "
+                            f"on line {helper.call_line}"
+                        )
+                        findings.append(rule.finding(source.path, line, message))
         findings.sort(key=lambda f: (f.line, f.rule_id))
         return findings
 

@@ -155,6 +155,13 @@ class Context:
         self.class_definitions: dict[str, ast.ClassDef] = {}
         #: Names of the classes around the current node (`class TestingConfig`).
         self.classes: list[str] = []
+        #: The functions of the file, by name, to follow input into them (#132).
+        self.functions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+        #: Parameters of those functions that get input in a call, and the first caller.
+        self.helper_inputs: dict[int, set[str]] = {}
+        self.callers: dict[int, str] = {}
+        #: While a function is checked again: its name and the name of its caller.
+        self.helper: tuple[str, str] | None = None
 
     def values_of(self, name: str) -> list[ast.expr]:
         """Every value assigned to `name`: in this function or, if it is not a name of the
@@ -349,12 +356,17 @@ class Context:
         return for_development(self.path, self.classes)
 
     # Correccion - Poll: el mensaje dice cuando el valor es texto escrito por un modelo de IA
+    # Correccion - Poll: y nombra la funcion que pasa la entrada a una funcion auxiliar (#132)
     def report(self, rule: Rule, node: ast.AST) -> None:
         line = getattr(node, "lineno", 1)
         # `return jsonify(traceback.format_exc()), 500` matches twice: report it once.
         if not any(f.rule_id == rule.rule_id and f.line == line for f in self.findings):
             if self.from_model(node):
                 self.findings.append(rule.finding_from_model(self.path, line))
+            elif self.helper is not None:
+                helper, caller = self.helper
+                message = f"{rule.title}: the value is input that {caller}() passes to {helper}()"
+                self.findings.append(rule.finding(self.path, line, message))
             else:
                 self.findings.append(rule.finding(self.path, line))
 

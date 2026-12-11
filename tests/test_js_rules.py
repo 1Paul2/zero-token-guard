@@ -1608,6 +1608,48 @@ def test_whole_query_from_the_request():
     assert [(f.rule_id, f.message) for f in findings] == [("ZTG-JS-004", "SQL injection")]
 
 
+# --- input followed into functions of the same file (#132) ---------------------------------
+
+LOAD = (
+    "async function load(address) {\n  const answer = await fetch(address);\n"
+    "  return answer.json();\n}\n"
+)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        LOAD + "app.get('/p', async (req, res) => {\n  res.json(await load(req.query.url));\n});",
+        LOAD.replace("async function load(address) {", "const load = async (address) => {")
+        + "app.get('/p', async (req, res) => {\n  res.json(await load(req.query.url));\n});",
+        LOAD + "app.get('/p', async (req, res) => {\n  const { url } = req.query;\n"
+        "  res.json(await load(url));\n});",
+    ],
+)
+def test_input_followed_into_a_helper(code):
+    findings = JavaScriptRulesDetector().scan(SourceFile(Path("app.js"), code + "\n"))
+    assert [(f.rule_id, f.line) for f in findings] == [("ZTG-JS-009", 2)]
+    assert findings[0].message.startswith(
+        "Server-side request forgery: the value is input passed to load() on line "
+    )
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        LOAD + "app.get('/s', async (req, res) => res.json(await load('https://x.example.com/')));",
+        "function get(id, address) {\n  return fetch(address);\n}\n"
+        "app.get('/x', (req, res) => get(req.query.id, 'https://x.example.com/'));",
+        LOAD + "function load(x) {\n  return 1;\n}\n"
+        "app.get('/p', async (req, res) => res.json(await load(req.query.url)));",
+        "function show(id) {\n  return db.query('SELECT * FROM t WHERE id = $1', [id]);\n}\n"
+        "app.get('/s', (req, res) => show(req.params.id));",
+    ],
+)
+def test_helper_without_input_not_reported(code):
+    assert ids(code + "\n") == []
+
+
 def test_hook_end_to_end(tmp_path):
     path = tmp_path / "api.ts"
     path.write_text("db.query(`SELECT * FROM t WHERE id = ${req.params.id}`);\n", encoding="utf-8")

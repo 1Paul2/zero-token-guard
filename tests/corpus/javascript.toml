@@ -288,7 +288,6 @@ router.get('/status', async (ctx) => {
 [[case]]
 cwe = "CWE-918"
 name = "through a helper function"
-gap = 132
 vulnerable = '''
 async function load(address) {
   const answer = await fetch(address);

@@ -60,7 +60,8 @@ The first version people can install and use (`pip install zero-token-guard`).
   the code, signatures and secrets compared with ==, XML parsers that read external
   entities, NoSQL injection, whole requests saved to the database, OAuth logins without
   state, WebSockets without login, rate limits that are never used, answers of AI models
-  (OpenAI, Anthropic, Google, LangChain) used as SQL, commands or code and, with medium
+  (OpenAI, Anthropic, Google, LangChain) used as SQL, commands or code, input that a
+  function of the file passes to another one (up to three calls deep) and, with medium
   severity, session tokens without an expiry, Django sites that answer to any name, forms,
   serializers that accept every field, archives of the request read without a size limit and
   routes that change data without the login check that other routes of the file have.
@@ -79,11 +80,11 @@ The first version people can install and use (`pip install zero-token-guard`).
   secrets sent with postMessage to any site, uploads saved in a public folder with the
   client's name, rate limits and protections that are never used, answers of AI models
   (OpenAI, Anthropic, Google, the Vercel AI SDK, LangChain) used as SQL, commands, code or
-  HTML and, with medium severity, session tokens without an expiry, links to addresses
-  written by users, session tokens kept in localStorage, Socket.IO open to every site with
-  credentials, messages sent with postMessage to any site, uploads saved with the client's
-  name, uploads without limits and routes that change data without the login check that
-  other routes of the file have.
+  HTML, input that a function of the file passes to another one and, with medium severity,
+  session tokens without an expiry, links to addresses written by users, session tokens kept
+  in localStorage, Socket.IO open to every site with credentials, messages sent with
+  postMessage to any site, uploads saved with the client's name, uploads without limits and
+  routes that change data without the login check that other routes of the file have.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
   measured with 144 pairs of programs in [docs/detection.md](docs/detection.md). Together they
