@@ -321,7 +321,6 @@ def load(name):
 [[case]]
 cwe = "CWE-611"
 name = "lxml with external entities"
-gap = 143
 vulnerable = '''
 from lxml import etree
 

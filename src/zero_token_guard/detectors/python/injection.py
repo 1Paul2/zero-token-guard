@@ -10,6 +10,9 @@
   Jinja2 and Mako run what is between `{{ }}`. The input must be a variable of the template.
 - ZTG-PY-021 A regular expression written by the user (`re.search(request.args["q"], text)`): a
   short text can keep the server busy for minutes.
+- ZTG-PY-035 An XML parser that reads external entities, so the XML can include `/etc/passwd`
+  or call an internal address: lxml with `resolve_entities=True`, `no_network=False` or
+  `load_dtd=True`, and `xml.sax` with `feature_external_ges` on. `xml.etree` does not read them.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ import ast
 import re
 
 from zero_token_guard.detectors.python.context import Context
-from zero_token_guard.detectors.python.nodes import is_constant, keyword_value, name_of
+from zero_token_guard.detectors.python.nodes import is_constant, is_on, keyword_value, name_of
 from zero_token_guard.detectors.python.rule import python_rule
 
 SQL_RULE = python_rule(
@@ -63,6 +66,17 @@ TEMPLATE_RULE = python_rule(
     "render_template_string('Hi {{ name }}', name=name)",
     "Injection_Prevention_Cheat_Sheet",
 )
+
+XML_RULE = python_rule(
+    "ZTG-PY-035",
+    "XML parser that reads external entities",
+    "CWE-611",
+    "A02",
+    "keep the defaults of lxml (resolve_entities, no_network), or parse with defusedxml",
+    "XML_External_Entity_Prevention_Cheat_Sheet",
+)
+#: Features of `xml.sax` that make the parser read files and addresses named in the XML.
+EXTERNAL_FEATURES = frozenset({"feature_external_ges", "feature_external_pes"})
 
 REGEX_RULE = python_rule(
     "ZTG-PY-021",
@@ -135,6 +149,9 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
         if not _is_constant_command(first):
             context.report(SHELL_RULE, node)
 
+    if _reads_external_entities(node, name, owner, context):
+        context.report(XML_RULE, node)
+
     if name in REGEX_FUNCTIONS and owner in {"re", "regex"}:
         if context.from_request(first or keyword_value(node, "pattern")):
             context.report(REGEX_RULE, node)
@@ -170,3 +187,16 @@ def _template_text(node: ast.Call, name: str, owner: str, context: Context) -> a
     return (
         node.args[0] if node.args else keyword_value(node, "source") or keyword_value(node, "text")
     )
+
+
+def _reads_external_entities(node: ast.Call, name: str, owner: str, context: Context) -> bool:
+    """`etree.XMLParser(resolve_entities=True)`, `parser.setFeature(feature_external_ges, 1)`."""
+    if name == "XMLParser" and owner in {"etree", ""} and "lxml" in context.modules:
+        return (
+            is_on(keyword_value(node, "resolve_entities"))
+            or is_constant(keyword_value(node, "no_network"), False)
+            or is_on(keyword_value(node, "load_dtd"))
+        )
+    if name == "setFeature" and len(node.args) == 2:
+        return name_of(node.args[0]) in EXTERNAL_FEATURES and is_on(node.args[1])
+    return False

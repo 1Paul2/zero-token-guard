@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 35)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 36)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1097,6 +1097,41 @@ def test_signature_compared_in_tests_is_not_reported():
         WEBHOOK + "def test_hook():\n    assert hmac.new(KEY, b'x', 'sha256').hexdigest() == SIG\n"
     )
     assert ids(code, "tests/test_hook.py") == []
+
+
+# --- ZTG-PY-035 XML parsers that read external entities (#143) -----------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from lxml import etree\nparser = etree.XMLParser(resolve_entities=True, no_network=False)",
+        "from lxml import etree\nparser = etree.XMLParser(no_network=False)",
+        "from lxml.etree import XMLParser\nparser = XMLParser(load_dtd=True)",
+        "import xml.sax\nfrom xml.sax.handler import feature_external_ges\n"
+        "parser = xml.sax.make_parser()\nparser.setFeature(feature_external_ges, True)",
+        "import xml.sax\nparser = xml.sax.make_parser()\n"
+        "parser.setFeature(xml.sax.handler.feature_external_pes, 1)",
+    ],
+)
+def test_xml_parser_reads_external_entities(code):
+    assert ids(code + "\n") == ["ZTG-PY-035"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from lxml import etree\nparser = etree.XMLParser(resolve_entities=False, no_network=True)",
+        "from lxml import etree\nparser = etree.XMLParser(remove_blank_text=True)",
+        "import xml.etree.ElementTree as ET\nroot = ET.fromstring(data)",
+        "from xml.sax.handler import feature_external_ges\n"
+        "parser.setFeature(feature_external_ges, False)",
+        "import defusedxml.ElementTree as ET\nroot = ET.fromstring(data)",
+        "parser = html.parser.HTMLParser()\nother = XMLParser(load_dtd=True)",  # not lxml
+    ],
+)
+def test_xml_parser_not_reported(code):
+    assert ids(code + "\n") == []
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

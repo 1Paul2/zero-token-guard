@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (98 rules)
+### Checks (100 rules)
 
 - **Secrets** (24 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, `.env` files, secrets with a
@@ -46,7 +46,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - **Dependencies** (4 rules): packages that do not exist (hallucinated), very new packages,
   names one typo away from a popular package, and pinned versions with known
   vulnerabilities from the public OSV database.
-- **Python** (34 rules, using `ast`): SQL injection, code injection, OS command injection,
+- **Python** (35 rules, using `ast`): SQL injection, code injection, OS command injection,
   TLS verification turned off, unsafe deserialization, debug mode left on (Django settings
   and Flask `app.run(debug=True)`), secrets in logs, tracebacks sent to the client, path
   traversal, server-side request forgery, open redirects, CSRF protection turned off, HTML
@@ -57,9 +57,10 @@ The first version people can install and use (`pip install zero-token-guard`).
   files, files that any user can change, CORS open to every site with credentials, cookies
   sent without encryption, session cookies that scripts can read, tokens made with a
   predictable generator, broken or weak encryption, fixed IVs and encryption keys written in
-  the code, signatures and secrets compared with == and, with medium severity, session
-  tokens without an expiry and Django sites that answer to any name.
-- **JavaScript and TypeScript** (29 rules): code injection, cross-site scripting, OS command
+  the code, signatures and secrets compared with ==, XML parsers that read external entities
+  and, with medium severity, session tokens without an expiry and Django sites that answer
+  to any name.
+- **JavaScript and TypeScript** (30 rules): code injection, cross-site scripting, OS command
   injection, SQL injection (template strings and `+`), TLS verification turned off, secrets
   in logs, error stacks sent to the client, path traversal, server-side request forgery,
   open redirects, passwords stored with a fast hash, session tokens (JWT) without a checked
@@ -68,9 +69,9 @@ The first version people can install and use (`pip install zero-token-guard`).
   Electron windows, files that any user can change, CORS open to every site with
   credentials, session cookies that scripts can read, cookies sent without encryption,
   tokens made with a predictable generator, broken or weak encryption, fixed IVs and
-  encryption keys written in the code, signatures and secrets compared with == and, with
-  medium severity, session tokens without an expiry, links to addresses written by users and
-  session tokens kept in localStorage.
+  encryption keys written in the code, signatures and secrets compared with ==, XML parsers
+  that read external entities and, with medium severity, session tokens without an expiry,
+  links to addresses written by users and session tokens kept in localStorage.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
   measured with 140 pairs of programs in [docs/detection.md](docs/detection.md). Together they cover 9 of the
