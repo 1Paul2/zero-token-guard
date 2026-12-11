@@ -522,7 +522,6 @@ app.post('/login', async (req, res) => {
 [[case]]
 cwe = "CWE-915"
 name = "whole body saved in a model"
-gap = 140
 vulnerable = '''
 app.post('/users', async (req, res) => {
   res.json(await User.create(req.body));

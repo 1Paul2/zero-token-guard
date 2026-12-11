@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 32)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 33)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -845,7 +845,7 @@ ARROW = (
         ("data[user.id][req.params.b] = 1;", []),
         ("const { a, b } = req.body;\nif (!FIELDS.includes(a)) return;\ndata[a][b] = 1;", []),
         ("const { a, b } = req.body;\nconst same = data[a][b] === 1;", []),
-        ("Object.assign(settings, req.body);", []),
+        ("Object.assign(settings, req.body);", ["ZTG-JS-032"]),  # not pollution (#140)
     ],
 )
 def test_prototype_pollution(code, expected):
@@ -1255,6 +1255,46 @@ def test_nosql_injection(code):
     ],
 )
 def test_nosql_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-032 whole request body saved (#140) ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "res.json(await User.create(req.body));",
+        "await User.findByIdAndUpdate(req.params.id, req.body, { new: true });",
+        "const user = new User(req.body);\nawait user.save();",
+        "Object.assign(user, req.body);\nawait user.save();",
+        "await prisma.user.create({ data: req.body });",
+        "await prisma.user.update({ where: { id }, data: { ...req.body, at: new Date() } });",
+        "const data = req.body;\nawait Post.create(data);",
+        "await users.updateOne({ _id: id }, { $set: req.body });",
+    ],
+)
+def test_whole_body_saved(code):
+    assert ids(code + "\n") == ["ZTG-JS-032"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const { email, name } = req.body;\nres.json(await User.create({ email, name }));",
+        "const hmac = crypto.createHmac('sha256', key);\nhmac.update(req.body);",
+        "crypto.createHash('sha256').update(req.body).digest('hex');",
+        "const params = new URLSearchParams(req.body);",
+        "const copy = Object.assign({}, req.body);",
+        "await User.create({ email: req.body.email });",
+        "const data = schema.parse(req.body);\nawait User.create(data);",
+        "const body = z.object({ name: z.string() }).parse(req.body);\n"
+        "await User.create(req.body);",
+        "cache.set(key, req.body);",
+        "Tutorial.updateById(id, new Tutorial(req.body), done);",
+    ],
+)
+def test_whole_body_not_reported(code):
     assert ids(code + "\n") == []
 
 

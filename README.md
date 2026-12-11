@@ -324,7 +324,7 @@ pairs of vulnerable and safe programs.
 | A05 Injection | Covered | [14 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7 |
 | A06 Insecure Design | Out of scope | A flaw in the plan of the app (threat model, business limits), not in a line |
 | A07 Authentication Failures | Covered | [28 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×3, ZTG-SEC ×23 |
-| A08 Software or Data Integrity Failures | Covered | [ZTG-JS-017](docs/rules.md#ztg-js-017-prototype-pollution), [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization), [ZTG-PY-019](docs/rules.md#ztg-py-019-ai-model-that-can-run-code-when-it-is-loaded), [ZTG-PY-020](docs/rules.md#ztg-py-020-ai-model-that-brings-its-own-program) |
+| A08 Software or Data Integrity Failures | Covered | [7 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×5 |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-JS-018](docs/rules.md#ztg-js-018-security-check-that-passes-when-it-fails), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client), [ZTG-PY-022](docs/rules.md#ztg-py-022-security-check-that-passes-when-it-fails) |
 

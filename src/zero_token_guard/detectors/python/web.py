@@ -17,6 +17,12 @@
 - ZTG-PY-027 CORS open to every site with credentials: FastAPI and Starlette's
   `CORSMiddleware`, Flask-CORS and django-cors-headers. These send back the site that asks, so
   any page can read the answers for a logged-in user. `*` without credentials is fine.
+- ZTG-PY-037 The whole request saved in the database: `User(**request.json)`,
+  `User.objects.create(**request.POST.dict())`, `insert_one(request.get_json())`, or `setattr`
+  in a loop over the fields of the request. The client can then set any field, such as
+  `is_admin`. Pydantic models, forms and serializers check the fields and are not reported.
+- ZTG-PY-038 A Django form or serializer with `fields = "__all__"`, which accepts every column
+  of the model. Medium severity.
 """
 
 from __future__ import annotations
@@ -31,11 +37,43 @@ from zero_token_guard.detectors.python.nodes import (
     is_constant,
     is_on,
     keyword_value,
+    name_chain,
     name_of,
     owner_of,
 )
 from zero_token_guard.detectors.python.rule import python_rule
 from zero_token_guard.findings import Severity
+
+MASS_RULE = python_rule(
+    "ZTG-PY-037",
+    "Whole request saved to the database",
+    "CWE-915",
+    "A08",
+    "pick the fields you expect, User(email=data['email']), or check the body with a schema",
+    "Mass_Assignment_Cheat_Sheet",
+)
+ALL_FIELDS_RULE = python_rule(
+    "ZTG-PY-038",
+    "Form or serializer that accepts every field",
+    "CWE-915",
+    "A08",
+    'list the fields that users may change: fields = ["name", "email"]',
+    "Mass_Assignment_Cheat_Sheet",
+    Severity.MEDIUM,
+)
+#: The parts of the request that hold every field that the client sends.
+WHOLE_REQUEST = frozenset(
+    {"json", "get_json", "form", "POST", "GET", "data", "values", "args", "dict", "to_dict"}
+)
+#: Calls that save the dict they get as a whole: `insert_one(data)`, `bulk_create(...)`.
+SAVING_CALLS = frozenset({"insert", "insert_one", "insert_many", "update_one", "update_many"})
+#: Calls of Django and SQLAlchemy that take the fields as `**data`.
+KEYWORD_SAVES = frozenset({"create", "update", "get_or_create", "update_or_create"})
+#: Classes that check the fields they get: pydantic models, forms, serializers.
+CHECKING_CLASS = re.compile(
+    r"(?:Schema|Form|Serializer|Request|Body|Input|Payload|In|Create|Update|Params|Query|Dto|DTO)$"
+)
+CHECKING_BASES = re.compile(r"BaseModel|Schema|Form|Serializer|TypedDict|NamedTuple")
 
 DEBUG_RULE = python_rule(
     "ZTG-PY-006",
@@ -179,6 +217,9 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
         if context.from_request(address) and not context.stays_in_site(address):
             context.report(REDIRECT_RULE, node)
 
+    if _saves_whole_request(node, name, owner, context) and not context.in_non_production_file():
+        context.report(MASS_RULE, node)
+
     if _opens_cors(node, name, context) and not context.in_non_production_file():
         context.report(CORS_RULE, node)
 
@@ -206,6 +247,12 @@ def check_definition(
 def check_assignment(node: ast.Assign, target: ast.expr, context: Context) -> None:
     if _names_csrf_setting(target) and is_constant(node.value, False):
         _report_csrf_off(node, context)
+    # `class Meta: fields = "__all__"` of a ModelForm or a ModelSerializer
+    if name_of(target) == "fields" and is_constant(node.value) and node.value.value == "__all__":
+        outer = context.classes[-2] if len(context.classes) > 1 else ""
+        if context.classes[-1:] == ["Meta"] and not re.search(r"Filter|Admin|Table", outer):
+            if not context.in_non_production_file():
+                context.report(ALL_FIELDS_RULE, node)
 
 
 def check_module(node: ast.Module, context: Context) -> None:
@@ -389,3 +436,70 @@ def _is_production_settings(path: Path) -> bool:
     if not looks_like_settings:
         return False
     return not for_development(path)
+
+
+def _saves_whole_request(node: ast.Call, name: str, owner: str, context: Context) -> bool:
+    """`User(**request.json)`, `objects.create(**request.POST.dict())`, `insert_one(data)` for
+    `data = request.get_json()`, `user.__dict__.update(request.json)`."""
+    if name == "setattr":
+        return _setattr_over_request(node, context)
+    values = []
+    if name[:1].isupper() or name in KEYWORD_SAVES:  # `User(**data)`, `create(**data)`
+        values = [keyword.value for keyword in node.keywords if keyword.arg is None]
+    if name in SAVING_CALLS or name == "update" and owner == "__dict__":
+        values += node.args
+        for arg in node.args:  # `update_one(query, {"$set": request.json})`
+            if isinstance(arg, ast.Dict):
+                pairs = zip(arg.keys, arg.values, strict=True)
+                values += [
+                    value for key, value in pairs if is_constant(key) and key.value == "$set"
+                ]
+    elif name[:1].isupper() and _checks_fields(name, context):
+        return False
+    return any(_whole_request(value, context) for value in values)
+
+
+def _checks_fields(name: str, context: Context) -> bool:
+    """A pydantic model, a form or a serializer, which keeps only the fields that it names."""
+    if CHECKING_CLASS.search(name):
+        return True
+    definition = context.class_definitions.get(name)
+    bases = [name_of(base) for base in definition.bases] if definition else []
+    return any(CHECKING_BASES.search(base) for base in bases)
+
+
+def _whole_request(node: ast.AST, context: Context, depth: int = 0) -> bool:
+    """`request.json`, `request.get_json()`, `request.POST.dict()`, `await request.json()`, a
+    FastAPI parameter typed `dict`, or a name that holds one of them. Not a field of them."""
+    if depth > 4:
+        return False
+    if isinstance(node, ast.Await):
+        return _whole_request(node.value, context, depth + 1)
+    if isinstance(node, ast.Name):
+        annotation = context.scopes[-1].parameters.get(node.id)
+        if node.id in context.scopes[-1].inputs and name_of(annotation) in {"dict", "Dict"}:
+            return True
+        values = context.values_of(node.id)
+        return any(_whole_request(value, context, depth + 1) for value in values)
+    names = name_chain(node)
+    if isinstance(node, ast.Subscript) or "request" not in names:
+        return False
+    return names[-1] in WHOLE_REQUEST
+
+
+def _setattr_over_request(node: ast.Call, context: Context) -> bool:
+    """`for key, value in request.json.items(): setattr(user, key, value)`"""
+    if len(node.args) != 3 or not isinstance(node.args[1], ast.Name):
+        return False
+    key = node.args[1].id
+    for loop in context.nodes:
+        if not isinstance(loop, ast.For | ast.AsyncFor):
+            continue
+        targets = {child.id for child in ast.walk(loop.target) if isinstance(child, ast.Name)}
+        if key not in targets or not any(child is node for child in ast.walk(loop)):
+            continue
+        source = loop.iter
+        if isinstance(source, ast.Call) and name_of(source.func) in {"items", "keys"}:
+            source = getattr(source.func, "value", source)
+        return _whole_request(source, context)
+    return False

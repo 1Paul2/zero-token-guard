@@ -867,7 +867,6 @@ def login():
 [[case]]
 cwe = "CWE-915"
 name = "whole request saved in a model"
-gap = 140
 vulnerable = '''
 from flask import request
 
