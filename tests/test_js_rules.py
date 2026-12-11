@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 29)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 30)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1147,6 +1147,50 @@ def test_encryption_not_reported(code):
 def test_encryption_in_tests_is_not_reported():
     code = "const cipher = crypto.createCipheriv('aes-128-ecb', 'abcdefghijklmnop', null);\n"
     assert ids(code, "test/crypto.spec.js") == []
+
+
+# --- ZTG-JS-029 signatures and secrets compared with === (#209) ----------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const expected = crypto.createHmac('sha256', KEY).update(req.rawBody).digest('hex');\n"
+        "if (req.headers['x-signature'] !== expected) return res.sendStatus(401);",
+        "if (crypto.createHmac('sha256', key).update(body).digest('hex') === signature) ok();",
+        "const hash = CryptoJS.HmacSHA256(body, key).toString();\nif (hash != given) deny();",
+        "if (req.headers['x-api-key'] !== process.env.API_KEY) return res.sendStatus(401);",
+        "const { token } = req.body;\nif (token != config.webhookSecret) deny();",
+        "if (ctx.request.query.key === SECRET_KEY) next();",
+    ],
+)
+def test_signature_compared_with_equals(code):
+    assert ids(code + "\n") == ["ZTG-JS-029"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const expected = crypto.createHmac('sha256', KEY).update(req.rawBody).digest();\n"
+        "const given = Buffer.from(req.headers['x-signature'] || '', 'hex');\n"
+        "if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) deny();",
+        "const sum = crypto.createHash('sha256').update(file).digest('hex');\n"
+        "if (sum !== manifest.checksum) fail();",
+        "if (typeof token !== 'string') return;",
+        "if (apiKey == null) throw new Error('missing key');",
+        "if (req.body.token !== req.cookies.token) deny();",
+        "if (user.password === req.body.password) ok();",
+        "const same = a.length === b.length;",
+        "if (req.query.sort === 'key') sortByKey();",
+    ],
+)
+def test_comparisons_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+def test_signature_compared_in_tests_is_not_reported():
+    code = "expect(crypto.createHmac('sha256', k).update(b).digest('hex') === sig).toBe(true);\n"
+    assert ids(code, "test/hook.spec.js") == []
 
 
 def test_hook_end_to_end(tmp_path):

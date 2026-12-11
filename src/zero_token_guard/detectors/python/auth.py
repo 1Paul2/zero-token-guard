@@ -15,6 +15,9 @@
 - ZTG-PY-029 A session cookie that the scripts of the page can read:
   `SESSION_COOKIE_HTTPONLY = False`, or `set_cookie("session", ..., httponly=False)`. One XSS is
   then enough to steal the session. CSRF cookies are meant to be read and are not reported.
+- ZTG-PY-034 A signature or a secret compared with `==` or `!=`: an HMAC of the request
+  (`hmac.new(...).hexdigest()`), or a value of the request compared with a key of the server
+  (`API_KEY`, `settings.WEBHOOK_SECRET`). The time of the answer tells how much was right.
 """
 
 from __future__ import annotations
@@ -24,11 +27,19 @@ import ast
 from zero_token_guard.detectors.common.names import (
     PROTOCOL_NAME,
     is_password_name,
+    is_secret_name,
     is_security_check,
     is_session_name,
 )
 from zero_token_guard.detectors.python.context import Context
-from zero_token_guard.detectors.python.nodes import is_constant, is_on, keyword_value, name_of
+from zero_token_guard.detectors.python.nodes import (
+    is_constant,
+    is_on,
+    keyword_value,
+    name_chain,
+    name_of,
+    owner_of,
+)
 from zero_token_guard.detectors.python.rule import python_rule
 from zero_token_guard.findings import Severity
 
@@ -49,6 +60,15 @@ SIGNATURE_RULE = python_rule(
     'check the signature with a fixed algorithm: jwt.decode(token, key, algorithms=["HS256"])',
     "JSON_Web_Token_for_Java_Cheat_Sheet",
 )
+TIMING_RULE = python_rule(
+    "ZTG-PY-034",
+    "Signature or secret compared with ==",
+    "CWE-208",
+    "A04",
+    "compare with hmac.compare_digest(given, expected), which takes the same time for any value",
+    "Authentication_Cheat_Sheet",
+)
+
 EXPIRY_RULE = python_rule(
     "ZTG-PY-016",
     "Session token that does not expire",
@@ -341,3 +361,57 @@ def _number(node: ast.expr | None, context: Context) -> float:
         if isinstance(value, ast.Constant) and type(value.value) is int
     ]
     return max(numbers, default=float("inf"))
+
+
+def check_compare(node: ast.Compare, context: Context) -> None:
+    """`if request.headers["X-Signature"] != expected:`, where `expected` is an HMAC."""
+    if len(node.ops) != 1 or not isinstance(node.ops[0], ast.Eq | ast.NotEq):
+        return
+    left, right = node.left, node.comparators[0]
+    if is_constant(left) or is_constant(right) or context.in_non_production_file():
+        return
+    if _is_mac(left, context) or _is_mac(right, context):
+        context.report(TIMING_RULE, node)
+    elif _server_secret(left, context) and _from_client(right, context):
+        context.report(TIMING_RULE, node)
+    elif _server_secret(right, context) and _from_client(left, context):
+        context.report(TIMING_RULE, node)
+
+
+def _is_mac(node: ast.AST, context: Context, depth: int = 0) -> bool:
+    """`hmac.new(key, body, sha256).hexdigest()`, `"sha256=" + hmac.digest(...).hex()`, or a
+    name that holds one. A plain hash, such as the checksum of a file, is not a signature."""
+    if isinstance(node, ast.Name):
+        values = context.values_of(node.id) if depth < 3 else []
+        return any(_is_mac(value, context, depth + 1) for value in values)
+    return any(
+        isinstance(child, ast.Call)
+        and owner_of(child.func) == "hmac"
+        and name_of(child.func) in {"new", "HMAC", "digest"}
+        for child in ast.walk(node)
+    )
+
+
+def _server_secret(node: ast.AST, context: Context) -> bool:
+    """`API_KEY`, `settings.WEBHOOK_SECRET`, `os.environ["API_TOKEN"]`. Passwords are stored
+    as hashes and have their own rule."""
+    name = name_of(node)
+    if isinstance(node, ast.Subscript) and is_constant(node.slice):
+        name = str(node.slice.value)
+    elif isinstance(node, ast.Call) and name_of(node.func) in {"getenv", "get"} and node.args:
+        name = str(node.args[0].value) if is_constant(node.args[0]) else ""
+    if not name or not is_secret_name(name) or is_password_name(name):
+        return False
+    return not _from_client(node, context)
+
+
+def _from_client(node: ast.AST, context: Context, depth: int = 0) -> bool:
+    """A value of the request, its headers included: `request.headers.get("X-Api-Key")`,
+    `request.META["HTTP_AUTHORIZATION"]`, or a name that holds one."""
+    if context.from_request(node):
+        return True
+    if isinstance(node, ast.Name):
+        values = context.values_of(node.id) if depth < 3 else []
+        return any(_from_client(value, context, depth + 1) for value in values)
+    names = name_chain(node)
+    return "request" in names and bool({"headers", "META"} & set(names))

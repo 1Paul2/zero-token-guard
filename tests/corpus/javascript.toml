@@ -716,3 +716,24 @@ app.post('/login', (req, res) => {
   console.log('login', req.body.email);
 });
 '''
+
+[[case]]
+cwe = "CWE-208"
+name = "webhook signature compared with =="
+vulnerable = '''
+app.post("/webhook", (req, res) => {
+  const expected = crypto.createHmac("sha256", KEY).update(req.rawBody).digest("hex");
+  if (req.headers["x-signature"] !== expected) return res.sendStatus(401);
+  res.sendStatus(200);
+});
+'''
+safe = '''
+app.post("/webhook", (req, res) => {
+  const expected = crypto.createHmac("sha256", KEY).update(req.rawBody).digest();
+  const given = Buffer.from(req.headers["x-signature"] || "", "hex");
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+    return res.sendStatus(401);
+  }
+  res.sendStatus(200);
+});
+'''

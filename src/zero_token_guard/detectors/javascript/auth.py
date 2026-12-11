@@ -14,6 +14,9 @@
   `sameSite: 'none'` without `secure: true`.
 - ZTG-JS-024 A session token kept in `localStorage`, where any script of the page can read it.
   Medium severity.
+- ZTG-JS-029 A signature or a secret compared with `===` or `!==`: an HMAC (`createHmac`), or a
+  value of the request compared with a key of the server (`process.env.API_KEY`). The time of
+  the answer tells how much was right.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from zero_token_guard.detectors.common.files import for_development
 from zero_token_guard.detectors.common.names import (
     PROTOCOL_NAME,
     is_password_name,
+    is_secret_name,
     is_security_check,
     is_session_name,
 )
@@ -89,6 +93,30 @@ STORAGE_RULE = js_rule(
     "HTML5_Security_Cheat_Sheet",
     Severity.MEDIUM,
 )
+
+TIMING_RULE = js_rule(
+    "ZTG-JS-029",
+    "Signature or secret compared with ==",
+    "CWE-208",
+    "A04",
+    "compare with crypto.timingSafeEqual(given, expected) after checking that the lengths match",
+    "Authentication_Cheat_Sheet",
+)
+
+#: `===`, `!==`, `==` and `!=`, not `<=`, `>=` or `=>`.
+EQUALITY = re.compile(r"(?<![=!<>])(?:===?|!==?)(?!=)")
+MAC = re.compile(r"\bcreateHmac\s*\(|\bHmac(?:SHA|MD5)\w*\s*\(")
+MAC_DECLARATION = re.compile(
+    r"\b(?:const|let|var)\s+([\w$]+)\s*=[^;\n]*?(?:\bcreateHmac\s*\(|\bHmac(?:SHA|MD5)\w*\s*\()"
+)
+#: A value of the request, its headers included.
+CLIENT = re.compile(
+    r"(?<![\w$.])(?:req|request|ctx(?:\s*\.\s*request)?|event)\s*\.\s*"
+    r"(?:headers|query|params|body|cookies|get\s*\(|header\s*\()"
+)
+SECRET_WORDS = re.compile(r"hmac|secret|token|key", re.IGNORECASE)
+CONSTANT = re.compile(r"null|undefined|true|false|\d[\w.]*")
+LAST_NAME = re.compile(r"""([\w$]+)['"`]?\]?$""")
 
 FAILS_OPEN_RULE = js_rule(
     "ZTG-JS-018",
@@ -171,6 +199,7 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
     yield from _session_tokens(views)
     if not for_development(views.path):
         yield from _failed_checks(views)
+        yield from _timing_comparisons(views)
     if re.search(r"bcrypt|pbkdf2", views.code) and not for_development(views.path):
         for pattern, index, minimum in COSTS:
             for match in pattern.finditer(views.code):
@@ -325,3 +354,65 @@ def _name(value: str) -> str:
     if re.fullmatch(r"""(['"`])[^'"`$]*\1""", value):
         return value[1:-1]
     return value if re.fullmatch(r"[\w$.]+", value) else ""
+
+
+def _timing_comparisons(views: Views) -> Iterator[tuple[Rule, int]]:
+    """`if (req.headers['x-signature'] !== expected)`, where `expected` is an HMAC."""
+    if not SECRET_WORDS.search(views.code):
+        return
+    macs = {match.group(1) for match in MAC_DECLARATION.finditer(views.code)}
+    for match in EQUALITY.finditer(views.code):
+        left = views.text[slice(*_operand(views.code, match.start(), -1))]
+        right = views.text[slice(*_operand(views.code, match.end(), 1))]
+        if not left or not right or CONSTANT.fullmatch(left) or CONSTANT.fullmatch(right):
+            continue
+        if _is_mac(left, macs) or _is_mac(right, macs):
+            yield TIMING_RULE, match.start()
+        elif _server_secret(views, left) and _from_client(views, right):
+            yield TIMING_RULE, match.start()
+        elif _server_secret(views, right) and _from_client(views, left):
+            yield TIMING_RULE, match.start()
+
+
+def _operand(code: str, start: int, step: int) -> tuple[int, int]:
+    """The span of the value next to an operator: a member chain with its calls and indexes.
+    `step` is -1 for the value on the left, 1 for the one on the right."""
+    i = start
+    while 0 < i < len(code) and code[i if step > 0 else i - 1] in " \t":
+        i += step
+    edge, depth = i, 0
+    opening, closing = ("([", ")]") if step > 0 else (")]", "([")
+    while 0 < i < len(code) if step < 0 else i < len(code):
+        char = code[i if step > 0 else i - 1]
+        if char == "\n":
+            break
+        if char in opening:
+            depth += 1
+        elif char in closing:
+            if depth == 0:
+                break
+            depth -= 1
+        elif depth == 0 and not (char.isalnum() or char in "_$.?"):
+            break
+        i += step
+    return (edge, i) if step > 0 else (i, edge)
+
+
+def _is_mac(value: str, macs: set[str]) -> bool:
+    return value in macs or bool(MAC.search(value))
+
+
+def _server_secret(views: Views, value: str) -> bool:
+    """`process.env.API_KEY`, `config.webhookSecret`, `API_TOKEN`. Passwords are stored as
+    hashes and have their own rule."""
+    name = LAST_NAME.search(value)
+    if name is None or not is_secret_name(name.group(1)) or is_password_name(name.group(1)):
+        return False
+    return not _from_client(views, value)
+
+
+def _from_client(views: Views, value: str) -> bool:
+    if CLIENT.search(value):
+        return True
+    first = re.match(r"[\w$]+", value)
+    return first is not None and first.group() in input_names(views, CLIENT)

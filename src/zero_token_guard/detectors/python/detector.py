@@ -39,6 +39,7 @@ DEFINITION_CHECKS = _checks("check_definition")
 ASSIGNMENT_CHECKS = _checks("check_assignment")
 MODULE_CHECKS = _checks("check_module")
 TRY_CHECKS = _checks("check_try")
+COMPARE_CHECKS = _checks("check_compare")
 
 
 class _Visitor(ast.NodeVisitor):
@@ -100,6 +101,11 @@ class _Visitor(ast.NodeVisitor):
         name, owner = name_of(node.func), owner_of(node.func)
         for check in CALL_CHECKS:
             check(node, name, owner, self.context)
+
+    def visit_Compare(self, node: ast.Compare) -> None:
+        self.generic_visit(node)
+        for check in COMPARE_CHECKS:
+            check(node, self.context)
 
     def visit_Return(self, node: ast.Return) -> None:
         self.generic_visit(node)

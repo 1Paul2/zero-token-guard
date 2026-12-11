@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 34)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 35)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1042,6 +1042,61 @@ def test_encryption_not_reported(code):
 def test_encryption_in_tests_is_not_reported():
     code = CIPHER + "cipher = AES.new(b'Sixteen byte key', AES.MODE_ECB)\n"
     assert ids(code, "tests/test_crypto.py") == []
+
+
+# --- ZTG-PY-034 signatures and secrets compared with == (#209) -----------------------------
+
+WEBHOOK = "import hashlib, hmac, os\nfrom flask import abort, request\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def hook():\n    expected = hmac.new(KEY, request.data, hashlib.sha256).hexdigest()\n"
+        "    if request.headers.get('X-Signature') != expected:\n        abort(401)",
+        "def hook():\n    given = request.headers['X-Hub-Signature-256']\n"
+        "    if given != 'sha256=' + hmac.new(KEY, request.data, 'sha256').hexdigest():\n"
+        "        abort(401)",
+        "def check(body, signature):\n"
+        "    return hmac.digest(KEY, body, 'sha256').hex() == signature",
+        "API_KEY = os.environ['API_KEY']\ndef hook():\n"
+        "    if request.headers.get('X-Api-Key') != API_KEY:\n        abort(401)",
+        "def hook():\n    if request.args.get('token') == os.environ.get('WEBHOOK_TOKEN'):\n"
+        "        return 'ok'",
+        "def hook():\n    if request.META['HTTP_X_TOKEN'] != settings.WEBHOOK_SECRET:\n"
+        "        abort(403)",
+    ],
+)
+def test_signature_compared_with_equals(code):
+    assert ids(WEBHOOK + code + "\n") == ["ZTG-PY-034"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def hook():\n    expected = hmac.new(KEY, request.data, hashlib.sha256).hexdigest()\n"
+        "    if not hmac.compare_digest(request.headers.get('X-Signature', ''), expected):\n"
+        "        abort(401)",
+        "def same(path, digest):\n"
+        "    return hashlib.sha256(open(path, 'rb').read()).hexdigest() == digest",
+        "def hook():\n    if request.headers.get('X-Api-Key') is None:\n        abort(401)",
+        "def hook():\n    if request.form['password'] != request.form['password_again']:\n"
+        "        abort(400)",
+        "def hook():\n    if request.form['token'] != request.cookies['token']:\n"
+        "        abort(400)",
+        "def hook():\n    if API_KEY == '':\n        abort(500)",
+        "def size(signature):\n    return len(signature) == 64",
+    ],
+)
+def test_comparisons_not_reported(code):
+    assert ids(WEBHOOK + code + "\n") == []
+
+
+def test_signature_compared_in_tests_is_not_reported():
+    code = (
+        WEBHOOK + "def test_hook():\n    assert hmac.new(KEY, b'x', 'sha256').hexdigest() == SIG\n"
+    )
+    assert ids(code, "tests/test_hook.py") == []
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

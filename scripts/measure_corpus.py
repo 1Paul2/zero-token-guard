@@ -40,6 +40,7 @@ ISSUES = "https://github.com/1Paul2/zero-token-guard/issues"
 #: Short names of the weaknesses that are not in the CWE Top 25.
 OTHER_CWES = {
     "CWE-95": "Code run with eval",
+    "CWE-208": "Signature compared in variable time",
     "CWE-209": "Error details sent to the client",
     "CWE-250": "More privileges than needed",
     "CWE-259": "Password in the code",
