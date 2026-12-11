@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 26)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 29)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1069,6 +1069,84 @@ def test_other_uses_of_math_random(code):
 
 def test_random_tokens_are_normal_in_tests():
     assert ids("const token = Math.random().toString(36);\n", "test/api.spec.js") == []
+
+
+# --- ZTG-JS-026 to ZTG-JS-028 broken encryption, fixed IVs and keys (#135) -----------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const cipher = crypto.createCipheriv('aes-128-ecb', key, null);",
+        "const cipher = crypto.createCipheriv('des-ede3-cbc', key, iv);",
+        "const cipher = crypto.createCipher('aes-256-cbc', password);",
+        "const cipher = forge.cipher.createCipher('DES-CBC', key);",
+        "const data = CryptoJS.TripleDES.encrypt(text, key);",
+        "const data = CryptoJS.AES.encrypt(text, key, { mode: CryptoJS.mode.ECB });",
+        "const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 1024 });",
+        "const keys = forge.pki.rsa.generateKeyPair({ bits: 512 });",
+        "const server = https.createServer({ key, cert, minVersion: 'TLSv1' }, app);",
+        "tls.connect({ host, port, secureProtocol: 'TLSv1_method' });",
+    ],
+)
+def test_weak_encryption(code):
+    assert ids(code + "\n") == ["ZTG-JS-026"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const cipher = crypto.createCipheriv('aes-256-cbc', key, Buffer.alloc(16, 0));",
+        "const IV = Buffer.from('a1b2c3d4e5f6a7b8');\n"
+        "const cipher = crypto.createCipheriv('aes-256-cbc', key, IV);",
+        "const data = CryptoJS.AES.encrypt(t, key, { iv: CryptoJS.enc.Hex.parse('0000') });",
+        "const data = await subtle.encrypt({ name: 'AES-GCM', iv: new Uint8Array(12) }, key, t);",
+    ],
+)
+def test_fixed_iv(code):
+    assert ids(code + "\n") == ["ZTG-JS-027"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const cipher = crypto.createCipheriv('aes-256-gcm', 'abcdefghijklmnopqrstuvwxyz12', iv);",
+        "const data = CryptoJS.AES.encrypt(text, 'my passphrase').toString();",
+        "const KEY = crypto.scryptSync('my password', 'salt', 32);\n"
+        "const cipher = crypto.createCipheriv('aes-256-gcm', KEY, iv);",
+        "const raw = Buffer.from('0123456789abcdef');\n"
+        "const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);",
+    ],
+)
+def test_key_written_in_the_code(code):
+    assert ids(code + "\n") == ["ZTG-JS-028"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const cipher = crypto.createCipheriv('aes-256-gcm', key, crypto.randomBytes(12));",
+        "const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 4096 });",
+        "const server = https.createServer({ key, cert, minVersion: 'TLSv1.2' }, app);",
+        "tls.connect({ host, port, secureProtocol: 'SSLv23_method' });",
+        "const data = CryptoJS.AES.encrypt(text, process.env.SECRET).toString();",
+        "const iv = crypto.randomBytes(16);\n"
+        "const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);",
+        "const key = crypto.scryptSync(password, salt, 32);\n"
+        "const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);",
+        "const cipher = forge.cipher.createCipher('AES-GCM', key);",
+        "const hash = crypto.createHash('sha256').update(text).digest('hex');",
+        "const help = \"call crypto.createCipheriv('des-cbc', key, iv)\";",
+        "CryptoJS.mode.ECB = (function () { return {}; })();",  # inside the library
+    ],
+)
+def test_encryption_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+def test_encryption_in_tests_is_not_reported():
+    code = "const cipher = crypto.createCipheriv('aes-128-ecb', 'abcdefghijklmnop', null);\n"
+    assert ids(code, "test/crypto.spec.js") == []
 
 
 def test_hook_end_to_end(tmp_path):

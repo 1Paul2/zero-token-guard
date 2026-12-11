@@ -396,7 +396,6 @@ export const color = () => `hsl(${Math.random() * 360}, 70%, 50%)`;
 [[case]]
 cwe = "CWE-327"
 name = "AES in ECB mode"
-gap = 135
 vulnerable = '''
 const cipher = crypto.createCipheriv('aes-128-ecb', key, null);
 '''

@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 31)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 34)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -953,6 +953,95 @@ def test_other_uses_of_random(code):
 
 def test_random_tokens_are_normal_in_tests():
     assert ids("import random\ntoken = random.getrandbits(64)\n", "tests/test_api.py") == []
+
+
+# --- ZTG-PY-031 to ZTG-PY-033 broken encryption, fixed IVs and keys (#135) -----------------
+
+CIPHER = "from Crypto.Cipher import AES, ARC4, DES\n"
+HAZMAT = "from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes\n"
+AEAD = "from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        CIPHER + "cipher = AES.new(key, AES.MODE_ECB)",
+        CIPHER + "cipher = AES.new(key, mode=AES.MODE_ECB)",
+        CIPHER + "cipher = DES.new(key, DES.MODE_CBC, iv)",
+        CIPHER + "cipher = ARC4.new(key)",
+        HAZMAT + "c = Cipher(algorithms.AES(key), modes.ECB())",
+        HAZMAT + "c = Cipher(algorithms.TripleDES(key), modes.CBC(iv))",
+        "from Crypto.PublicKey import RSA\nprivate = RSA.generate(1024)",
+        "from cryptography.hazmat.primitives.asymmetric import rsa\n"
+        "k = rsa.generate_private_key(public_exponent=65537, key_size=1024)",
+        "import ssl\ncontext = ssl.SSLContext(ssl.PROTOCOL_TLSv1)",
+        "import ssl\ncontext = ssl.create_default_context()\n"
+        "context.minimum_version = ssl.TLSVersion.TLSv1_1",
+    ],
+)
+def test_weak_encryption(code):
+    assert ids(code + "\n") == ["ZTG-PY-031"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        CIPHER + "cipher = AES.new(key, AES.MODE_CBC, b'0000000000000000')",
+        CIPHER + "IV = b'\\x00' * 16\ncipher = AES.new(key, AES.MODE_CBC, iv=IV)",
+        CIPHER + "cipher = AES.new(key, AES.MODE_GCM, nonce=bytes(12))",
+        HAZMAT + "c = Cipher(algorithms.AES(key), modes.CBC(b'1234567890abcdef'))",
+        HAZMAT + "IV = bytes.fromhex('00112233445566778899aabbccddeeff')\n"
+        "c = Cipher(algorithms.AES(key), modes.CTR(IV))",
+        AEAD + "data = AESGCM(key).encrypt(b'fixed-nonce!', text, None)",
+    ],
+)
+def test_fixed_iv(code):
+    assert ids(code + "\n") == ["ZTG-PY-032"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        CIPHER + "cipher = AES.new(b'Sixteen byte key', AES.MODE_GCM)",
+        CIPHER + "KEY = 'my-secret-key-16'.encode()\ncipher = AES.new(KEY, AES.MODE_GCM)",
+        "import hashlib\n" + AEAD + "KEY = hashlib.sha256(b'correct horse').digest()\n"
+        "box = AESGCM(KEY)",
+        HAZMAT + "c = Cipher(algorithms.AES(b'k' * 32), modes.GCM(nonce))",
+        "from cryptography.fernet import Fernet\nKEY = b'demo-key'\nf = Fernet(KEY)",
+    ],
+)
+def test_key_written_in_the_code(code):
+    assert ids(code + "\n") == ["ZTG-PY-033"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        CIPHER + "cipher = AES.new(key, AES.MODE_GCM)",
+        CIPHER + "from Crypto.Random import get_random_bytes\niv = get_random_bytes(16)\n"
+        "cipher = AES.new(key, AES.MODE_CBC, iv)",
+        "import os\n" + AEAD + "nonce = os.urandom(12)\n"
+        "data = AESGCM(key).encrypt(nonce, text, None)",
+        "from cryptography.hazmat.primitives.asymmetric import rsa\n"
+        "k = rsa.generate_private_key(public_exponent=65537, key_size=4096)",
+        "import ssl\ncontext = ssl.create_default_context()\n"
+        "context.minimum_version = ssl.TLSVersion.TLSv1_2",
+        "import ssl\ncontext = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)",
+        "import os\nfrom cryptography.fernet import Fernet\nf = Fernet(os.environ['FERNET_KEY'])",
+        "import os\n" + CIPHER + "cipher = AES.new(os.environ['KEY'].encode(), AES.MODE_GCM)",
+        CIPHER + "def encrypt(key, data):\n    return AES.new(key, AES.MODE_GCM).encrypt(data)",
+        "import hashlib\ndigest = hashlib.sha256(b'abc').digest()",
+        "h = hashlib.new('md5')\nmac = hmac.new(key, data, 'sha256')",
+        CIPHER + "subkey = factory.new(key, factory.MODE_ECB).encrypt(block)",  # inside a library
+    ],
+)
+def test_encryption_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+def test_encryption_in_tests_is_not_reported():
+    code = CIPHER + "cipher = AES.new(b'Sixteen byte key', AES.MODE_ECB)\n"
+    assert ids(code, "tests/test_crypto.py") == []
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------
