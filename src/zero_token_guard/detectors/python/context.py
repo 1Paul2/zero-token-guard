@@ -2,7 +2,8 @@
 
 Input from the request is followed through variables of the same function, f-strings,
 `os.path.join` and `/`; any other call (`secure_filename`, `basename`) counts as a check, and
-so does a condition on the value (`checks.py`).
+so does a condition on the value (`checks.py`). The answer of an AI model counts as input too:
+whoever writes part of the prompt can choose it (#146).
 """
 
 from __future__ import annotations
@@ -38,6 +39,15 @@ KEEPING_CALLS = frozenset(
 FIXED_HOST = re.compile(r"^[a-z][a-z0-9+.\-]*://[^/{}]+/", re.IGNORECASE)
 #: How deep `name = <expr>` assignments are followed when looking for string building.
 MAX_DEPTH = 3
+#: Calls and fields that give the text written by an AI model, in the chain of names of a value
+#: (`llm.invoke().content`): OpenAI, Anthropic, Google, LangChain, Ollama and LiteLLM.
+MODEL_ANSWER = re.compile(
+    r"\b(?:completions|responses)\.a?(?:create|parse)\(\)|\bmessages\.(?:create|stream)\(\)"
+    r"|\bgenerate_content(?:_async)?\(\)|\boutput_text$|\bchoices\.(?:message\.content|text)$"
+    r"|(?:^|\.)\w*(?:llm|chat|chain|agent)\w*\.a?(?:invoke|predict|run|call)\(\)"
+    r"|\.a?invoke\(\)\.content$|\bollama\.a?(?:chat|generate)\(\)|\blitellm\.a?completion\(\)",
+    re.IGNORECASE,
+)
 
 
 def _reads_request(node: ast.AST) -> bool:
@@ -46,6 +56,40 @@ def _reads_request(node: ast.AST) -> bool:
     if "request" not in names:
         return False
     return any(name in REQUEST_INPUTS for name in names[names.index("request") + 1 :])
+
+
+def _call_chain(node: ast.AST) -> str:
+    """`llm.invoke(q).content` -> "llm.invoke().content"; `resp.choices[0].message.content` ->
+    "resp.choices.message.content"."""
+    parts: list[str] = []
+    while True:
+        if isinstance(node, ast.Await):
+            node = node.value
+        elif isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+            node = node.value
+        elif isinstance(node, ast.Subscript):
+            node = node.value
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            parts.append(node.func.attr + "()")
+            node = node.func.value
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            parts.append(node.func.id + "()")
+            break
+        elif isinstance(node, ast.Name):
+            parts.append(node.id)
+            break
+        else:
+            break
+    return ".".join(reversed(parts))
+
+
+def is_model_answer(node: ast.AST) -> bool:
+    """The text written by an AI model: `llm.invoke(question).content`,
+    `client.chat.completions.create(...)`, `model.generate_content(prompt).text`."""
+    if not isinstance(node, ast.Attribute | ast.Subscript | ast.Call | ast.Await):
+        return False
+    return MODEL_ANSWER.search(_call_chain(node)) is not None
 
 
 def _pieces(node: ast.AST) -> list[ast.AST]:
@@ -213,8 +257,10 @@ class Context:
                 self.from_request(value, depth + 1) for value in scope.assigned.get(node.id, [])
             )
         if isinstance(node, ast.Attribute | ast.Subscript | ast.Call):
-            if _reads_request(node):
+            if _reads_request(node) or is_model_answer(node):
                 return True
+        if isinstance(node, ast.Await):  # `await client.messages.create(...)`
+            return self.from_request(node.value, depth + 1)
         if isinstance(node, ast.Attribute):  # `upload.filename`, where upload is input
             return self.from_request(node.value, depth + 1)
         if isinstance(node, ast.Call):
@@ -302,8 +348,23 @@ class Context:
         """The file or the class around the node is for tests or local development."""
         return for_development(self.path, self.classes)
 
+    # Correccion - Poll: el mensaje dice cuando el valor es texto escrito por un modelo de IA
     def report(self, rule: Rule, node: ast.AST) -> None:
         line = getattr(node, "lineno", 1)
         # `return jsonify(traceback.format_exc()), 500` matches twice: report it once.
         if not any(f.rule_id == rule.rule_id and f.line == line for f in self.findings):
-            self.findings.append(rule.finding(self.path, line))
+            if self.from_model(node):
+                self.findings.append(rule.finding_from_model(self.path, line))
+            else:
+                self.findings.append(rule.finding(self.path, line))
+
+    def from_model(self, node: ast.AST, depth: int = 0) -> bool:
+        """The node holds the answer of an AI model, directly or through a variable."""
+        if depth > 2 * MAX_DEPTH or not self.scopes:
+            return False
+        if is_model_answer(node):
+            return True
+        if isinstance(node, ast.Name):
+            values = self.scopes[-1].assigned.get(node.id, [])
+            return any(self.from_model(value, depth + 1) for value in values)
+        return any(self.from_model(child, depth + 1) for child in ast.iter_child_nodes(node))

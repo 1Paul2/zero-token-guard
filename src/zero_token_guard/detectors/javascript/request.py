@@ -1,4 +1,5 @@
-"""Which values of the code come from the web request."""
+"""Which values of the code come from the web request, or from the answer of an AI model:
+whoever writes part of the prompt can choose that text (#146)."""
 
 from __future__ import annotations
 
@@ -8,10 +9,22 @@ from zero_token_guard.detectors.common.views import Views, blank_brackets, call_
 from zero_token_guard.detectors.javascript.checks import is_check
 from zero_token_guard.detectors.javascript.values import with_templates
 
-#: Parts of an Express-style request that the client controls.
-REQUEST_INPUT = re.compile(
-    r"(?<![\w$.])(?:req|request)\s*\.\s*(?:query|params|body|files?|cookies)\b"
+#: The answer of an AI model: OpenAI (`completion.choices[0].message.content`, `output_text`),
+#: Anthropic (`msg.content[0].text`), Google (`generateContent(...)`), the Vercel AI SDK
+#: (`generateText`) and LangChain (`llm.invoke(...)`). Keys in `[...]` are blanked first.
+MODEL_ANSWER = (
+    r"\.\s*choices\s*(?:\[[^\]]*\]\s*)?\.\s*(?:message\s*\.\s*content|text)\b"
+    r"|\.\s*(?:completions|responses)\s*\.\s*(?:create|parse)\s*\("
+    r"|\.\s*output_text\b|\.\s*content\s*(?:\[[^\]]*\]\s*)?\.\s*text\b"
+    r"|\.\s*generateContent\s*\(|(?<![\w$.])(?:generateText|streamText|generateObject)\s*\("
+    r"|(?<![\w$.])[\w$]*(?:llm|LLM|Llm|chat|Chat|chain|Chain|agent|Agent)[\w$]*\s*\.\s*"
+    r"(?:invoke|predict|call)\s*\("
 )
+#: Parts of an Express-style request that the client controls, and the answers of AI models.
+REQUEST_INPUT = re.compile(
+    r"(?<![\w$.])(?:req|request)\s*\.\s*(?:query|params|body|files?|cookies)\b|" + MODEL_ANSWER
+)
+MODEL_INPUT = re.compile(MODEL_ANSWER)
 #: `const name = <value>` and `const { a, b: c } = <value>`, up to the end of the statement.
 DECLARATION = re.compile(
     r"\b(?:const|let|var)\s+(?:(?P<name>[\w$]+)|\{(?P<names>[^}]*)\})\s*=\s*(?P<value>[^;\n]+)"
@@ -108,3 +121,39 @@ def carries_input(
     if source.search(code):
         return True
     return any(re.search(rf"(?<![\w$.]){re.escape(n)}(?![\w$])", code) for n in names - checked)
+
+
+def direct_input(views: Views, start: int, end: int) -> bool:
+    """The value between `start` and `end` is the input itself, not a text built from it:
+    `req.body.sql`, `completion.choices[0].message.content`, or a variable declared from one
+    (`const { text } = await generateText(...)`). A value passed through another call
+    (`buildQuery(req.body)`) is taken to be checked."""
+    value = blank_brackets(with_templates(views, start, end)).strip()
+    if _starts_with_input(value):
+        return True
+    root = re.match(r"\(?\s*(?:await\s+)?([\w$]+)\s*(?:\)\s*)?(?:\.\s*[\w$]+\s*)*$", value)
+    return root is not None and root.group(1) in _direct_names(views)
+
+
+def _starts_with_input(value: str) -> bool:
+    """No call of another function comes before the input: `(await llm.invoke(q)).content`."""
+    match = REQUEST_INPUT.search(value)
+    return match is not None and "(" not in value[: match.start()].replace("(await", "")
+
+
+def _direct_names(views: Views) -> set[str]:
+    key = "direct names"
+    if key not in views.known:
+        names: set[str] = set()
+        for match in DECLARATION.finditer(with_templates(views, 0, len(views.code))):
+            value = blank_brackets(match.group("value")).strip()
+            if not _starts_with_input(value):
+                continue
+            if match.group("name"):
+                names.add(match.group("name"))
+            for part in (match.group("names") or "").split(","):
+                local = part.split(":")[-1].split("=")[0].strip()
+                if re.fullmatch(r"[\w$]+", local):
+                    names.add(local)
+        views.known[key] = names
+    return views.known[key]

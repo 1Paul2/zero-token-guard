@@ -21,7 +21,7 @@ from zero_token_guard.detectors.common.views import (
     skip_space,
 )
 from zero_token_guard.detectors.javascript.leaks import LOG_CALL
-from zero_token_guard.detectors.javascript.request import input_names
+from zero_token_guard.detectors.javascript.request import direct_input, input_names
 from zero_token_guard.detectors.javascript.rule import js_rule
 from zero_token_guard.detectors.javascript.values import is_constant_value
 from zero_token_guard.rules import Rule
@@ -98,8 +98,15 @@ SAFE_PART = re.compile(
 SQL_EVIDENCE = re.compile(r"\bwhere\b|=|\*|\bvalues\s*\(", re.IGNORECASE)
 
 
+#: A query that is the input itself: `db.query(req.body.sql)`, `knex.raw(answer)`.
+QUERY_CALL = re.compile(
+    r"(?<![\w$])[\w$]+\s*\.\s*(?:query|execute|raw|unsafe|\$queryRawUnsafe|\$executeRawUnsafe)\s*\("
+)
+
+
 # Correccion - Poll: el SQL armado con `+` o `+=` tambien se reporta, y `$${n}` (el numero
 # de un parametro) ya no cuenta como un valor dentro de la consulta
+# Correccion - Poll: una consulta que llega entera de la entrada (o de un modelo de IA) se reporta
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
     text = views.text
     for token in views.tokens:
@@ -113,6 +120,12 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
             yield SQL_RULE, token.start
     for offset in _concatenated_queries(views):
         yield SQL_RULE, offset
+    for match in QUERY_CALL.finditer(views.code):
+        span = call_arguments(views, match.end())
+        if span and span[0] < span[1]:
+            first = first_argument_end(views, *span)
+            if views.code[span[0] : first].strip() and direct_input(views, span[0], first):
+                yield SQL_RULE, match.start()
     if "$" in views.text or BODY.search(views.code):
         yield from _nosql(views)
 

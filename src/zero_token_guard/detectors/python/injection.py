@@ -147,18 +147,21 @@ def _is_constant_command(node: ast.AST) -> bool:
 
 
 # Correccion - Poll: tambien las consultas de asyncpg y los comandos de asyncio
+# Correccion - Poll: una consulta que llega entera de la entrada (o de un modelo de IA) se reporta
 def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
     first = node.args[0] if node.args else None
 
     if name in ASYNCPG_METHODS and isinstance(node.func, ast.Attribute) and first is not None:
         if context.builds_string(first) and SQL_START.match(context.constant_text(first)):
             context.report(SQL_RULE, node)
+        elif context.from_request(first):  # the whole query: `await conn.fetch(answer)`
+            context.report(SQL_RULE, node)
 
     elif name in SQL_METHODS and isinstance(node.func, ast.Attribute) and first is not None:
         query = first
         if isinstance(query, ast.Call) and name_of(query.func) in SQL_WRAPPERS and query.args:
             query = query.args[0]
-        if context.builds_string(query):
+        if context.builds_string(query) or context.from_request(query):
             context.report(SQL_RULE, node)
 
     elif name in {"eval", "exec"} and isinstance(node.func, ast.Name) and first is not None:

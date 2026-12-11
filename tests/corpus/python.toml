@@ -240,7 +240,6 @@ def agent(question):
 [[case]]
 cwe = "CWE-89"
 name = "answer of an AI model used as SQL"
-gap = 146
 vulnerable = '''
 def ask(llm, conn, question):
     sql = llm.invoke(question).content

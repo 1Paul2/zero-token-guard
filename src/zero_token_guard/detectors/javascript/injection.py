@@ -13,8 +13,14 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
-from zero_token_guard.detectors.common.views import Views, call_arguments, split_values
+from zero_token_guard.detectors.common.views import (
+    Views,
+    call_arguments,
+    first_argument_end,
+    split_values,
+)
 from zero_token_guard.detectors.javascript.imports import module_calls
+from zero_token_guard.detectors.javascript.request import direct_input
 from zero_token_guard.detectors.javascript.rule import js_rule
 from zero_token_guard.detectors.javascript.values import built_string, is_constant_value
 from zero_token_guard.rules import Rule
@@ -81,7 +87,9 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
             yield EVAL_RULE, match.start()
 
     for call in module_calls(views, "child_process", SHELL_FUNCTIONS):
-        if built_string(views, call.end()):
+        span = call_arguments(views, call.end())
+        whole = span is not None and direct_input(views, span[0], first_argument_end(views, *span))
+        if built_string(views, call.end()) or whole:
             yield EXEC_RULE, call.start()
     for module, functions in PROGRAM_FUNCTIONS.items():
         for call in module_calls(views, module, functions):
