@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 33)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 34)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1295,6 +1295,40 @@ def test_whole_body_saved(code):
     ],
 )
 def test_whole_body_not_reported(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-033 OAuth login without state (#152) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "res.redirect(`https://x/o/oauth2/auth?response_type=code&client_id=${CLIENT_ID}`);",
+        "res.redirect(`https://x/auth?response_type=code&client_id=${ID}&state=12345`);",
+        "const params = new URLSearchParams({ response_type: 'code', client_id: ID });",
+        "app.get('/cb', async (req, res) => {\n  const { code } = req.query;\n"
+        "  await exchange({ grant_type: 'authorization_code', code });\n});",
+    ],
+)
+def test_oauth_without_state(code):
+    assert ids(code + "\n") == ["ZTG-JS-033"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "const state = crypto.randomUUID();\nreq.session.state = state;\n"
+        "res.redirect(`https://x/auth?response_type=code&client_id=${ID}&state=${state}`);",
+        "const params = new URLSearchParams({ response_type: 'code', client_id: ID, state });",
+        "app.get('/cb', async (req, res) => {\n"
+        "  if (req.query.state !== req.session.state) return res.sendStatus(403);\n"
+        "  await exchange({ grant_type: 'authorization_code', code: req.query.code });\n});",
+        "app.get('/auth/google', passport.authenticate('google', { state: true }));",
+        "const coupon = await Coupon.findOne({ code: String(req.query.code) });",
+    ],
+)
+def test_oauth_with_state(code):
     assert ids(code + "\n") == []
 
 

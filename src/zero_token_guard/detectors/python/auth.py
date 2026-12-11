@@ -18,11 +18,16 @@
 - ZTG-PY-034 A signature or a secret compared with `==` or `!=`: an HMAC of the request
   (`hmac.new(...).hexdigest()`), or a value of the request compared with a key of the server
   (`API_KEY`, `settings.WEBHOOK_SECRET`). The time of the answer tells how much was right.
+- ZTG-PY-039 An OAuth login without `state`: an authorization URL or its parameters written by
+  hand (`response_type=code`, `client_id`), or a callback that exchanges the `code`, in a file
+  that never sends nor checks a `state`; also a constant `state`. Authlib and
+  requests-oauthlib send it themselves.
 """
 
 from __future__ import annotations
 
 import ast
+import re
 
 from zero_token_guard.detectors.common.names import (
     PROTOCOL_NAME,
@@ -68,6 +73,17 @@ TIMING_RULE = python_rule(
     "compare with hmac.compare_digest(given, expected), which takes the same time for any value",
     "Authentication_Cheat_Sheet",
 )
+
+STATE_RULE = python_rule(
+    "ZTG-PY-039",
+    "OAuth login without state",
+    "CWE-352",
+    "A01",
+    "send a random state with the login, keep it in the session and compare it in the callback",
+    "OAuth2_Cheat_Sheet",
+)
+AUTHORIZATION = re.compile(r"response_type=(?:code|token)\b")
+CONSTANT_STATE = re.compile(r"[?&]state=(?!\{)[\w-]+(?=&|$)")
 
 EXPIRY_RULE = python_rule(
     "ZTG-PY-016",
@@ -415,3 +431,55 @@ def _from_client(node: ast.AST, context: Context, depth: int = 0) -> bool:
         return any(_from_client(value, context, depth + 1) for value in values)
     names = name_chain(node)
     return "request" in names and bool({"headers", "META"} & set(names))
+
+
+def check_module(node: ast.Module, context: Context) -> None:
+    if not context.mentions("response_type") and not context.mentions("authorization_code"):
+        return
+    if context.in_non_production_file():
+        return
+    state = context.mentions("state") or any(
+        isinstance(child, ast.keyword) and child.arg == "state" for child in context.nodes
+    )
+    exchanges = context.mentions("authorization_code")
+    for child in context.nodes:
+        text = _text(child)
+        if AUTHORIZATION.search(text) and (CONSTANT_STATE.search(text) or not state):
+            context.report(STATE_RULE, child)
+        elif not state and isinstance(child, ast.Dict) and _starts_login(child):
+            context.report(STATE_RULE, child)
+        elif not state and exchanges and _reads_code(child):
+            context.report(STATE_RULE, child)
+
+
+def _text(node: ast.AST) -> str:
+    """The text of a string; `{}` stands for each value of an f-string."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return "".join(_text(part) or "{}" for part in node.values)
+    return ""
+
+
+def _starts_login(node: ast.Dict) -> bool:
+    """`{"response_type": "code", "client_id": CLIENT_ID, ...}` for `urlencode`."""
+    pairs = {
+        key.value: value
+        for key, value in zip(node.keys, node.values, strict=True)
+        if is_constant(key) and isinstance(key.value, str)
+    }
+    return "client_id" in pairs and _text(pairs.get("response_type", ast.Constant(""))) in {
+        "code",
+        "token",
+    }
+
+
+def _reads_code(node: ast.AST) -> bool:
+    """`request.args.get("code")`, `request.args["code"]`, `request.GET["code"]`."""
+    if isinstance(node, ast.Call) and name_of(node.func) == "get" and node.args:
+        key, source = node.args[0], node.func
+    elif isinstance(node, ast.Subscript):
+        key, source = node.slice, node.value
+    else:
+        return False
+    return is_constant(key) and key.value == "code" and "request" in name_chain(source)

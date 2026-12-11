@@ -17,6 +17,10 @@
 - ZTG-JS-029 A signature or a secret compared with `===` or `!==`: an HMAC (`createHmac`), or a
   value of the request compared with a key of the server (`process.env.API_KEY`). The time of
   the answer tells how much was right.
+- ZTG-JS-033 An OAuth login without `state`: an authorization URL written by hand
+  (`response_type=code&client_id=...`), or a callback that exchanges the `code`, in a file that
+  never sends nor checks a `state`; also a constant `state`. An attacker can then link their
+  own account to the session of the victim. Libraries such as Passport and Auth.js do it.
 """
 
 from __future__ import annotations
@@ -118,6 +122,28 @@ SECRET_WORDS = re.compile(r"hmac|secret|token|key", re.IGNORECASE)
 CONSTANT = re.compile(r"null|undefined|true|false|\d[\w.]*")
 LAST_NAME = re.compile(r"""([\w$]+)['"`]?\]?$""")
 
+STATE_RULE = js_rule(
+    "ZTG-JS-033",
+    "OAuth login without state",
+    "CWE-352",
+    "A01",
+    "send a random state with the login, keep it in the session and compare it in the callback",
+    "OAuth2_Cheat_Sheet",
+)
+#: The start of an OAuth login: `response_type=code` in a URL, or `response_type: 'code'`.
+AUTHORIZATION = re.compile(r"""response_type(?:=|['"]?\s*:\s*['"])(?:code|token)\b""")
+#: The state is sent or checked somewhere in the file.
+STATE_USED = re.compile(
+    r"""[?&]state=|['"`]state['"`]|\bstate\s*[:=]|\.\s*state\b|[{,]\s*state\s*[,}]"""
+)
+CONSTANT_STATE = re.compile(r"""[?&]state=(?!\$\{)[\w-]+(?=[&'"`]|$)""")
+#: The callback reads the code that it exchanges for a token.
+CODE_READ = re.compile(
+    r"""\b(?:req|request|ctx)\s*\.\s*query\s*\.\s*code\b"""
+    r"""|\{[^{}]*\bcode\b[^{}]*\}\s*=\s*(?:req|request|ctx)\s*\.\s*query\b"""
+    r"""|searchParams\s*\.\s*get\s*\(\s*['"]code['"]"""
+)
+
 FAILS_OPEN_RULE = js_rule(
     "ZTG-JS-018",
     "Security check that passes when it fails",
@@ -200,6 +226,8 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
     if not for_development(views.path):
         yield from _failed_checks(views)
         yield from _timing_comparisons(views)
+        if "response_type" in views.text or "authorization_code" in views.text:
+            yield from _oauth_without_state(views)
     if re.search(r"bcrypt|pbkdf2", views.code) and not for_development(views.path):
         for pattern, index, minimum in COSTS:
             for match in pattern.finditer(views.code):
@@ -416,3 +444,15 @@ def _from_client(views: Views, value: str) -> bool:
         return True
     first = re.match(r"[\w$]+", value)
     return first is not None and first.group() in input_names(views, CLIENT)
+
+
+def _oauth_without_state(views: Views) -> Iterator[tuple[Rule, int]]:
+    state = STATE_USED.search(views.text)
+    for match in AUTHORIZATION.finditer(views.text):
+        token = next((t for t in views.tokens if t.start <= match.start() < t.end), None)
+        url = views.text[token.start : token.end] if token is not None else ""
+        if CONSTANT_STATE.search(url) or not state and "client_id" in views.text:
+            yield STATE_RULE, match.start()
+    if not state and "authorization_code" in views.text:
+        for match in CODE_READ.finditer(views.code):
+            yield STATE_RULE, match.start()

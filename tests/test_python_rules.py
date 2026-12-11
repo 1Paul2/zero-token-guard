@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 39)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 40)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1224,6 +1224,43 @@ def test_form_with_every_field():
     assert ids(code + "        fields = ['name', 'email']\n") == []
     other = code.replace("UserForm(forms.ModelForm)", "UserFilter(django_filters.FilterSet)")
     assert ids(other + "        fields = '__all__'\n") == []
+
+
+# --- ZTG-PY-039 OAuth login without state (#152) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def login():\n    return redirect(f'https://x/auth?response_type=code&client_id={ID}')",
+        "def login():\n"
+        "    return redirect(AUTH + '?' + urlencode({'response_type': 'code', 'client_id': ID}))",
+        "def login():\n"
+        "    return redirect(f'https://x/auth?response_type=code&client_id={ID}&state=fixed')",
+        "from flask import request\ndef callback():\n    code = request.args.get('code')\n"
+        "    return requests.post(URL, data={'grant_type': 'authorization_code', 'code': code})",
+    ],
+)
+def test_oauth_without_state(code):
+    assert ids(code + "\n") == ["ZTG-PY-039"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def login():\n    session['state'] = s = secrets.token_urlsafe()\n"
+        "    return redirect(f'https://x/auth?response_type=code&client_id={ID}&state={s}')",
+        "def login():\n    return redirect(AUTH + '?' + urlencode(\n"
+        "        {'response_type': 'code', 'client_id': ID, 'state': new_state()}))",
+        "def login():\n    return oauth.google.authorize_redirect(redirect_uri)",
+        "from flask import request\ndef callback():\n"
+        "    if request.args['state'] != session.pop('state'):\n        abort(403)\n"
+        "    return exchange({'grant_type': 'authorization_code', 'code': request.args['code']})",
+        "from flask import request\ndef confirm():\n    return check(request.args.get('code'))",
+    ],
+)
+def test_oauth_with_state(code):
+    assert ids(code + "\n") == []
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------
