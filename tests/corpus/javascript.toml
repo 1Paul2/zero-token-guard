@@ -506,7 +506,6 @@ app.get('/go', (req, res) => {
 [[case]]
 cwe = "CWE-943"
 name = "MongoDB query with fields of the body"
-gap = 139
 vulnerable = '''
 app.post('/login', async (req, res) => {
   const user = await User.findOne({ email: req.body.email, password: req.body.password });
