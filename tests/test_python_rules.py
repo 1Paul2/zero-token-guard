@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 28)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 30)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1157,6 +1157,64 @@ def test_open_cors_with_credentials(code, name):
     ],
 )
 def test_cors_not_reported(code, name):
+    assert ids(code, name) == []
+
+
+# --- ZTG-PY-028 and ZTG-PY-029 cookie flags (#142) --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("code", "name", "expected"),
+    [
+        ("SESSION_COOKIE_SECURE = False\n", "shop/settings.py", ["ZTG-PY-028"]),
+        ("CSRF_COOKIE_SECURE = False\n", "config/production.py", ["ZTG-PY-028"]),
+        ("SESSION_COOKIE_HTTPONLY = False\n", "shop/settings.py", ["ZTG-PY-029"]),
+        (
+            "class ProductionConfig:\n    SESSION_COOKIE_SECURE = False\n",
+            "config.py",
+            ["ZTG-PY-028"],
+        ),
+        ('app.config["SESSION_COOKIE_HTTPONLY"] = False\n', "app.py", ["ZTG-PY-029"]),
+        ("app.config.update(REMEMBER_COOKIE_SECURE=False)\n", "app.py", ["ZTG-PY-028"]),
+        (
+            'response.set_cookie("session", token, httponly=False, secure=True)\n',
+            "views.py",
+            ["ZTG-PY-029"],
+        ),
+        (
+            'response.set_cookie(key="access_token", value=token, secure=False)\n',
+            "views.py",
+            ["ZTG-PY-028"],
+        ),
+        (
+            'response.set_cookie("sessionid", sid, samesite="None", httponly=True)\n',
+            "views.py",
+            ["ZTG-PY-028"],
+        ),
+    ],
+)
+def test_cookie_flags_off(code, name, expected):
+    assert ids(code, name) == expected
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        ("SESSION_COOKIE_SECURE = True\nSESSION_COOKIE_HTTPONLY = True\n", "shop/settings.py"),
+        ("SESSION_COOKIE_SECURE = False\n", "shop/settings/local.py"),
+        ("SESSION_COOKIE_SECURE = False\n", "tests/settings.py"),
+        ("class DevelopmentConfig:\n    SESSION_COOKIE_SECURE = False\n", "config.py"),
+        ("CSRF_COOKIE_HTTPONLY = False\n", "shop/settings.py"),  # the Django default
+        ("SESSION_COOKIE_SECURE = not DEBUG\n", "shop/settings.py"),
+        ('response.set_cookie("theme", "dark", httponly=False)\n', "views.py"),
+        ('response.set_cookie("csrftoken", token, httponly=False)\n', "views.py"),
+        ('response.set_cookie("session", token, httponly=True, secure=True)\n', "views.py"),
+        ('response.set_cookie("session", sid, samesite="None", secure=True)\n', "views.py"),
+        ("response.set_cookie(name, token, httponly=False)\n", "views.py"),
+        ("hasher.update(data)\n", "app.py"),
+    ],
+)
+def test_cookie_flags_not_reported(code, name):
     assert ids(code, name) == []
 
 

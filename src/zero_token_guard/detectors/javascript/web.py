@@ -43,6 +43,7 @@ from zero_token_guard.detectors.javascript.request import (
 from zero_token_guard.detectors.javascript.rule import js_rule
 from zero_token_guard.detectors.javascript.values import (
     built_string,
+    enclosing_object,
     is_constant_value,
     top_level_code,
     with_templates,
@@ -289,7 +290,7 @@ def _open_cors(views: Views) -> Iterator[tuple[Rule, int]]:
     if "cors" in text.casefold():
         koa = "@koa/cors" in text
         for match in CREDENTIALS_ON.finditer(code):
-            span = _enclosing_object(code, match.start())
+            span = enclosing_object(code, match.start())
             if span is None:
                 continue
             options = text[span[0] : span[1]]
@@ -304,27 +305,3 @@ def _open_cors(views: Views) -> Iterator[tuple[Rule, int]]:
         name = re.match(r"[\w$]+(?![\w$.\[(])", value)
         if ORIGIN_VALUE.match(value) or (name is not None and name.group(0) in names):
             yield CORS_RULE, match.start()
-
-
-def _enclosing_object(code: str, i: int) -> tuple[int, int] | None:
-    """The `{ ... }` around position `i` of the code, braces included."""
-    depth, start = 0, None
-    for j in range(i - 1, -1, -1):
-        if code[j] == "}":
-            depth += 1
-        elif code[j] == "{":
-            if depth == 0:
-                start = j
-                break
-            depth -= 1
-    if start is None:
-        return None
-    depth = 0
-    for j in range(start, len(code)):
-        if code[j] == "{":
-            depth += 1
-        elif code[j] == "}":
-            depth -= 1
-            if depth == 0:
-                return start, j + 1
-    return None

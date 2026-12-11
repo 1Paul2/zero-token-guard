@@ -49,3 +49,19 @@ SECURITY_CHECK = re.compile(
 
 def is_security_check(name: str) -> bool:
     return SECURITY_CHECK.fullmatch(name) is not None
+
+
+#: Words in the name of a cookie or a stored value that keeps someone logged in.
+SESSION_WORDS = frozenset(
+    {"session", "sess", "sessionid", "sid", "token", "jwt", "auth", "refresh", "remember",
+     "login", "logged"}
+)  # fmt: skip
+#: CSRF tokens are meant to be read by the scripts of the page.
+CSRF_WORDS = frozenset({"csrf", "xsrf", "csrftoken", "xsrftoken"})
+
+
+def is_session_name(name: str) -> bool:
+    """`session`, `connect.sid`, `access_token`, `authToken`, `sessionid`: yes. `theme`,
+    `XSRF-TOKEN`, `csrftoken`, `author`: no."""
+    words = {w.casefold() for w in WORD.findall(name)}
+    return bool(words & SESSION_WORDS) and not words & CSRF_WORDS

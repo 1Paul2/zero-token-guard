@@ -7,6 +7,13 @@
 - ZTG-JS-013 A session token that does not expire. Medium severity.
 - ZTG-JS-018 A check of permissions that passes when it throws an error: the `catch` around
   `verifyToken(...)` is empty and the function goes on, or it calls `next()` or returns `true`.
+- ZTG-JS-022 A session or token cookie that the scripts of the page can read: `httpOnly: false`
+  in `res.cookie('session', ...)`, `cookies().set(...)` or the `cookie` options of
+  express-session. CSRF cookies (`XSRF-TOKEN`) are meant to be read and are not reported.
+- ZTG-JS-023 A session or token cookie sent without encryption: `secure: false`, or
+  `sameSite: 'none'` without `secure: true`.
+- ZTG-JS-024 A session token kept in `localStorage`, where any script of the page can read it.
+  Medium severity.
 """
 
 from __future__ import annotations
@@ -19,12 +26,13 @@ from zero_token_guard.detectors.common.names import (
     PROTOCOL_NAME,
     is_password_name,
     is_security_check,
+    is_session_name,
 )
 from zero_token_guard.detectors.common.views import Views, call_arguments, split_values
 from zero_token_guard.detectors.javascript.imports import module_calls
 from zero_token_guard.detectors.javascript.request import carries_input, input_names
 from zero_token_guard.detectors.javascript.rule import js_rule
-from zero_token_guard.detectors.javascript.values import CHAIN, with_templates
+from zero_token_guard.detectors.javascript.values import CHAIN, enclosing_object, with_templates
 from zero_token_guard.findings import Severity
 from zero_token_guard.rules import Rule
 
@@ -52,6 +60,33 @@ EXPIRY_RULE = js_rule(
     "A07",
     "sign with { expiresIn: '15m' }, and do not use ignoreExpiration",
     "Session_Management_Cheat_Sheet",
+    Severity.MEDIUM,
+)
+
+HTTPONLY_RULE = js_rule(
+    "ZTG-JS-022",
+    "Session cookie that scripts can read",
+    "CWE-1004",
+    "A02",
+    "keep httpOnly: true for session and token cookies",
+    "Session_Management_Cheat_Sheet",
+)
+SECURE_RULE = js_rule(
+    "ZTG-JS-023",
+    "Cookie sent without encryption",
+    "CWE-614",
+    "A02",
+    "set secure: true (it can depend on the environment: secure: process.env.NODE_ENV === "
+    "'production')",
+    "Session_Management_Cheat_Sheet",
+)
+STORAGE_RULE = js_rule(
+    "ZTG-JS-024",
+    "Session token kept in localStorage",
+    "CWE-922",
+    "A01",
+    "keep the session in an httpOnly cookie, which scripts cannot read",
+    "HTML5_Security_Cheat_Sheet",
     Severity.MEDIUM,
 )
 
@@ -107,6 +142,22 @@ WEB_HASH = re.compile(
 SLOW_HASH = re.compile(r"\b(?:bcrypt\w*|argon2\w*|scrypt(?:Sync)?|pbkdf2(?:Sync)?)\b")
 OLD_HASH = re.compile(r"md5|sha-?1$", re.IGNORECASE)
 #: Calls with a cost, where it is among the arguments, and the minimum accepted.
+#: `res.cookie(`, `ctx.cookies.set(`, `cookies().set(`, `setCookie(` (Hono).
+COOKIE_CALL = re.compile(
+    r"(?:\.\s*cookie|(?<![\w$.])setCookie|\bcookies(?:\s*\(\s*\))?\s*\.\s*set)\s*\("
+)
+#: The `cookie` options of express-session: `session({ cookie: { ... } })`.
+SESSION_COOKIE = re.compile(r"\bcookie\s*:\s*\{")
+HTTPONLY_OFF = re.compile(r"\bhttpOnly\s*:\s*false\b")
+SECURE_OFF = re.compile(r"\bsecure\s*:\s*false\b")
+SECURE_ON = re.compile(r"\bsecure\s*:\s*true\b")
+SAME_SITE_NONE = re.compile(r"""\bsameSite\s*:\s*['"`]none['"`]""", re.IGNORECASE)
+#: `localStorage.setItem('token', ...)`, `localStorage.token = ...`, `localStorage['jwt'] = ...`.
+STORAGE_SET = re.compile(r"\blocalStorage\s*\.\s*setItem\s*\(")
+STORAGE_ASSIGN = re.compile(
+    r"""\blocalStorage\s*(?:\.\s*([\w$]+)|\[\s*['"`]([^'"`]+)['"`]\s*\])\s*=(?!=)"""
+)
+
 COSTS = (
     (re.compile(r"\bbcrypt(?:js)?\s*\.\s*(?:hash|hashSync)\s*\("), 1, 10),
     (re.compile(r"\bbcrypt(?:js)?\s*\.\s*(?:genSalt|genSaltSync)\s*\("), 0, 10),
@@ -116,6 +167,7 @@ COSTS = (
 
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
     yield from _fast_hashes(views)
+    yield from _cookies(views)
     yield from _session_tokens(views)
     if not for_development(views.path):
         yield from _failed_checks(views)
@@ -225,3 +277,51 @@ def _number(views: Views, code: str) -> int | None:
         declared = re.search(rf"\bconst\s+{re.escape(code)}\s*=\s*([\d_]+)\s*(?:;|\n)", views.code)
         code = declared.group(1) if declared else ""
     return int(code.replace("_", "")) if re.fullmatch(r"\d[\d_]*", code) else None
+
+
+def _cookies(views: Views) -> Iterator[tuple[Rule, int]]:
+    code, text = views.code, views.text
+    if for_development(views.path):
+        return
+    if "ookie" in code:
+        for match in COOKIE_CALL.finditer(code):
+            span = call_arguments(views, match.end())
+            arguments = split_values(views, *span) if span else []
+            if "setCookie" in match.group(0):  # Hono: `setCookie(c, 'session', token, {...})`
+                arguments = arguments[1:]
+            if len(arguments) > 1 and is_session_name(_name(text[slice(*arguments[0])])):
+                options = text[arguments[1][1] : span[1]]
+                yield from ((rule, match.start()) for rule in _flags_off(options))
+        if "session" in code.casefold():
+            for match in SESSION_COOKIE.finditer(code):
+                span = enclosing_object(code, match.end())
+                if span is not None:
+                    options = text[span[0] : span[1]]
+                    yield from ((rule, match.start()) for rule in _flags_off(options))
+    if "localStorage" in code:
+        for match in STORAGE_SET.finditer(code):
+            span = call_arguments(views, match.end())
+            arguments = split_values(views, *span) if span else []
+            if arguments and is_session_name(_name(text[slice(*arguments[0])])):
+                yield STORAGE_RULE, match.start()
+        for match in STORAGE_ASSIGN.finditer(text):
+            if is_session_name(match.group(1) or match.group(2)):
+                yield STORAGE_RULE, match.start()
+
+
+def _flags_off(options: str) -> list[Rule]:
+    found = []
+    if HTTPONLY_OFF.search(options):
+        found.append(HTTPONLY_RULE)
+    secure_on = SECURE_ON.search(options)
+    if SECURE_OFF.search(options) or (SAME_SITE_NONE.search(options) and not secure_on):
+        found.append(SECURE_RULE)
+    return found
+
+
+def _name(value: str) -> str:
+    """`'session'` -> "session", `TOKEN_KEY` -> "TOKEN_KEY"; "" for anything else."""
+    value = value.strip()
+    if re.fullmatch(r"""(['"`])[^'"`$]*\1""", value):
+        return value[1:-1]
+    return value if re.fullmatch(r"[\w$.]+", value) else ""

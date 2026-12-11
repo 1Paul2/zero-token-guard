@@ -80,3 +80,27 @@ def outside_calls(code: str) -> str:
         if not char.isspace():
             previous = char
     return "".join(out)
+
+
+def enclosing_object(code: str, i: int) -> tuple[int, int] | None:
+    """The `{ ... }` around position `i` of the code, braces included."""
+    depth, start = 0, None
+    for j in range(i - 1, -1, -1):
+        if code[j] == "}":
+            depth += 1
+        elif code[j] == "{":
+            if depth == 0:
+                start = j
+                break
+            depth -= 1
+    if start is None:
+        return None
+    depth = 0
+    for j in range(start, len(code)):
+        if code[j] == "{":
+            depth += 1
+        elif code[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return start, j + 1
+    return None

@@ -450,13 +450,32 @@ const agent = new https.Agent({ ca: fs.readFileSync('company-ca.pem') });
 [[case]]
 cwe = "CWE-1004"
 name = "session cookie that scripts can read"
-gap = 142
 vulnerable = '''
 res.cookie('session', id, { httpOnly: false, secure: true });
 '''
 safe = '''
 res.cookie('session', id, { httpOnly: true, secure: true, sameSite: 'lax' });
 res.cookie('theme', 'dark', { httpOnly: false });
+'''
+
+[[case]]
+cwe = "CWE-614"
+name = "express-session cookie without Secure"
+vulnerable = '''
+app.use(session({
+  secret: process.env.SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  cookie: { httpOnly: true, secure: false, sameSite: 'lax' },
+}));
+'''
+safe = '''
+app.use(session({
+  secret: process.env.SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  cookie: { httpOnly: true, secure: true, sameSite: 'lax' },
+}));
 '''
 
 [[case]]

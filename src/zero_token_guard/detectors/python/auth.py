@@ -9,6 +9,12 @@
 - ZTG-PY-022 A check of permissions that passes when it raises an error: the `except` around
   `verify(user)` is empty and the function goes on, or it returns `True`. Other empty `except`
   are the work of a linter.
+- ZTG-PY-028 A cookie sent without encryption: `SESSION_COOKIE_SECURE = False` or
+  `CSRF_COOKIE_SECURE = False` in settings that are not for development, or `set_cookie` of a
+  session or token cookie with `secure=False` or with `samesite="None"` and no `secure=True`.
+- ZTG-PY-029 A session cookie that the scripts of the page can read:
+  `SESSION_COOKIE_HTTPONLY = False`, or `set_cookie("session", ..., httponly=False)`. One XSS is
+  then enough to steal the session. CSRF cookies are meant to be read and are not reported.
 """
 
 from __future__ import annotations
@@ -19,9 +25,10 @@ from zero_token_guard.detectors.common.names import (
     PROTOCOL_NAME,
     is_password_name,
     is_security_check,
+    is_session_name,
 )
 from zero_token_guard.detectors.python.context import Context
-from zero_token_guard.detectors.python.nodes import is_constant, keyword_value, name_of
+from zero_token_guard.detectors.python.nodes import is_constant, is_on, keyword_value, name_of
 from zero_token_guard.detectors.python.rule import python_rule
 from zero_token_guard.findings import Severity
 
@@ -61,6 +68,33 @@ FAILS_OPEN_RULE = python_rule(
     "Authorization_Cheat_Sheet",
 )
 
+SECURE_RULE = python_rule(
+    "ZTG-PY-028",
+    "Cookie sent without encryption",
+    "CWE-614",
+    "A02",
+    "keep the Secure flag on (SESSION_COOKIE_SECURE = True, set_cookie(..., secure=True)); turn "
+    "it off only in development settings",
+    "Session_Management_Cheat_Sheet",
+)
+HTTPONLY_RULE = python_rule(
+    "ZTG-PY-029",
+    "Session cookie that scripts can read",
+    "CWE-1004",
+    "A02",
+    "keep HttpOnly on for session and token cookies: set_cookie(..., httponly=True)",
+    "Session_Management_Cheat_Sheet",
+)
+
+#: Settings of Django and Flask (also Flask-Login's remember cookie) that turn a flag off.
+COOKIE_SETTINGS = {
+    "SESSION_COOKIE_SECURE": SECURE_RULE,
+    "CSRF_COOKIE_SECURE": SECURE_RULE,
+    "REMEMBER_COOKIE_SECURE": SECURE_RULE,
+    "SESSION_COOKIE_HTTPONLY": HTTPONLY_RULE,
+    "REMEMBER_COOKIE_HTTPONLY": HTTPONLY_RULE,
+}
+
 #: Modules that read and write JWT (PyJWT and python-jose).
 JWT_MODULES = frozenset({"jwt", "jose"})
 OLD_HASHES = frozenset({"md5", "sha1"})
@@ -79,6 +113,10 @@ PBKDF2_ITERATIONS = 100_000
 
 
 def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
+    for rule in _cookie_flags_off(node, name):
+        if not context.in_non_production_file():
+            context.report(rule, node)
+
     if name == "update" and isinstance(node.func, ast.Attribute):  # `h = md5()`, `h.update(...)`
         hashes = _values(node.func.value, context)
     else:
@@ -108,6 +146,46 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
             context.report(SIGNATURE_RULE, node)
         elif _without_expiry(_argument(node, 0, "payload"), context):
             context.report(EXPIRY_RULE, node)
+
+
+def check_assignment(node: ast.Assign, target: ast.expr, context: Context) -> None:
+    """`SESSION_COOKIE_SECURE = False`, also in a config class or `app.config["..."]`."""
+    if isinstance(target, ast.Subscript):
+        key = target.slice
+        setting = key.value if isinstance(key, ast.Constant) else None
+    else:
+        setting = name_of(target)
+    rule = COOKIE_SETTINGS.get(setting) if isinstance(setting, str) else None
+    if rule is not None and is_constant(node.value, False):
+        if not context.in_non_production_file():
+            context.report(rule, node)
+
+
+def _cookie_flags_off(node: ast.Call, name: str) -> list:
+    """The rules that a call breaks: `app.config.update(SESSION_COOKIE_SECURE=False)`, or
+    `response.set_cookie("session", token, httponly=False)`."""
+    if name == "update":
+        return [
+            COOKIE_SETTINGS[k.arg]
+            for k in node.keywords
+            if k.arg in COOKIE_SETTINGS and is_constant(k.value, False)
+        ]
+    if name != "set_cookie":
+        return []
+    cookie = _argument(node, 0, "key")
+    if not (is_constant(cookie) and isinstance(cookie.value, str)):
+        return []
+    if not is_session_name(cookie.value):
+        return []
+    found = []
+    secure = keyword_value(node, "secure")
+    same_site = keyword_value(node, "samesite")
+    none = is_constant(same_site) and str(same_site.value).casefold() == "none"
+    if is_constant(secure, False) or (none and not is_on(secure)):
+        found.append(SECURE_RULE)
+    if is_constant(keyword_value(node, "httponly"), False):
+        found.append(HTTPONLY_RULE)
+    return found
 
 
 def check_try(node: ast.Try, after: list[ast.stmt], context: Context) -> None:
