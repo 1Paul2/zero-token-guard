@@ -1015,3 +1015,35 @@ from flask import request
 def search(text):
     return re.search(re.escape(request.args["q"]), text)
 '''
+
+[[case]]
+cwe = "CWE-208"
+name = "webhook signature compared with =="
+vulnerable = '''
+import hashlib
+import hmac
+from flask import Flask, abort, request
+
+app = Flask(__name__)
+
+@app.post("/webhook")
+def webhook():
+    expected = hmac.new(KEY, request.data, hashlib.sha256).hexdigest()
+    if request.headers.get("X-Signature") != expected:
+        abort(401)
+    return "ok"
+'''
+safe = '''
+import hashlib
+import hmac
+from flask import Flask, abort, request
+
+app = Flask(__name__)
+
+@app.post("/webhook")
+def webhook():
+    expected = hmac.new(KEY, request.data, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(request.headers.get("X-Signature", ""), expected):
+        abort(401)
+    return "ok"
+'''
