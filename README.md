@@ -322,13 +322,13 @@ pairs of vulnerable and safe programs.
 | A03 Software Supply Chain Failures | Covered | [ZTG-PKG-001](docs/rules.md#ztg-pkg-001-package-does-not-exist), [ZTG-PKG-002](docs/rules.md#ztg-pkg-002-package-is-very-new), [ZTG-PKG-003](docs/rules.md#ztg-pkg-003-name-close-to-a-popular-package), [ZTG-PKG-004](docs/rules.md#ztg-pkg-004-dependency-version-has-known-vulnerabilities) |
 | A04 Cryptographic Failures | Covered | [15 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7, ZTG-SEC ×1 |
 | A05 Injection | Covered | [14 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7 |
-| A06 Insecure Design | Covered | [ZTG-JS-039](docs/rules.md#ztg-js-039-upload-saved-in-a-public-folder-with-the-clients-name), [ZTG-JS-040](docs/rules.md#ztg-js-040-upload-saved-with-the-clients-file-name), [ZTG-JS-041](docs/rules.md#ztg-js-041-upload-without-limits-of-size-or-type), [ZTG-PY-041](docs/rules.md#ztg-py-041-archive-from-the-request-read-without-a-size-limit) |
+| A06 Insecure Design | Covered | [7 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×2 |
 | A07 Authentication Failures | Covered | [34 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×4, ZTG-SEC ×23 |
 | A08 Software or Data Integrity Failures | Covered | [7 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×5 |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-JS-018](docs/rules.md#ztg-js-018-security-check-that-passes-when-it-fails), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client), [ZTG-PY-022](docs/rules.md#ztg-py-022-security-check-that-passes-when-it-fails) |
 
-**[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 12 of 25 covered; the other 13 cannot be found reliably by reading Python or JavaScript code (the reason is in the table).
+**[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 13 of 25 covered; the other 12 cannot be found reliably by reading Python or JavaScript code (the reason is in the table).
 
 | # | Weakness | Status | Rules or reason |
 |---|---|---|---|
@@ -356,7 +356,7 @@ pairs of vulnerable and safe programs.
 | 22 | CWE-918 Server-side request forgery | Covered | [ZTG-JS-009](docs/rules.md#ztg-js-009-server-side-request-forgery), [ZTG-PY-010](docs/rules.md#ztg-py-010-server-side-request-forgery) |
 | 23 | CWE-77 Command injection | Covered | [ZTG-JS-003](docs/rules.md#ztg-js-003-os-command-injection), [ZTG-PY-003](docs/rules.md#ztg-py-003-os-command-injection) |
 | 24 | CWE-639 Authorization bypass through a user-controlled key | Out of scope | Depends on who may do what in the app; the code alone does not show it |
-| 25 | CWE-770 Resources allocated without limits | Out of scope | Limits are set in the server, proxy or framework settings, not in the code that uses the resource |
+| 25 | CWE-770 Resources allocated without limits | Covered | [ZTG-JS-042](docs/rules.md#ztg-js-042-rate-limit-defined-but-never-used), [ZTG-PY-042](docs/rules.md#ztg-py-042-rate-limit-defined-but-never-used) |
 
 <!-- coverage:end -->
 

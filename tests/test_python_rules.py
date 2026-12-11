@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 42)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 43)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1333,6 +1333,30 @@ def test_archive_without_size_limit(code):
 )
 def test_archive_not_reported(code):
     assert ids(ARCHIVE + code + "\n") == []
+
+
+# --- ZTG-PY-042 rate limit defined but never used (#151) -----------------------------------
+
+LIMITER = "from flask_limiter import Limiter\nlimiter = Limiter(get_remote_address, app=app)\n"
+ROUTE = "@app.post('/login')\nDECORATOR\ndef login():\n    return 'ok'\n"
+
+
+def test_rate_limit_never_used():
+    assert ids(LIMITER + ROUTE.replace("DECORATOR\n", "")) == ["ZTG-PY-042"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        LIMITER + ROUTE.replace("DECORATOR", "@limiter.limit('5/minute')"),
+        "from flask_limiter import Limiter\n"
+        "limiter = Limiter(get_remote_address, app=app, default_limits=['200 per day'])\n",
+        "from slowapi import Limiter\nlimiter = Limiter(key_func=get_remote_address)\n"
+        "app.state.limiter = limiter\n",
+    ],
+)
+def test_rate_limit_used(code):
+    assert ids(code) == []
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

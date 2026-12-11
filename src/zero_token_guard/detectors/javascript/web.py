@@ -24,6 +24,10 @@
   sites and are not reported.
 - ZTG-JS-037 `postMessage(data, "*")` with a token, a session or a password in the data: it goes
   to whatever page is there. With other data, ZTG-JS-038 of medium severity.
+- ZTG-JS-042 A rate limit (`rateLimit(...)`, `slowDown(...)`) kept in a name that the file never
+  uses nor exports: it looks like protection in a review, and it protects nothing.
+- ZTG-JS-043 The same for `helmet()`, a CSRF middleware, `passport.authenticate(...)` or a login
+  middleware `(req, res, next)` such as `requireAuth`.
 """
 
 from __future__ import annotations
@@ -31,7 +35,12 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
-from zero_token_guard.detectors.common.names import is_secret_name, is_session_name
+from zero_token_guard.detectors.common.files import for_development
+from zero_token_guard.detectors.common.names import (
+    is_secret_name,
+    is_security_check,
+    is_session_name,
+)
 from zero_token_guard.detectors.common.views import (
     Views,
     argument_after_comma,
@@ -233,8 +242,45 @@ OWN_WINDOW = frozenset({"window", "self", "globalThis", "_global", "global", "ro
 ANY_SITE = re.compile(r"""\s*(['"`])\*\1\s*""")
 
 
+UNUSED_LIMIT_RULE = js_rule(
+    "ZTG-JS-042",
+    "Rate limit defined but never used",
+    "CWE-770",
+    "A06",
+    "pass the limiter to the routes that it protects: app.post('/login', loginLimiter, login)",
+    "Denial_of_Service_Cheat_Sheet",
+)
+UNUSED_PROTECTION_RULE = js_rule(
+    "ZTG-JS-043",
+    "Protection defined but never used",
+    "CWE-693",
+    "A06",
+    "pass the middleware to app.use() or to the routes that it must protect",
+    "HTTP_Headers_Cheat_Sheet",
+)
+DECLARED = (
+    r"(?<![\w$.])(?P<export>export\s+)?(?:const|let|var)\s+(?P<name>[\w$]+)\s*=\s*(?:await\s+)?"
+)
+LIMITER = re.compile(
+    DECLARED + r"(?:rateLimit|slowDown|RateLimit|expressRateLimit|rateLimiter)\s*\("
+)
+PROTECTION = re.compile(
+    DECLARED
+    + r"(?:helmet|csrf|csurf|lusca\s*\.\s*csrf|csrfSync|doubleCsrf|passport\s*\.\s*authenticate"
+    r"|expressjwt|expressJwt)\s*\("
+)
+#: `function requireAuth(req, res, next) {` and `const requireAuth = (req, res, next) =>`.
+MIDDLEWARE = re.compile(
+    r"(?<![\w$.])(?P<export>export\s+)?(?:(?:async\s+)?function\s+(?P<name>[\w$]+)"
+    r"|(?:const|let|var)\s+(?P<arrow>[\w$]+)\s*=\s*(?:async\s*)?(?:function\s*)?)"
+    r"\s*\(\s*req\w*\s*,\s*res\w*\s*,\s*next\s*\)"
+)
+
+
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
     yield from _open_cors(views)
+    if not for_development(views.path):
+        yield from _unused_protection(views)
     if "message" in views.text or "postMessage" in views.code:
         yield from _window_messages(views)
     code, text = views.code, views.text
@@ -392,3 +438,21 @@ def _handler(views: Views, start: int) -> str:
     brace = views.text.find("{", definition.end())
     span = call_arguments(views, brace + 1) if brace >= 0 else None
     return views.text[definition.start() : span[1]] if span else ""
+
+
+def _unused_protection(views: Views) -> Iterator[tuple[Rule, int]]:
+    """A protection kept in a name that appears only once in the file, and is not exported."""
+    found = [(UNUSED_LIMIT_RULE, m) for m in LIMITER.finditer(views.code)]
+    found += [(UNUSED_PROTECTION_RULE, m) for m in PROTECTION.finditer(views.code)]
+    found += [
+        (UNUSED_PROTECTION_RULE, m)
+        for m in MIDDLEWARE.finditer(views.code)
+        if is_security_check(m.group("name") or m.group("arrow"))
+    ]
+    for rule, match in found:
+        name = match.group("name") or match.group("arrow")
+        if match.group("export") or "module.exports" in views.code or "exports." in views.code:
+            continue
+        uses = re.findall(rf"(?<![\w$.]){re.escape(name)}(?![\w$])", views.code)
+        if len(uses) == 1:
+            yield rule, match.start()

@@ -61,6 +61,7 @@ OTHER_CWES = {
     "CWE-613": "Session that does not expire",
     "CWE-614": "Cookie without Secure",
     "CWE-636": "Check that passes when it fails",
+    "CWE-693": "Protection that is never used",
     "CWE-732": "File or resource open to everyone",
     "CWE-798": "Token or key in the code",
     "CWE-829": "Code from an untrusted source",
