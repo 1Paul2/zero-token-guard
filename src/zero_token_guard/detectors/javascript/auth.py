@@ -21,6 +21,13 @@
   (`response_type=code&client_id=...`), or a callback that exchanges the `code`, in a file that
   never sends nor checks a `state`; also a constant `state`. An attacker can then link their
   own account to the session of the victim. Libraries such as Passport and Auth.js do it.
+- ZTG-JS-034 A WebSocket server (`ws`, Socket.IO) whose connection handler looks at no token,
+  cookie, session or origin, in a file whose HTTP routes do check the login: the middleware of
+  the routes does not apply to the socket. `verifyClient`, `io.use` and a check in the
+  `upgrade` event count as a check.
+- ZTG-JS-035 Socket.IO open to every site with credentials: `cors: { origin: "*", credentials:
+  true }`. Its WebSocket transport does not use CORS, so browsers do not stop it. Medium
+  severity.
 """
 
 from __future__ import annotations
@@ -144,6 +151,52 @@ CODE_READ = re.compile(
     r"""|searchParams\s*\.\s*get\s*\(\s*['"]code['"]"""
 )
 
+SOCKET_RULE = js_rule(
+    "ZTG-JS-034",
+    "WebSocket without login",
+    "CWE-306",
+    "A07",
+    "check the token or the session cookie of the request when the socket connects",
+    "WebSocket_Security_Cheat_Sheet",
+)
+SOCKET_ORIGIN_RULE = js_rule(
+    "ZTG-JS-035",
+    "Socket.IO open to every site with credentials",
+    "CWE-1385",
+    "A07",
+    "list the sites that may connect: cors: { origin: ['https://app.example.com'] }",
+    "WebSocket_Security_Cheat_Sheet",
+    Severity.MEDIUM,
+)
+WS_SERVER = re.compile(
+    r"\bnew\s+(?:WebSocketServer|WebSocket\s*\.\s*Server|ws\s*\.\s*Server|Server)\s*\("
+    r"|\brequire\s*\(\s*['\"]socket\.io['\"]\s*\)\s*\(|\bsocket[Ii]o\s*\("
+)
+WS_LIBRARY = re.compile(r"""socket\.io|['"]ws['"]|WebSocketServer""")
+CONNECTION = re.compile(r"""\.\s*on\s*\(\s*['"]connection['"]\s*,""")
+#: A check before the connection: `verifyClient`, Socket.IO middleware, the `upgrade` event.
+SERVER_CHECK = re.compile(
+    r"""\bverifyClient\b|\ballowRequest\b|\bio\s*\.\s*use\s*\(|\.\s*use\s*\(\s*(?:async\s*)?\(?\s*socket\b"""
+    r"""|\.\s*on\s*\(\s*['"]upgrade['"]|\bhandleUpgrade\b"""
+)
+SOCKET_AUTH = re.compile(
+    r"token|cookie|session|auth|jwt|verify|passport|credential|origin|login|api_?key"
+    r"|\buser\w*\s*\(|\.\s*user\b",
+    re.IGNORECASE,
+)
+#: The HTTP routes of the file check the login.
+HTTP_AUTH = re.compile(
+    r"verifyToken|requireAuth|isAuthenticated|ensureAuth|authenticate\w*\s*\(|passport\s*\."
+    r"|jwt\s*\.\s*verify|express-session|expressjwt|checkJwt|withAuth|\bauth\w*\s*[,)]",
+    re.IGNORECASE,
+)
+#: `origin: true` is ZTG-JS-021. `'*'` with credentials is refused by browsers for HTTP, but the
+#: WebSocket transport of Socket.IO does not use CORS.
+OPEN_SOCKET_CORS = re.compile(
+    r"""\bcors\s*:\s*\{[^{}]*\borigin\s*:\s*['"]\*['"][^{}]*\bcredentials\s*:\s*true"""
+    r"""|\bcors\s*:\s*\{[^{}]*\bcredentials\s*:\s*true[^{}]*\borigin\s*:\s*['"]\*['"]"""
+)
+
 FAILS_OPEN_RULE = js_rule(
     "ZTG-JS-018",
     "Security check that passes when it fails",
@@ -226,6 +279,8 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
     if not for_development(views.path):
         yield from _failed_checks(views)
         yield from _timing_comparisons(views)
+        if WS_LIBRARY.search(views.text):
+            yield from _sockets(views)
         if "response_type" in views.text or "authorization_code" in views.text:
             yield from _oauth_without_state(views)
     if re.search(r"bcrypt|pbkdf2", views.code) and not for_development(views.path):
@@ -456,3 +511,18 @@ def _oauth_without_state(views: Views) -> Iterator[tuple[Rule, int]]:
     if not state and "authorization_code" in views.text:
         for match in CODE_READ.finditer(views.code):
             yield STATE_RULE, match.start()
+
+
+def _sockets(views: Views) -> Iterator[tuple[Rule, int]]:
+    if "socket.io" in views.text:
+        for match in OPEN_SOCKET_CORS.finditer(views.text):
+            yield SOCKET_ORIGIN_RULE, match.start()
+    server = WS_SERVER.search(views.code)
+    if server is None or SERVER_CHECK.search(views.text) or not HTTP_AUTH.search(views.text):
+        return
+    for match in CONNECTION.finditer(views.text):
+        if views.code[match.start()].isspace():
+            continue  # inside a string
+        span = call_arguments(views, match.start() + match.group().index("(") + 1)
+        if span is not None and not SOCKET_AUTH.search(views.text, *span):
+            yield SOCKET_RULE, match.start()

@@ -22,6 +22,9 @@
   hand (`response_type=code`, `client_id`), or a callback that exchanges the `code`, in a file
   that never sends nor checks a `state`; also a constant `state`. Authlib and
   requests-oauthlib send it themselves.
+- ZTG-PY-040 A WebSocket (FastAPI `@app.websocket`, Flask-SocketIO `@socketio.on("connect")`,
+  Django Channels consumers) that looks at no token, cookie, session or user, in a file whose
+  HTTP routes do check the login: their checks do not apply to the socket.
 """
 
 from __future__ import annotations
@@ -84,6 +87,23 @@ STATE_RULE = python_rule(
 )
 AUTHORIZATION = re.compile(r"response_type=(?:code|token)\b")
 CONSTANT_STATE = re.compile(r"[?&]state=(?!\{)[\w-]+(?=&|$)")
+
+SOCKET_RULE = python_rule(
+    "ZTG-PY-040",
+    "WebSocket without login",
+    "CWE-306",
+    "A07",
+    "check the token or the session cookie of the request when the socket connects",
+    "WebSocket_Security_Cheat_Sheet",
+)
+SOCKET_AUTH = re.compile(
+    r"token|cookie|session|auth|jwt|verify|credential|origin|login|user|api_?key|permission",
+    re.IGNORECASE,
+)
+CONSUMERS = frozenset(
+    {"WebsocketConsumer", "AsyncWebsocketConsumer", "JsonWebsocketConsumer",
+     "AsyncJsonWebsocketConsumer"}
+)  # fmt: skip
 
 EXPIRY_RULE = python_rule(
     "ZTG-PY-016",
@@ -483,3 +503,50 @@ def _reads_code(node: ast.AST) -> bool:
     else:
         return False
     return is_constant(key) and key.value == "code" and "request" in name_chain(source)
+
+
+def check_definition(
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef, context: Context
+) -> None:
+    if not _is_socket(node) or context.in_non_production_file():
+        return
+    words = " ".join(_words(node))
+    if not SOCKET_AUTH.search(words) and _http_checks_login(node, context):
+        context.report(SOCKET_RULE, node)
+
+
+def _is_socket(node: ast.AST) -> bool:
+    """`@app.websocket("/ws")`, `@socketio.on("connect")`, `class Chat(AsyncWebsocketConsumer)`."""
+    if isinstance(node, ast.ClassDef):
+        return any(name_of(base) in CONSUMERS for base in node.bases)
+    for decorator in node.decorator_list:
+        if isinstance(decorator, ast.Call) and name_of(decorator.func) == "websocket":
+            return True
+        if isinstance(decorator, ast.Call) and name_of(decorator.func) == "on" and decorator.args:
+            if is_constant(decorator.args[0]) and decorator.args[0].value == "connect":
+                return True
+    return False
+
+
+def _words(node: ast.AST) -> list[str]:
+    """The names and the texts of a function or a class, its parameters included."""
+    words = []
+    for child in ast.walk(node):
+        if isinstance(child, ast.Name | ast.arg | ast.Attribute | ast.FunctionDef):
+            words.append(getattr(child, "id", "") or getattr(child, "arg", "") or name_of(child))
+            words.append(getattr(child, "name", ""))
+        elif isinstance(child, ast.Constant) and isinstance(child.value, str):
+            words.append(child.value)
+    return words
+
+
+def _http_checks_login(socket: ast.AST, context: Context) -> bool:
+    """Other code of the file checks the login: `Depends(get_current_user)`, `@login_required`."""
+    inside = {id(child) for child in ast.walk(socket)}
+    return any(
+        id(child) not in inside
+        and isinstance(child, ast.Name | ast.Attribute)
+        and SOCKET_AUTH.search(name_of(child))
+        and not re.search(r"session|cookie|origin", name_of(child), re.IGNORECASE)
+        for child in context.nodes
+    )

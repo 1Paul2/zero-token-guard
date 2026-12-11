@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 34)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 36)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1329,6 +1329,59 @@ def test_oauth_without_state(code):
     ],
 )
 def test_oauth_with_state(code):
+    assert ids(code + "\n") == []
+
+
+# --- ZTG-JS-034 and ZTG-JS-035 WebSockets without login (#150) -----------------------------
+
+SOCKETS = "import { verifyToken } from './auth.js';\napp.use('/api', verifyToken);\n"
+IO = "const { Server } = require('socket.io');\napp.use(requireAuth);\n"
+
+
+@pytest.mark.parametrize(
+    "code, expected",
+    [
+        (
+            SOCKETS + "const sockets = new WebSocketServer({ server });\n"
+            "sockets.on('connection', (socket) => {\n"
+            "  socket.on('message', (data) => saveScore(JSON.parse(data)));\n});",
+            ["ZTG-JS-034"],
+        ),
+        (
+            IO + "const io = new Server(server, { cors: { origin: '*', credentials: true } });\n"
+            "io.on('connection', (socket) => { socket.on('chat', send); });",
+            ["ZTG-JS-035", "ZTG-JS-034"],
+        ),
+        (
+            IO + "const io = new Server(server, { cors: { credentials: true, origin: '*' } });\n"
+            "io.use((socket, next) => check(socket.handshake.auth.token, next));",
+            ["ZTG-JS-035"],
+        ),
+    ],
+)
+def test_websocket_without_login(code, expected):
+    assert ids(code + "\n") == expected
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        SOCKETS + "const sockets = new WebSocketServer({ server });\n"
+        "sockets.on('connection', (socket, request) => {\n"
+        "  const user = userOf(request.headers.cookie);\n  if (!user) return socket.close();\n});",
+        IO + "const io = new Server(server);\n"
+        "io.use((socket, next) => check(socket.handshake.auth.token, next));\n"
+        "io.on('connection', (socket) => { socket.on('chat', send); });",
+        SOCKETS + "const wss = new WebSocketServer({ noServer: true });\n"
+        "server.on('upgrade', (req, socket, head) => wss.handleUpgrade(req, socket, head, done));\n"
+        "wss.on('connection', (ws) => ws.on('message', echo));",
+        "const wss = new WebSocketServer({ port: 8080 });\n"  # no login anywhere: a public socket
+        "wss.on('connection', (ws) => ws.on('message', echo));",
+        IO + "const io = new Server(server, { cors: { origin: ['https://app.example.com'] } });\n"
+        "io.use(authenticateSocket);",
+    ],
+)
+def test_websocket_not_reported(code):
     assert ids(code + "\n") == []
 
 
