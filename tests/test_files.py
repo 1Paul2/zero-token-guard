@@ -11,6 +11,7 @@ from zero_token_guard.detectors.common.files import for_development, inside_proj
     "name",
     [
         "tests/conftest.py",
+        "tests/hazmat/primitives/utils.py",
         "settings/local.py",
         "settings_dev.py",
         "shop/testsettings.py",

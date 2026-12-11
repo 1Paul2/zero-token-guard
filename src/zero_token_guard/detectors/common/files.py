@@ -25,12 +25,13 @@ PROJECT_MARKS = ("pyproject.toml", "package.json", "setup.py", "manage.py", "go.
 
 
 # Correccion - Poll: solo cuenta la parte de la ruta que esta dentro del proyecto
+# Correccion - Poll: mira toda esa parte, no solo las tres ultimas carpetas
 def for_development(path: Path, classes: Iterable[str] = ()) -> bool:
     """`tests/conftest.py`, `settings/local.py`, `class TestingConfig`: here a weaker option is
     normal."""
     return any(
         word.casefold() in NON_PRODUCTION_WORDS or JOINED_WORD.fullmatch(word.casefold())
-        for name in (*inside_project(path).parts[-3:], *classes)
+        for name in (*inside_project(path).parts, *classes)
         for word in WORD.findall(name)
     )
 
