@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 41)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 42)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1300,6 +1300,39 @@ def test_websocket_without_login(code):
 )
 def test_websocket_not_reported(code):
     assert ids(code + "\n") == []
+
+
+# --- ZTG-PY-041 archives of the request without a size limit (#210) -----------------------
+
+ARCHIVE = "import tarfile, zipfile\nfrom flask import request\n\n"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def imported():\n    with zipfile.ZipFile(request.files['file']) as archive:\n"
+        "        return [archive.read(name) for name in archive.namelist()]",
+        "def imported():\n    with tarfile.open(fileobj=request.files['file'].stream) as archive:\n"
+        "        return archive.getnames()",
+    ],
+)
+def test_archive_without_size_limit(code):
+    assert ids(ARCHIVE + code + "\n") == ["ZTG-PY-041"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def imported():\n    with zipfile.ZipFile(request.files['file']) as archive:\n"
+        "        if sum(item.file_size for item in archive.infolist()) > MAX_SIZE:\n"
+        "            raise ValueError('too large')\n"
+        "        return [archive.read(name) for name in archive.namelist()]",
+        "def load(path):\n    with zipfile.ZipFile(path) as archive:\n"
+        "        return archive.namelist()",
+    ],
+)
+def test_archive_not_reported(code):
+    assert ids(ARCHIVE + code + "\n") == []
 
 
 # --- ZTG-PY-008 error details sent to the client (#46) --------------------------------------

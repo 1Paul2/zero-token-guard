@@ -1045,3 +1045,27 @@ def webhook():
         abort(401)
     return "ok"
 '''
+
+[[case]]
+cwe = "CWE-409"
+name = "archive of the request read without a size limit"
+# ZTG-PY-041 reports it with medium severity, which is off by default
+gap = 210
+vulnerable = '''
+import zipfile
+from flask import request
+
+def imported():
+    with zipfile.ZipFile(request.files["file"]) as archive:
+        return [archive.read(name) for name in archive.namelist()]
+'''
+safe = '''
+import zipfile
+from flask import request
+
+def imported():
+    with zipfile.ZipFile(request.files["file"]) as archive:
+        if sum(item.file_size for item in archive.infolist()) > 50_000_000:
+            raise ValueError("too large")
+        return [archive.read(name) for name in archive.namelist()]
+'''
