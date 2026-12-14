@@ -55,7 +55,6 @@ safe = '''
 cwe = "CWE-79"
 name = "Jinja |safe"
 path = "comment.jinja2"
-gap = 155
 vulnerable = '''
 <p>{{ comment.text | safe }}</p>
 '''

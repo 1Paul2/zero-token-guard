@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (149 rules)
+### Checks (151 rules)
 
 - **Secrets** (44 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
@@ -104,6 +104,11 @@ The first version people can install and use (`pip install zero-token-guard`).
   in localStorage, Socket.IO open to every site with credentials, messages sent with
   postMessage to any site, uploads saved with the client's name, uploads without limits and
   routes that change data without the login check that other routes of the file have.
+- **HTML templates** (2 rules): values inserted without escaping in Jinja2, Django,
+  Nunjucks and Twig (`|safe`, `|raw`, `{% autoescape off %}`), Handlebars and Mustache
+  (`{{{ }}}`), EJS (`<%- %>`), Blade (`{!! !!}`) and ERB (`raw`, `html_safe`). HTML prepared by
+  the application (`body_html`, `help_text`, Markdown output, the body of a layout) has
+  medium severity.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
   measured with 144 pairs of programs in [docs/detection.md](docs/detection.md). Together they
