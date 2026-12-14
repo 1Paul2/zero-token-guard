@@ -54,6 +54,7 @@ OWASP_BY_CWE: dict[str, str] = {
     "CWE-377": "A01",  # insecure temporary file
     "CWE-434": "A06",  # upload of dangerous files
     "CWE-489": "A02",  # active debug code
+    "CWE-494": "A08",  # download of code without an integrity check
     "CWE-502": "A08",  # deserialization of untrusted data
     "CWE-601": "A01",  # open redirect
     "CWE-613": "A07",  # session that does not expire

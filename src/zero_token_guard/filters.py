@@ -46,6 +46,15 @@ BINARY_EXTENSIONS = frozenset(
 
 DEFAULT_MAX_BYTES = 1_000_000
 
+#: Lockfiles list every package of a project, so they are often larger than the limit for
+#: code. They have their own limit, and above `DEFAULT_MAX_BYTES` only the detectors that
+#: read their versions run on them (#171).
+LOCKFILE_NAMES = frozenset(
+    {"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock",
+     "uv.lock", "pipfile.lock"}
+)  # fmt: skip
+LOCKFILE_MAX_BYTES = 30_000_000
+
 #: How many bytes are read to tell binary files from text files.
 SNIFF_BYTES = 1024
 
@@ -68,6 +77,7 @@ class FileFilter:
         return self.skip_reason(path) is None
 
     # Correccion - Poll: un archivo de texto en UTF-16 ya no se toma por binario
+    # Correccion - Poll: los lockfiles tienen su propio limite de tamano (#171)
     def skip_reason(self, path: Path) -> str | None:
         """Why `path` is skipped, or None if it should be scanned."""
         rel = self._relative(path)
@@ -83,7 +93,7 @@ class FileFilter:
         try:
             if not path.is_file():
                 return "not a file"
-            if path.stat().st_size > self.max_bytes:
+            if path.stat().st_size > self._limit(path):
                 return "file too large"
             if self._inside_virtualenv(path, len(folders)):
                 return "virtual environment"
@@ -95,6 +105,7 @@ class FileFilter:
         return None
 
     # Correccion - Poll: lo mismo para un archivo preparado en git
+    # Correccion - Poll: los lockfiles tienen su propio limite de tamano (#171)
     def skip_reason_for_content(self, path: Path, data: bytes) -> str | None:
         """Like `skip_reason`, for content that is not on disk (a file staged in git)."""
         rel = self._relative(path)
@@ -104,11 +115,16 @@ class FileFilter:
             return "binary file type"
         if self._ignored_by_config(rel):
             return "ignored by config"
-        if len(data) > self.max_bytes:
+        if len(data) > self._limit(path):
             return "file too large"
         if is_binary(data[:SNIFF_BYTES]):
             return "binary content"
         return None
+
+    def _limit(self, path: Path) -> int:
+        if path.name.casefold() in LOCKFILE_NAMES:
+            return max(self.max_bytes, LOCKFILE_MAX_BYTES)
+        return self.max_bytes
 
     def _relative(self, path: Path) -> PurePath:
         if self.root is not None:

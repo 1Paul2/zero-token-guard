@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from zero_token_guard.detectors.base import Detector, SourceFile
+from zero_token_guard.filters import DEFAULT_MAX_BYTES, LOCKFILE_NAMES
 from zero_token_guard.findings import Finding
 from zero_token_guard.suppress import finalize
 from zero_token_guard.text import decode_source
@@ -66,7 +67,11 @@ def scan_file(
     `errors` and the others still run.
     """
     result = ScanResult()
-    applicable = _applicable(path, detectors, result)
+    try:
+        size = path.stat().st_size
+    except OSError:
+        size = 0
+    applicable = _applicable(path, detectors, result, size)
     if not applicable:
         return result
     source = read_source(path)
@@ -80,13 +85,19 @@ def scan_source(
 ) -> ScanResult:
     """Like `scan_file`, for content that is already in memory (e.g. staged in git, #27)."""
     result = ScanResult()
-    applicable = _applicable(source.path, detectors, result)
+    applicable = _applicable(source.path, detectors, result, len(source.text))
     return _run(source, applicable, deadline, result) if applicable else result
 
 
-def _applicable(path: Path, detectors: Sequence[Detector], result: ScanResult) -> list[Detector]:
+# Correccion - Poll: a large lockfile only goes to the detectors that read its versions (#171)
+def _applicable(
+    path: Path, detectors: Sequence[Detector], result: ScanResult, size: int = 0
+) -> list[Detector]:
+    large_lockfile = path.name.casefold() in LOCKFILE_NAMES and size > DEFAULT_MAX_BYTES
     applicable = []
     for detector in detectors:
+        if large_lockfile and not detector.reads_large_lockfiles:
+            continue
         try:
             if detector.handles(path):
                 applicable.append(detector)
