@@ -1,6 +1,6 @@
 """Built-in detectors (secrets, personal data, packages, known vulnerabilities, package
 sources, Python and JS/TS rules, HTML templates, GitHub Actions workflows, containers,
-Supabase migrations, Firebase rules, Terraform files)."""
+Supabase migrations, Firebase rules, Terraform files, shell scripts)."""
 
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.detectors.containers import ContainersDetector
@@ -12,6 +12,7 @@ from zero_token_guard.detectors.packages.sources import SourcesDetector
 from zero_token_guard.detectors.personal_data import PersonalDataDetector
 from zero_token_guard.detectors.python.detector import PythonRulesDetector
 from zero_token_guard.detectors.secrets import SecretsDetector
+from zero_token_guard.detectors.shell import ShellDetector
 from zero_token_guard.detectors.supabase import SupabaseDetector
 from zero_token_guard.detectors.templates import TemplatesDetector
 from zero_token_guard.detectors.terraform import TerraformDetector
@@ -26,6 +27,7 @@ __all__ = [
     "PersonalDataDetector",
     "PythonRulesDetector",
     "SecretsDetector",
+    "ShellDetector",
     "SourcesDetector",
     "SupabaseDetector",
     "TemplatesDetector",
@@ -53,4 +55,5 @@ def default_detectors() -> list[Detector]:
         SupabaseDetector(),
         FirebaseDetector(),
         TerraformDetector(),
+        ShellDetector(),
     ]

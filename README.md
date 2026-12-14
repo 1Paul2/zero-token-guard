@@ -94,7 +94,9 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
     everyone, the "test mode" of the console, and writes allowed to any signed-in user;
   - rules for Terraform (AWS, Google Cloud, Azure): administration and database ports open to
     the internet, public buckets, databases with a public address and policies that allow
-    everything.
+    everything;
+  - rules for shell and PowerShell scripts: downloaded scripts that are run, `eval` of the
+    arguments, `chmod 777` and certificate checks turned off.
 - **Zero tokens when clean**, and a single short message when there is a real problem.
 - **Pre-commit check** for code you write or paste yourself, plus a warning when your commits
   would publish a personal email address.
@@ -229,7 +231,7 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: all 13 on
+OK    detectors: all 14 on
 OK    package registries: PyPI and npm answered
 OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
@@ -302,6 +304,7 @@ containers = true        # Dockerfile, Compose and Kubernetes files
 supabase = true          # Supabase migrations (row level security)
 firebase = true          # Firebase security rules
 terraform = true         # Terraform files
+shell = true             # shell and PowerShell scripts
 
 [personal-data]
 allow = ["me@mycompany.com", "mycompany.com"]  # addresses or domains meant to be public
@@ -343,14 +346,14 @@ pairs of vulnerable and safe programs.
 
 | Category | Status | Rules or reason |
 |---|---|---|
-| A01 Broken Access Control | Covered | [36 rules](docs/rules.md): ZTG-FB ×3, ZTG-GHA ×1, ZTG-JS ×8, ZTG-PII ×7, ZTG-PY ×8, ZTG-SB ×4, ZTG-SEC ×1, ZTG-TF ×4 |
+| A01 Broken Access Control | Covered | [37 rules](docs/rules.md): ZTG-FB ×3, ZTG-GHA ×1, ZTG-JS ×8, ZTG-PII ×7, ZTG-PY ×8, ZTG-SB ×4, ZTG-SEC ×1, ZTG-SH ×1, ZTG-TF ×4 |
 | A02 Security Misconfiguration | Covered | [19 rules](docs/rules.md): ZTG-CTR ×6, ZTG-GHA ×1, ZTG-JS ×5, ZTG-PY ×6, ZTG-TF ×1 |
 | A03 Software Supply Chain Failures | Covered | [7 rules](docs/rules.md): ZTG-PKG ×6, ZTG-SB ×1 |
 | A04 Cryptographic Failures | Covered | [15 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7, ZTG-SEC ×1 |
-| A05 Injection | Covered | [17 rules](docs/rules.md): ZTG-GHA ×1, ZTG-JS ×7, ZTG-PY ×7, ZTG-TPL ×2 |
+| A05 Injection | Covered | [18 rules](docs/rules.md): ZTG-GHA ×1, ZTG-JS ×7, ZTG-PY ×7, ZTG-SH ×1, ZTG-TPL ×2 |
 | A06 Insecure Design | Covered | [7 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×2 |
-| A07 Authentication Failures | Covered | [58 rules](docs/rules.md): ZTG-CTR ×1, ZTG-JS ×8, ZTG-PY ×5, ZTG-SEC ×44 |
-| A08 Software or Data Integrity Failures | Covered | [16 rules](docs/rules.md): ZTG-CTR ×2, ZTG-GHA ×3, ZTG-JS ×2, ZTG-PKG ×4, ZTG-PY ×5 |
+| A07 Authentication Failures | Covered | [59 rules](docs/rules.md): ZTG-CTR ×1, ZTG-JS ×8, ZTG-PY ×5, ZTG-SEC ×44, ZTG-SH ×1 |
+| A08 Software or Data Integrity Failures | Covered | [18 rules](docs/rules.md): ZTG-CTR ×2, ZTG-GHA ×3, ZTG-JS ×2, ZTG-PKG ×4, ZTG-PY ×5, ZTG-SH ×2 |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-GHA-006](docs/rules.md#ztg-gha-006-secret-printed-in-a-workflow-log), [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-JS-018](docs/rules.md#ztg-js-018-security-check-that-passes-when-it-fails), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client), [ZTG-PY-022](docs/rules.md#ztg-py-022-security-check-that-passes-when-it-fails) |
 
@@ -367,7 +370,7 @@ pairs of vulnerable and safe programs.
 | 7 | CWE-416 Use after free | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 8 | CWE-125 Out-of-bounds read | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 9 | CWE-78 OS command injection | Covered | [ZTG-GHA-001](docs/rules.md#ztg-gha-001-untrusted-text-in-a-workflow-script), [ZTG-JS-003](docs/rules.md#ztg-js-003-os-command-injection), [ZTG-PY-003](docs/rules.md#ztg-py-003-os-command-injection) |
-| 10 | CWE-94 Code injection | Covered | [ZTG-JS-001](docs/rules.md#ztg-js-001-code-injection-with-evalfunction), [ZTG-PY-002](docs/rules.md#ztg-py-002-code-injection-with-evalexec) |
+| 10 | CWE-94 Code injection | Covered | [ZTG-JS-001](docs/rules.md#ztg-js-001-code-injection-with-evalfunction), [ZTG-PY-002](docs/rules.md#ztg-py-002-code-injection-with-evalexec), [ZTG-SH-003](docs/rules.md#ztg-sh-003-arguments-of-the-script-run-as-code) |
 | 11 | CWE-120 Classic buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 12 | CWE-434 Unrestricted upload of dangerous files | Covered | [ZTG-JS-039](docs/rules.md#ztg-js-039-upload-saved-in-a-public-folder-with-the-clients-name), [ZTG-JS-040](docs/rules.md#ztg-js-040-upload-saved-with-the-clients-file-name), [ZTG-JS-041](docs/rules.md#ztg-js-041-upload-without-limits-of-size-or-type) |
 | 13 | CWE-476 NULL pointer dereference | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |

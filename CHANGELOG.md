@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (182 rules)
+### Checks (187 rules)
 
 - **Secrets** (46 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
@@ -140,6 +140,13 @@ The first version people can install and use (`pip install zero-token-guard`).
   With medium severity: storage that anyone can read. Ports 80 and 443 are not reported.
   Secrets written as the default of a Terraform variable are reported by the secrets
   detector.
+- **Shell scripts** (5 rules), in `.sh`, `.bash`, `.zsh`, PowerShell `.ps1` and files with a
+  shell `#!` line: scripts downloaded over `http://` and run, `eval` of the arguments of the
+  script or `Invoke-Expression` of a variable, files that every user can change
+  (`chmod 777`), and certificate checks turned off (`curl -k`, `wget
+  --no-check-certificate`, `-SkipCertificateCheck`). With medium severity: a script
+  downloaded over HTTPS and run without a check, which is the documented way to install some
+  tools.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
   measured with 144 pairs of programs in [docs/detection.md](docs/detection.md). Together they
