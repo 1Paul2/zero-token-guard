@@ -11,8 +11,10 @@ again with the parameter as input, up to `HELPER_STEPS` times (a helper that cal
 from __future__ import annotations
 
 import ast
+import dataclasses
 
 from zero_token_guard.detectors.base import PYTHON_EXTENSIONS, Detector, SourceFile
+from zero_token_guard.detectors.notebooks import NOTEBOOK_SUFFIX, is_notebook, python_of
 from zero_token_guard.detectors.python import (
     access,
     auth,
@@ -180,9 +182,12 @@ class _Visitor(ast.NodeVisitor):
 
 class PythonRulesDetector(Detector):
     name = DETECTOR_NAME
-    extensions = PYTHON_EXTENSIONS
+    extensions = PYTHON_EXTENSIONS | {NOTEBOOK_SUFFIX}
 
+    # Correccion - Poll: also reads the code cells of Jupyter notebooks (#156)
     def scan(self, source: SourceFile) -> list[Finding]:
+        if is_notebook(source.path):
+            return _scan_notebook(self, source)
         tree = source.python_ast
         if tree is None:
             return []  # not Python, or not readable: `source.broken_line` says it
@@ -197,3 +202,26 @@ class PythonRulesDetector(Detector):
                 visitor.visit(function)
             context.helper = None
         return sorted(context.findings, key=lambda f: (f.line, f.rule_id))
+
+
+def _scan_notebook(detector: PythonRulesDetector, source: SourceFile) -> list[Finding]:
+    """The findings of the code cells, at the line of the notebook and with their cell."""
+    code, origins = python_of(source.text)
+    if not origins:
+        return []
+    joined = SourceFile(source.path.with_name(source.path.name + ".py"), code)
+    found = []
+    for finding in detector.scan(joined):
+        if not 1 <= finding.line <= len(origins):
+            continue
+        origin = origins[finding.line - 1]
+        where = f"(cell {origin.cell}, line {origin.line})"
+        found.append(
+            dataclasses.replace(
+                finding,
+                file=source.path,
+                line=origin.file_line,
+                message=f"{finding.message} {where}",
+            )
+        )
+    return found

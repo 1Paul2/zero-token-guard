@@ -75,14 +75,14 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
   - secrets and personal data (API keys, tokens, passwords, personal emails...), always masked
     in the output;
   - hallucinated packages in `requirements.txt`, `pyproject.toml`, `package.json`, `Pipfile`,
-    `setup.py`, `setup.cfg`, scripts with inline metadata, `Cargo.toml`, `go.mod`, `Gemfile`
-    and `composer.json`, and
+    `setup.py`, `setup.cfg`, scripts with inline metadata, `Cargo.toml`, `go.mod`, `Gemfile`,
+    `composer.json` and the `!pip install` lines of notebooks, and
     pinned versions with known vulnerabilities (from the public [OSV](https://osv.dev)
     database), also the indirect ones listed in lockfiles, and install scripts that download
     and run code. `pip install`, `npm install` and similar commands are checked **before**
     they run;
-  - vulnerability rules for Python and JavaScript/TypeScript (also inside `.vue`, `.svelte`,
-    `.astro` and `.html` files), mapped to CWE and OWASP Top 10, and values that HTML
+  - vulnerability rules for Python (also in Jupyter notebooks) and JavaScript/TypeScript (also
+    inside `.vue`, `.svelte`, `.astro` and `.html` files), mapped to CWE and OWASP Top 10, and values that HTML
     templates (Jinja2, Django, EJS, Handlebars, Blade, ERB) insert without escaping.
 - **Zero tokens when clean**, and a single short message when there is a real problem.
 - **Pre-commit check** for code you write or paste yourself, plus a warning when your commits

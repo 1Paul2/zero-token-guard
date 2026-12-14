@@ -1006,10 +1006,10 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 - **Severity:** high
 - **CWE:** [CWE-78](https://cwe.mitre.org/data/definitions/78.html)
 - **OWASP Top 10:2025:** [A05:2025 Injection](https://owasp.org/Top10/2025/A05_2025-Injection/)
-- **Vulnerable example** ([`tests/rules/ZTG-PY-003/vulnerable.py`](../tests/rules/ZTG-PY-003/vulnerable.py)):
+- **Vulnerable example** ([`tests/rules/ZTG-PY-003/vulnerable-notebook.ipynb`](../tests/rules/ZTG-PY-003/vulnerable-notebook.ipynb)):
 
-  ```python
-  subprocess.run(f"tar czf backup.tgz {folder}", shell=True)
+  ```text
+  "os.system('du -sh ' + folder)"
   ```
 
 - **How to fix:** pass the command as a list without shell=True, e.g. subprocess.run(['ls', path]). See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html).

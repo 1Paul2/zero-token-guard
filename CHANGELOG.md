@@ -50,7 +50,8 @@ The first version people can install and use (`pip install zero-token-guard`).
   and national ID numbers of several countries.
 - **Dependencies** (10 rules), in `requirements.txt`, `pyproject.toml` (also `[tool.uv]`),
   `package.json`, `Pipfile`, `setup.py`, `setup.cfg`, scripts with inline metadata
-  (PEP 723), `Cargo.toml`, `go.mod`, `Gemfile` and `composer.json`: packages that do not
+  (PEP 723), `Cargo.toml`, `go.mod`, `Gemfile`, `composer.json` and the `!pip install` lines
+  of Jupyter notebooks: packages that do not
   exist (hallucinated), very new packages,
   names one typo away from a popular package, and pinned versions with known
   vulnerabilities from the public OSV database, also the indirect ones of lockfiles
@@ -61,7 +62,8 @@ The first version people can install and use (`pip install zero-token-guard`).
   integrity hash, dependencies from Git without a full commit hash or from an archive
   without a hash, versions `*` and `latest`, and `--extra-index-url`, which lets a public
   package replace an internal one.
-- **Python** (43 rules, using `ast`): SQL injection, code injection, OS command injection,
+- **Python** (43 rules, using `ast`), also in the code cells of Jupyter notebooks, reported
+  with their cell: SQL injection, code injection, OS command injection,
   TLS verification turned off, unsafe deserialization, debug mode left on (Django settings
   and Flask `app.run(debug=True)`), secrets in logs, tracebacks sent to the client, path
   traversal, server-side request forgery, open redirects, CSRF protection turned off, HTML
