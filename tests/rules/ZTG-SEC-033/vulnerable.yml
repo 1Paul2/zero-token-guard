@@ -1,0 +1,2 @@
+steps:
+  - run: deploy --token @@DIGITALOCEAN@@

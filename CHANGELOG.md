@@ -36,10 +36,13 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (125 rules)
+### Checks (143 rules)
 
-- **Secrets** (26 rules): cloud, Git hosting, payment, AI and messaging API keys, private
-  keys, passwords in code and connection URLs, JSON Web Tokens, `.env` files, secrets with a
+- **Secrets** (44 rules): cloud, Git hosting, payment, AI and messaging API keys, private
+  keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
+  (Supabase, OpenRouter, Groq, xAI, Perplexity, Replicate, DigitalOcean, Vercel, Cloudflare,
+  Docker Hub, Databricks, Shopify, Linear, Notion, Sentry, Google OAuth client secrets,
+  Discord webhooks and Stripe webhook secrets), `.env` files, secrets with a
   default value in the code, simple passwords such as `letmein`, server secrets in variables
   that the browser receives (`NEXT_PUBLIC_`, `VITE_`...) and Supabase `service_role` keys.
   Values are always masked.
