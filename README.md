@@ -74,7 +74,9 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
 - **Three built-in detectors**, with no external tools required:
   - secrets and personal data (API keys, tokens, passwords, personal emails...), always masked
     in the output;
-  - hallucinated packages in `requirements.txt`, `pyproject.toml` and `package.json`, and
+  - hallucinated packages in `requirements.txt`, `pyproject.toml`, `package.json`, `Pipfile`,
+    `setup.py`, `setup.cfg`, scripts with inline metadata, `Cargo.toml`, `go.mod`, `Gemfile`
+    and `composer.json`, and
     pinned versions with known vulnerabilities (from the public [OSV](https://osv.dev)
     database), also the indirect ones listed in lockfiles. `pip install`, `npm install` and similar commands are checked **before** they
     run;
@@ -85,7 +87,8 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
 - **One-command installer** (`zero-token-guard install`) that adds the hook without breaking
   your existing Claude Code settings, and a `doctor` command to check the setup.
 - **Private by design**: your code never leaves your machine; only package names (and pinned
-  versions) are sent to PyPI, npm and OSV.
+  versions) are sent to the public package registries (PyPI, npm, crates.io, RubyGems,
+  Packagist) and OSV.
 - Python standard library only, on Windows, macOS and Linux.
 
 ## Privacy
@@ -95,9 +98,11 @@ zero-token-guard is built so that it can never leak what it protects:
 - **Your code never leaves your machine.** Every check runs locally.
 - **The only network traffic** is the name (and, for known-vulnerability checks, the version)
   of the packages listed in your dependency files, or in a command that installs them, sent to
-  the public PyPI and npm registries to check that they exist, and to the public
-  [OSV](https://osv.dev) database to look up known vulnerabilities. A command that uses a
-  private registry is not checked, so its names are not sent. No file content, no paths, no
+  the public registries (PyPI, npm, crates.io, RubyGems and Packagist) to check that they
+  exist, and to the public [OSV](https://osv.dev) database to look up known vulnerabilities.
+  Go modules are only looked up in OSV. A command or a file that uses a private registry
+  (a private index in a `Pipfile`, a private `source` in a `Gemfile`, `repositories` in a
+  `composer.json`, a `git` or `path` dependency) is not checked, so its names are not sent. No file content, no paths, no
   telemetry. A test makes sure no other part of the code can use the network.
 - **Secrets are never printed in full.** The message sent to Claude contains only the location
   and the rule (`config.py:3  ZTG-SEC-001 AWS access key (CWE-798)  ...`), never the value.

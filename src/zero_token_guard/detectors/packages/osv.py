@@ -36,12 +36,20 @@ from typing import Protocol
 from zero_token_guard import __version__
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.detectors.packages.dependencies import (
+    CARGO,
+    DECLARING_FILES,
+    GO,
     NPM,
     NPM_NAME,
+    PACKAGIST,
     PYPI,
+    RUBYGEMS,
+    Declared,
+    declared,
     is_requirements_file,
     line_of,
     normalize_pypi,
+    reads_dependencies,
 )
 from zero_token_guard.detectors.packages.lockfiles import is_lockfile, locked_packages
 from zero_token_guard.findings import Finding, Severity
@@ -53,7 +61,14 @@ from zero_token_guard.session import cache_dir
 DETECTOR_NAME = "vulnerabilities"
 OSV_URL = "https://api.osv.dev/v1/querybatch"
 #: Ecosystem names as OSV writes them.
-OSV_ECOSYSTEMS = {PYPI: "PyPI", NPM: "npm"}
+OSV_ECOSYSTEMS = {
+    PYPI: "PyPI",
+    NPM: "npm",
+    CARGO: "crates.io",
+    GO: "Go",
+    RUBYGEMS: "RubyGems",
+    PACKAGIST: "Packagist",
+}
 
 VULNERABLE_RULE = register(
     Rule(
@@ -130,12 +145,37 @@ def pinned_dependencies(source: SourceFile) -> list[Pin]:
         found = _from_pyproject(source)
     elif is_requirements_file(source.path):
         found = _from_requirements(source)
+    elif name in DECLARING_FILES or source.path.suffix.casefold() in {".py", ".pyw"}:
+        found = [pin for item in declared(source) if (pin := _exact(item))]
     else:
         return []
     unique: dict[Key, Pin] = {}
     for pin in found:
         unique.setdefault(pin.key, pin)  # the first line that pins it
     return list(unique.values())
+
+
+#: `1.2.3`, `v1.2.3` and pre-releases: one version, not a range.
+EXACT_VERSION = re.compile(r"^v?(\d+(?:\.\d+)*(?:[-+.][0-9A-Za-z.\-+]*)?)$")
+
+
+def _exact(item: Declared) -> Pin | None:
+    """A pin when the package of a file of #172 asks for one exact version."""
+    spec = item.spec.strip()
+    if item.ecosystem == PYPI:
+        match = PEP508_PIN.match(f"{item.name}{spec}")
+        version = match.group(2) if match else None
+    elif item.ecosystem == GO:
+        version = spec  # go.mod always names one version
+    elif item.ecosystem == CARGO:
+        version = spec[1:].strip() if spec.startswith("=") else None  # "1.2" means "^1.2"
+    elif item.ecosystem == RUBYGEMS:
+        version = spec.lstrip("= ") if re.fullmatch(r"=?\s*[\w.\-]+", spec) else None
+    else:  # Packagist
+        version = spec.lstrip("=v") if EXACT_VERSION.match(spec.lstrip("=")) else None
+    if version is None or not EXACT_VERSION.match(version):
+        return None
+    return Pin(item.ecosystem, item.name, version, item.line)
 
 
 def _from_requirements(source: SourceFile) -> list[Pin]:
@@ -168,8 +208,11 @@ def _from_pyproject(source: SourceFile) -> list[Pin]:
     if isinstance(groups, dict):
         for group in groups.values():
             specs += _strings(group)
-    pairs = [m.groups() for spec in specs if (m := PEP508_PIN.match(spec))]
     tool = data.get("tool")
+    uv = tool.get("uv") if isinstance(tool, dict) else None
+    if isinstance(uv, dict):
+        specs += _strings(uv.get("dev-dependencies"))  # #172
+    pairs = [m.groups() for spec in specs if (m := PEP508_PIN.match(spec))]
     poetry = tool.get("poetry", {}) if isinstance(tool, dict) else {}
     if isinstance(poetry, dict):
         for table in ("dependencies", "dev-dependencies"):
@@ -351,12 +394,7 @@ class VulnerabilitiesDetector(Detector):
         self.network = network
 
     def handles(self, path: Path) -> bool:
-        name = path.name.casefold()
-        return (
-            name in {"package.json", "pyproject.toml"}
-            or is_requirements_file(path)
-            or is_lockfile(name)
-        )
+        return reads_dependencies(path) or is_lockfile(path.name)
 
     def scan(self, source: SourceFile) -> list[Finding]:
         return self.check(pinned_dependencies(source), source.path)

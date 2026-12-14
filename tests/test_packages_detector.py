@@ -49,9 +49,16 @@ def test_enabled_by_default():
         ("pyproject.toml", True),
         ("package.json", True),
         ("Package.JSON", True),
-        ("setup.py", False),
+        ("setup.py", True),
+        ("setup.cfg", True),
+        ("Pipfile", True),
+        ("app.py", True),  # a script can declare its dependencies (# /// script)
+        ("Cargo.toml", True),
+        ("go.mod", True),
+        ("Gemfile", True),
+        ("composer.json", True),
         ("package-lock.json", False),
-        ("app.py", False),
+        ("README.md", False),
     ],
 )
 def test_runs_only_on_dependency_files(name, handled):

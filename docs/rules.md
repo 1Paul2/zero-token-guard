@@ -835,10 +835,10 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 - **Severity:** high
 - **CWE:** [CWE-1357](https://cwe.mitre.org/data/definitions/1357.html)
 - **OWASP Top 10:2025:** [A03:2025 Software Supply Chain Failures](https://owasp.org/Top10/2025/A03_2025-Software_Supply_Chain_Failures/)
-- **Vulnerable example** ([`tests/rules/ZTG-PKG-001/vulnerable@package.json`](../tests/rules/ZTG-PKG-001/vulnerable@package.json)):
+- **Vulnerable example** ([`tests/rules/ZTG-PKG-001/vulnerable@Cargo.toml`](../tests/rules/ZTG-PKG-001/vulnerable@Cargo.toml)):
 
-  ```json
-  "express-secure-session-guard": "^2.0.1"
+  ```text
+  serde-fast-json-helper = "1.2"
   ```
 
 - **How to fix:** check the exact name on the registry; it may be invented, do not publish or install it. See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Software_Supply_Chain_Security_Cheat_Sheet.html).
@@ -877,10 +877,10 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 - **Severity:** high
 - **CWE:** [CWE-1395](https://cwe.mitre.org/data/definitions/1395.html)
 - **OWASP Top 10:2025:** [A03:2025 Software Supply Chain Failures](https://owasp.org/Top10/2025/A03_2025-Software_Supply_Chain_Failures/)
-- **Vulnerable example** ([`tests/rules/ZTG-PKG-004/vulnerable@package-lock.json`](../tests/rules/ZTG-PKG-004/vulnerable@package-lock.json)):
+- **Vulnerable example** ([`tests/rules/ZTG-PKG-004/vulnerable@go.mod`](../tests/rules/ZTG-PKG-004/vulnerable@go.mod)):
 
-  ```json
-  "node_modules/lodash": {
+  ```text
+  golang.org/x/text v0.3.0
   ```
 
 - **How to fix:** upgrade to a version without known vulnerabilities. See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Vulnerable_Dependency_Management_Cheat_Sheet.html).

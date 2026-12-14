@@ -31,6 +31,8 @@ EXAMPLE_ANSWERS = {
     ("pypi", "flask-secure-sessions-helper"): PackageInfo(exists=False),
     ("pypi", "fastapi-jwt-auth-helper-pro"): PackageInfo(exists=False),
     ("npm", "express-secure-session-guard"): PackageInfo(exists=False),
+    ("cargo", "serde-fast-json-helper"): PackageInfo(exists=False),
+    ("rubygems", "rails-secure-session-helper"): PackageInfo(exists=False),
     ("pypi", "flask-login-manager-plus"): PackageInfo(True, time.time() - 5 * DAY, releases=1),
     ("pypi", "reqeusts"): PackageInfo(True, first_release=0.0, releases=1),
 }
@@ -53,6 +55,7 @@ class FakeOsv:
 EXAMPLE_VULNS = {
     ("pypi", "jinja2", "2.10"): ("GHSA-462w-v97r-4m45", "GHSA-g3rq-g295-4j3m", "PYSEC-2019-217"),
     ("npm", "lodash", "4.17.15"): ("GHSA-29mw-wpgm-hmr9", "GHSA-p6mc-m468-83gw"),
+    ("go", "golang.org/x/text", "v0.3.0"): ("GO-2020-0015",),
 }
 
 
