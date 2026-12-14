@@ -238,6 +238,31 @@ def test_public_settings_change_nothing(tmp_path):
     assert wanted("npm i zod @ours/lib @types/node", tmp_path) == ["npm:zod", "npm:@types/node"]
 
 
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("uv.toml", '[[index]]\nurl = "https://pypi.org/simple"\ndefault = true\n'),
+        ("pyproject.toml", '[[tool.uv.index]]\nname = "pypi"\nurl = "https://pypi.org/simple"\n'),
+        ("pyproject.toml", '[[tool.poetry.source]]\nname = "p"\nurl = "https://pypi.org/simple"\n'),
+    ],
+)
+def test_an_index_table_that_points_to_pypi(tmp_path, name, text):
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    assert wanted("pip install httpx", tmp_path) == ["pypi:httpx"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '[[index]]\nurl = "https://pypi.org/simple"\n\n[[index]]\nurl = "https://corp.example"\n',
+        "[[index]]\nurl = https://pypi.org/simple\n",  # not TOML: in doubt, private
+    ],
+)
+def test_an_index_table_with_a_private_index(tmp_path, text):
+    (tmp_path / "uv.toml").write_text(text, encoding="utf-8")
+    assert wanted("pip install ours", tmp_path) == []
+
+
 def test_the_user_s_own_settings(tmp_path):
     home, work = tmp_path / "home", tmp_path / "work"
     home.mkdir()
