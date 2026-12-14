@@ -36,9 +36,9 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (158 rules)
+### Checks (168 rules)
 
-- **Secrets** (44 rules): cloud, Git hosting, payment, AI and messaging API keys, private
+- **Secrets** (45 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
   (Supabase, OpenRouter, Groq, xAI, Perplexity, Replicate, DigitalOcean, Vercel, Cloudflare,
   Docker Hub, Databricks, Shopify, Linear, Notion, Sentry, Google OAuth client secrets,
@@ -117,6 +117,12 @@ The first version people can install and use (`pip install zero-token-guard`).
   pull request, third-party actions used from a branch, and secrets printed in the log. With
   medium severity: `permissions: write-all`, actions used from a tag, and secrets put on a
   command line.
+- **Containers** (9 rules): Dockerfiles that run a downloaded script or `ADD` a file
+  over `http://`, privileged containers, the Docker socket mounted in a container,
+  containers that share the network or processes of the host, and secrets written as plain
+  `env` values of Kubernetes. With medium severity: a last stage that runs as root,
+  `allowPrivilegeEscalation: true` and database ports published on every address. Secrets
+  in `ENV` and `ARG` lines of a Dockerfile are reported by the secrets detector.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
   measured with 144 pairs of programs in [docs/detection.md](docs/detection.md). Together they

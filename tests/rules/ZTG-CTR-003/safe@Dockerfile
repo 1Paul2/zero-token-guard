@@ -1,0 +1,7 @@
+FROM python:3.12-slim
+RUN useradd --create-home app
+WORKDIR /app
+COPY . .
+RUN pip install --no-cache-dir .
+USER app
+CMD ["python", "-m", "app"]

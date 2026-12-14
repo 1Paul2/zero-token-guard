@@ -1,0 +1,4 @@
+FROM python:3.12-slim
+ENV DATABASE_PASSWORD_FILE=/run/secrets/database_password
+COPY . /app
+USER nobody

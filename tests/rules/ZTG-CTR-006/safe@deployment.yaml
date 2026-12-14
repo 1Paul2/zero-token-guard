@@ -1,0 +1,12 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monitor
+spec:
+  template:
+    spec:
+      containers:
+        - name: monitor
+          image: acme/monitor:3.1
+          ports:
+            - containerPort: 9100

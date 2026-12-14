@@ -1,0 +1,4 @@
+services:
+  agent:
+    image: acme/agent:1.4
+    cap_add: [NET_ADMIN]

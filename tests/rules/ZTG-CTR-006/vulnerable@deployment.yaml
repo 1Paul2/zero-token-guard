@@ -1,0 +1,11 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monitor
+spec:
+  template:
+    spec:
+      hostNetwork: true
+      containers:
+        - name: monitor
+          image: acme/monitor:3.1

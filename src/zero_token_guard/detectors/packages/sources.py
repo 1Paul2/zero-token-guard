@@ -197,7 +197,7 @@ def _package_json(source: SourceFile) -> list[Finding]:
     if isinstance(scripts, dict):
         for name in INSTALL_SCRIPTS:
             command = scripts.get(name)
-            if isinstance(command, str) and _downloads_and_runs(command):
+            if isinstance(command, str) and downloads_and_runs(command):
                 url = re.search(r"https?://\S+", command)
                 where = f"{name} runs code from {_host(url.group()) if url else 'the network'}"
                 line = _json_line(source, "scripts", name)
@@ -217,7 +217,7 @@ def _package_json(source: SourceFile) -> list[Finding]:
     return findings
 
 
-def _downloads_and_runs(command: str) -> bool:
+def downloads_and_runs(command: str) -> bool:
     if PIPED_TO_RUNNER.search(command):
         return True
     for saved in SAVED_AS.finditer(command):

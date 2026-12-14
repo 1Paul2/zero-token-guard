@@ -130,7 +130,7 @@ def test_program_found(tmp_path, command, found):
 def test_defaults(project, env):
     found = checks(project, env)
     assert found["config"].status == OK and "defaults" in found["config"].detail
-    assert found["detectors"].detail == "all 9 on"
+    assert found["detectors"].detail == "all 10 on"
     assert found["package registries"].status == OK
     assert found["vulnerability database"].status == OK
 
@@ -143,7 +143,7 @@ def test_a_broken_config(project, env):
 def test_turned_off_detectors(project, env):
     (project / CONFIG_NAME).write_text("[detectors]\npackages = false\n", encoding="utf-8")
     found = checks(project, env)
-    assert found["detectors"].detail == "8 of 9 on (off: packages)"
+    assert found["detectors"].detail == "9 of 10 on (off: packages)"
     assert found["package registries"].status == INFO  # not asked at all
 
 
