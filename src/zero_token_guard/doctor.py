@@ -218,6 +218,7 @@ def check_git_hook(cwd: Path) -> Check:
     return Check(INFO, name, "not installed (optional)", "zero-token-guard install --git-hook")
 
 
+# Correccion - Poll: counts the detectors, so the line stays short as they grow (#155)
 def check_config(config: Config, cwd: Path) -> list[Check]:
     if config.path is None:
         where = Check(OK, "config", "no .zero-token-guard.toml found, defaults used")
@@ -229,7 +230,8 @@ def check_config(config: Config, cwd: Path) -> list[Check]:
             where = Check(OK, "config", shown)
     active = [d.name for d in config.detectors()]
     off = [n for n in DETECTOR_NAMES if n not in active]
-    detail = ", ".join(active) + (f" (off: {', '.join(off)})" if off else "")
+    total = len(DETECTOR_NAMES)
+    detail = f"{len(active)} of {total} on (off: {', '.join(off)})" if off else f"all {total} on"
     if not active:
         detectors = Check(WARN, "detectors", "all turned off", "remove [detectors] from the config")
     else:

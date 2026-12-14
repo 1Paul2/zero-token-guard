@@ -51,6 +51,7 @@ DETECTORS = {
     "sources": "Package sources",
     "python": "Python code",
     "javascript": "JavaScript and TypeScript code",
+    "templates": "HTML templates",
 }
 FENCES = {".py": "python", ".js": "javascript", ".ts": "typescript", ".json": "json"}
 PLACEHOLDER = re.compile(r"@@([A-Z0-9_]+)@@")

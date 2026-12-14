@@ -82,7 +82,8 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
     and run code. `pip install`, `npm install` and similar commands are checked **before**
     they run;
   - vulnerability rules for Python and JavaScript/TypeScript (also inside `.vue`, `.svelte`,
-    `.astro` and `.html` files), mapped to CWE and OWASP Top 10.
+    `.astro` and `.html` files), mapped to CWE and OWASP Top 10, and values that HTML
+    templates (Jinja2, Django, EJS, Handlebars, Blade, ERB) insert without escaping.
 - **Zero tokens when clean**, and a single short message when there is a real problem.
 - **Pre-commit check** for code you write or paste yourself, plus a warning when your commits
   would publish a personal email address.
@@ -217,7 +218,7 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: secrets, personal-data, packages, vulnerabilities, python, javascript
+OK    detectors: all 8 on
 OK    package registries: PyPI and npm answered
 OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
@@ -284,6 +285,7 @@ vulnerabilities = true   # uses the network: names and pinned versions only
 sources = true           # where the packages come from (offline)
 python = true
 javascript = true
+templates = true         # HTML templates (Jinja2, Django, EJS, Handlebars...)
 
 [personal-data]
 allow = ["me@mycompany.com", "mycompany.com"]  # addresses or domains meant to be public
@@ -329,7 +331,7 @@ pairs of vulnerable and safe programs.
 | A02 Security Misconfiguration | Covered | [11 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×6 |
 | A03 Software Supply Chain Failures | Covered | [6 rules](docs/rules.md): ZTG-PKG ×6 |
 | A04 Cryptographic Failures | Covered | [15 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7, ZTG-SEC ×1 |
-| A05 Injection | Covered | [14 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7 |
+| A05 Injection | Covered | [16 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7, ZTG-TPL ×2 |
 | A06 Insecure Design | Covered | [7 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×2 |
 | A07 Authentication Failures | Covered | [55 rules](docs/rules.md): ZTG-JS ×8, ZTG-PY ×5, ZTG-SEC ×42 |
 | A08 Software or Data Integrity Failures | Covered | [11 rules](docs/rules.md): ZTG-JS ×2, ZTG-PKG ×4, ZTG-PY ×5 |
@@ -340,7 +342,7 @@ pairs of vulnerable and safe programs.
 
 | # | Weakness | Status | Rules or reason |
 |---|---|---|---|
-| 1 | CWE-79 Cross-site scripting | Covered | [ZTG-JS-002](docs/rules.md#ztg-js-002-cross-site-scripting-html-from-variables), [ZTG-JS-010](docs/rules.md#ztg-js-010-link-to-an-address-written-by-a-user), [ZTG-PY-012](docs/rules.md#ztg-py-012-cross-site-scripting-html-with-request-data) |
+| 1 | CWE-79 Cross-site scripting | Covered | [5 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×1, ZTG-TPL ×2 |
 | 2 | CWE-89 SQL injection | Covered | [ZTG-JS-004](docs/rules.md#ztg-js-004-sql-injection), [ZTG-PY-001](docs/rules.md#ztg-py-001-sql-injection) |
 | 3 | CWE-352 Cross-site request forgery | Covered | [ZTG-JS-033](docs/rules.md#ztg-js-033-oauth-login-without-state), [ZTG-PY-011](docs/rules.md#ztg-py-011-csrf-protection-turned-off), [ZTG-PY-039](docs/rules.md#ztg-py-039-oauth-login-without-state) |
 | 4 | CWE-862 Missing authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |

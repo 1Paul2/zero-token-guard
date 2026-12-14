@@ -84,7 +84,9 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     instalación que descargan y ejecutan código. Los comandos como `pip install` y
     `npm install` se revisan **antes** de ejecutarse;
   - reglas de vulnerabilidades para Python y JavaScript/TypeScript (también dentro de
-    archivos `.vue`, `.svelte`, `.astro` y `.html`), relacionadas con CWE y el OWASP Top 10.
+    archivos `.vue`, `.svelte`, `.astro` y `.html`), relacionadas con CWE y el OWASP Top 10,
+    y valores que las plantillas HTML (Jinja2, Django, EJS, Handlebars, Blade, ERB) insertan
+    sin escapar.
 - **Cero tokens cuando el código está limpio**, y un solo mensaje corto cuando hay un problema
   real.
 - **Revisión antes de cada commit** para el código que escribes o pegas tú, y un aviso cuando
@@ -226,7 +228,7 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: secrets, personal-data, packages, vulnerabilities, python, javascript
+OK    detectors: all 8 on
 OK    package registries: PyPI and npm answered
 OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
@@ -294,6 +296,7 @@ vulnerabilities = true   # usa la red: solo nombres y versiones fijadas
 sources = true           # de dónde vienen los paquetes (sin red)
 python = true
 javascript = true
+templates = true         # plantillas HTML (Jinja2, Django, EJS, Handlebars...)
 
 [personal-data]
 allow = ["me@mycompany.com", "mycompany.com"]  # direcciones o dominios que deben ser públicos
