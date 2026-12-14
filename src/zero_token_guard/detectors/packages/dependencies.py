@@ -16,8 +16,12 @@ import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from zero_token_guard.detectors.base import SourceFile
+
+if TYPE_CHECKING:
+    from zero_token_guard.installs import Wanted
 
 PYPI = "pypi"
 NPM = "npm"
@@ -69,6 +73,7 @@ DECLARING_FILES = frozenset(
 INLINE_SCRIPT = "# /// script"
 
 
+# Correccion - Poll: also the install commands of Jupyter notebooks (#156)
 def reads_dependencies(path: Path) -> bool:
     """True for every file whose packages `dependencies` can read."""
     name = path.name.casefold()
@@ -76,13 +81,17 @@ def reads_dependencies(path: Path) -> bool:
         name in {"package.json", "pyproject.toml"}
         or name in DECLARING_FILES
         or is_requirements_file(path)
-        or path.suffix.casefold() in {".py", ".pyw"}
+        or path.suffix.casefold() in {".py", ".pyw", ".ipynb"}
     )
 
 
 # Correccion - Poll: also reads the files of #172 through `declared`
+# Correccion - Poll: also the install commands of Jupyter notebooks (#156)
 def dependencies(source: SourceFile) -> list[Dependency]:
     name = source.path.name.casefold()
+    if source.path.suffix.casefold() == ".ipynb":
+        unique = {(w.ecosystem, w.name): line for w, line in reversed(notebook_installs(source))}
+        return [Dependency(e, n, line) for (e, n), line in reversed(unique.items())]
     if name == "package.json":
         return _from_package_json(source)
     if name == "pyproject.toml":
@@ -91,6 +100,18 @@ def dependencies(source: SourceFile) -> list[Dependency]:
         return _from_requirements(source)
     unique = {(d.ecosystem, d.name): d for d in reversed(declared(source))}
     return [Dependency(d.ecosystem, d.name, d.line) for d in reversed(unique.values())]
+
+
+def notebook_installs(source: SourceFile) -> list[tuple[Wanted, int]]:
+    """The packages that the `!pip install` lines of a notebook install, with their line."""
+    from zero_token_guard.detectors.notebooks import install_commands
+    from zero_token_guard.installs import packages_to_install
+
+    return [
+        (wanted, line)
+        for command, line in install_commands(source.text)
+        for wanted in packages_to_install(command, source.path.parent)
+    ]
 
 
 def declared(source: SourceFile) -> list[Declared]:

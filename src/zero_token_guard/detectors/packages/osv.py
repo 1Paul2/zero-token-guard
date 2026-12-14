@@ -49,6 +49,7 @@ from zero_token_guard.detectors.packages.dependencies import (
     is_requirements_file,
     line_of,
     normalize_pypi,
+    notebook_installs,
     reads_dependencies,
 )
 from zero_token_guard.detectors.packages.lockfiles import is_lockfile, locked_packages
@@ -133,6 +134,7 @@ NPM_EXACT = re.compile(r"^[=v]?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.\-+]*)?)$")
 
 
 # Correccion - Poll: also reads the exact versions of lockfiles (#171)
+# Correccion - Poll: also the exact versions installed by a notebook (#156)
 def pinned_dependencies(source: SourceFile) -> list[Pin]:
     name = source.path.name.casefold()
     if is_lockfile(name):
@@ -147,6 +149,12 @@ def pinned_dependencies(source: SourceFile) -> list[Pin]:
         found = _from_requirements(source)
     elif name in DECLARING_FILES or source.path.suffix.casefold() in {".py", ".pyw"}:
         found = [pin for item in declared(source) if (pin := _exact(item))]
+    elif source.path.suffix.casefold() == ".ipynb":
+        found = [
+            Pin(w.ecosystem, w.name, w.version, line)
+            for w, line in notebook_installs(source)
+            if w.version
+        ]
     else:
         return []
     unique: dict[Key, Pin] = {}

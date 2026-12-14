@@ -66,7 +66,6 @@ safe = '''
 cwe = "CWE-78"
 name = "Jupyter notebook"
 path = "notebook.ipynb"
-gap = 156
 vulnerable = '''
 {"cells": [{"cell_type": "code", "metadata": {}, "outputs": [], "execution_count": null,
  "source": ["import os\n", "def listing(folder):\n", "    os.system('ls ' + folder)\n"]}],

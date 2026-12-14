@@ -529,6 +529,7 @@ def private_npm(folder: Path, env: Mapping[str, str]) -> set[str] | None:
     return scopes
 
 
+# Correccion - Poll: an index table that only points to PyPI is not a private index (#156)
 def private_python(folder: Path, env: Mapping[str, str]) -> set[str] | None:
     """An empty set, or None when packages may come from a private index."""
     if _variable_is_private(env, PYTHON_VARIABLE):
@@ -546,12 +547,32 @@ def private_python(folder: Path, env: Mapping[str, str]) -> set[str] | None:
             extra += [base / "pip.ini", base / "pip.conf", base / "uv" / "uv.toml"]
     texts = _settings(folder, ("pyproject.toml", "uv.toml", "pip.conf", "pip.ini"), None, extra)
     for text in texts:
-        if PYTHON_INDEX_TABLE.search(text):
+        if PYTHON_INDEX_TABLE.search(text) and _has_private_index(text):
             return None
         for match in PYTHON_SETTING.finditer(text):
             if not all(PUBLIC_HOSTS.match(url) for url in match.group("urls").split()):
                 return None
     return set()
+
+
+def _has_private_index(text: str) -> bool:
+    """True unless every index table of the TOML file (`[[index]]` of uv.toml,
+    `[[tool.uv.index]]`, `[[tool.poetry.source]]`) points to PyPI."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return True
+    tool = data.get("tool", {}) if isinstance(data.get("tool"), dict) else {}
+    uv = tool.get("uv", {}) if isinstance(tool.get("uv"), dict) else {}
+    poetry = tool.get("poetry", {}) if isinstance(tool.get("poetry"), dict) else {}
+    tables = []
+    for value in (data.get("index"), uv.get("index"), poetry.get("source")):
+        tables += value if isinstance(value, list) else []
+    for table in tables:
+        url = table.get("url") if isinstance(table, dict) else None
+        if not isinstance(url, str) or not PUBLIC_HOSTS.match(url):
+            return True
+    return False
 
 
 def _variable_is_private(env: Mapping[str, str], names: re.Pattern[str]) -> bool:

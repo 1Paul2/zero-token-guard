@@ -77,14 +77,14 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
   - secretos y datos personales (claves de API, tokens, contraseñas, correos personales...),
     siempre enmascarados en la salida;
   - paquetes inventados en `requirements.txt`, `pyproject.toml`, `package.json`, `Pipfile`,
-    `setup.py`, `setup.cfg`, scripts con metadatos en línea, `Cargo.toml`, `go.mod`, `Gemfile`
-    y `composer.json`, y versiones
+    `setup.py`, `setup.cfg`, scripts con metadatos en línea, `Cargo.toml`, `go.mod`, `Gemfile`,
+    `composer.json` y las líneas `!pip install` de los notebooks, y versiones
     fijadas con vulnerabilidades conocidas (de la base de datos pública
     [OSV](https://osv.dev)), también las indirectas de los lockfiles, y scripts de
     instalación que descargan y ejecutan código. Los comandos como `pip install` y
     `npm install` se revisan **antes** de ejecutarse;
-  - reglas de vulnerabilidades para Python y JavaScript/TypeScript (también dentro de
-    archivos `.vue`, `.svelte`, `.astro` y `.html`), relacionadas con CWE y el OWASP Top 10,
+  - reglas de vulnerabilidades para Python (también en notebooks de Jupyter) y
+    JavaScript/TypeScript (también dentro de archivos `.vue`, `.svelte`, `.astro` y `.html`), relacionadas con CWE y el OWASP Top 10,
     y valores que las plantillas HTML (Jinja2, Django, EJS, Handlebars, Blade, ERB) insertan
     sin escapar.
 - **Cero tokens cuando el código está limpio**, y un solo mensaje corto cuando hay un problema
