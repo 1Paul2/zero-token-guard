@@ -168,10 +168,20 @@ INSTALLED_TABLES = ("dependencies", "devDependencies", "optionalDependencies")
 
 FETCHER = r"(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)"
 INTERPRETER = r"(?:sh|bash|zsh|dash|ksh|node|python[\d.]*|perl|ruby|pwsh|powershell)"
+#: A program that runs the code it reads: a whole word (not `zsh-helper`), and not `bash -c`,
+#: `python -c` or `perl -e`, which run their own code and read the download as data.
+STDIN_RUNNER = (
+    r"(?:(?:sh|bash|zsh|dash|ksh|python[\d.]*|pwsh|powershell)"
+    r"(?![\w.-])(?!\s+-[A-Za-z]*c[A-Za-z]*\b)"
+    r"|(?:perl|ruby|node)(?![\w.-])(?!\s+-[A-Za-z]*[eE][A-Za-z]*\b)"
+    r"|(?:iex|Invoke-Expression)(?![\w.-]))"
+)
 #: Downloaded code handed straight to a program that runs it.
+# Correccion - Poll: names that only start like an interpreter, and -c or -e, are not runners;
+# `bash -c "$(curl ...)"` is (#162)
 PIPED_TO_RUNNER = re.compile(
-    rf"\b{FETCHER}\b[^|;&]*\|\s*(?:sudo\s+)?(?:{INTERPRETER}|iex|Invoke-Expression)\b"
-    rf"|\b(?:{INTERPRETER}|source|eval)\s+[\"']?(?:<\(|\$\(|`)\s*{FETCHER}\b"
+    rf"\b{FETCHER}\b[^|;&]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?{STDIN_RUNNER}"
+    rf"|\b(?:{INTERPRETER}(?:\s+-\w+)*|source|eval)\s+[\"']?(?:<\(|\$\(|`)\s*{FETCHER}\b"
     rf"|\b(?:iex|Invoke-Expression)\b.*\b(?:{FETCHER}|DownloadString)\b",
     re.IGNORECASE,
 )

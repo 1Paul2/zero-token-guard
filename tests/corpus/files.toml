@@ -220,7 +220,6 @@ resource "aws_security_group" "web" {
 cwe = "CWE-494"
 name = "shell script that runs a downloaded script"
 path = "install.sh"
-gap = 162
 vulnerable = '''
 #!/bin/sh
 curl -s http://example.com/setup.sh | sudo bash

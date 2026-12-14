@@ -100,7 +100,9 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     cualquier usuario con sesión;
   - reglas para Terraform (AWS, Google Cloud, Azure): puertos de administración y de bases de
     datos abiertos a internet, buckets públicos, bases de datos con dirección pública y
-    políticas que permiten todo.
+    políticas que permiten todo;
+  - reglas para scripts de shell y PowerShell: scripts descargados que se ejecutan, `eval` de
+    los argumentos, `chmod 777` y comprobaciones de certificados desactivadas.
 - **Cero tokens cuando el código está limpio**, y un solo mensaje corto cuando hay un problema
   real.
 - **Revisión antes de cada commit** para el código que escribes o pegas tú, y un aviso cuando
@@ -242,7 +244,7 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: all 13 on
+OK    detectors: all 14 on
 OK    package registries: PyPI and npm answered
 OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
@@ -316,6 +318,7 @@ containers = true        # archivos Dockerfile, Compose y Kubernetes
 supabase = true          # migraciones de Supabase (seguridad por fila)
 firebase = true          # reglas de seguridad de Firebase
 terraform = true         # archivos de Terraform
+shell = true             # scripts de shell y PowerShell
 
 [personal-data]
 allow = ["me@mycompany.com", "mycompany.com"]  # direcciones o dominios que deben ser públicos
