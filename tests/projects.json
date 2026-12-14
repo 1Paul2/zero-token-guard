@@ -35,7 +35,8 @@
     "version": "5.1.0",
     "commit": "cd7d4397c398a3f3ecadeaf9ef6ac1377bd414c4",
     "reports": {
-      "ZTG-PII-001": 13
+      "ZTG-PII-001": 13,
+      "ZTG-TPL-001": 1
     }
   },
   {
@@ -43,6 +44,8 @@
     "version": "1.13.2",
     "commit": "08b84b52d5835d0c7b81049c365c3d271ade8bff",
     "reports": {
+      "ZTG-GHA-004": 2,
+      "ZTG-JS-002": 14,
       "ZTG-JS-005": 7,
       "ZTG-PII-001": 1,
       "ZTG-SEC-010": 1,
@@ -63,6 +66,7 @@
     "version": "4.10.6",
     "commit": "4960c063938763a9344c554286e72dcd2545b751",
     "reports": {
+      "ZTG-CTR-001": 2,
       "ZTG-JS-001": 1,
       "ZTG-JS-002": 4,
       "ZTG-PII-001": 2
@@ -81,6 +85,9 @@
     "version": "2026-12-09",
     "commit": "a79cf1cd4c4b3884b24a9361844726736ae423fb",
     "reports": {
+      "ZTG-CTR-001": 1,
+      "ZTG-CTR-005": 1,
+      "ZTG-CTR-006": 1,
       "ZTG-PII-001": 2,
       "ZTG-SEC-020": 1
     }
