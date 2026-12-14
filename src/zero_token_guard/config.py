@@ -49,6 +49,7 @@ from zero_token_guard.detectors import (
     PythonRulesDetector,
     SecretsDetector,
     SourcesDetector,
+    SupabaseDetector,
     TemplatesDetector,
     VulnerabilitiesDetector,
     WorkflowsDetector,
@@ -64,7 +65,7 @@ CONFIG_NAME = ".zero-token-guard.toml"
 #: Detector names, as written in the `[detectors]` table, in the order they run.
 DETECTOR_NAMES = (
     "secrets", "personal-data", "packages", "vulnerabilities", "sources", "python",
-    "javascript", "templates", "workflows", "containers",
+    "javascript", "templates", "workflows", "containers", "supabase",
 )  # fmt: skip
 
 COMMIT_EMAIL_MODES = ("warn", "block", "off")
@@ -115,6 +116,7 @@ class Config:
             "templates": TemplatesDetector,
             "workflows": WorkflowsDetector,
             "containers": ContainersDetector,
+            "supabase": SupabaseDetector,
         }
         return [factories[name]() for name in DETECTOR_NAMES if name not in self.disabled]
 

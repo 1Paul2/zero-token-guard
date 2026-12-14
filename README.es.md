@@ -92,7 +92,9 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     comandos;
   - reglas para Dockerfile, Compose y Kubernetes: scripts descargados, contenedores
     privilegiados, el socket de Docker, espacios de nombres del host y puertos de bases de
-    datos abiertos.
+    datos abiertos;
+  - reglas para migraciones de Supabase: tablas sin seguridad a nivel de fila, políticas
+    abiertas a cualquiera y funciones que corren con los permisos de su dueño.
 - **Cero tokens cuando el código está limpio**, y un solo mensaje corto cuando hay un problema
   real.
 - **Revisión antes de cada commit** para el código que escribes o pegas tú, y un aviso cuando
@@ -234,7 +236,7 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: all 10 on
+OK    detectors: all 11 on
 OK    package registries: PyPI and npm answered
 OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
@@ -305,6 +307,7 @@ javascript = true
 templates = true         # plantillas HTML (Jinja2, Django, EJS, Handlebars...)
 workflows = true         # workflows de GitHub Actions
 containers = true        # archivos Dockerfile, Compose y Kubernetes
+supabase = true          # migraciones de Supabase (seguridad por fila)
 
 [personal-data]
 allow = ["me@mycompany.com", "mycompany.com"]  # direcciones o dominios que deben ser públicos
