@@ -4,6 +4,9 @@
   (`logger.info(...)`).
 - ZTG-JS-007 An error's stack trace sent in an HTTP response (`res.send(err.stack)`,
   `res.status(500).json({ stack: err.stack })`).
+- ZTG-JS-045 An AI SDK that runs in the browser (`dangerouslyAllowBrowser: true`) with the
+  key of the server: from the environment, written in the code, or read by the SDK itself
+  (#168). A key that the user types in, in a variable, is the user's own and is left out.
 """
 
 from __future__ import annotations
@@ -11,10 +14,11 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
+from zero_token_guard.detectors.common.files import for_development
 from zero_token_guard.detectors.common.names import is_secret_name
 from zero_token_guard.detectors.common.views import Views, call_arguments
 from zero_token_guard.detectors.javascript.rule import js_rule
-from zero_token_guard.detectors.javascript.values import CHAIN, top_level_code
+from zero_token_guard.detectors.javascript.values import CHAIN, enclosing_object, top_level_code
 from zero_token_guard.rules import Rule
 
 LOG_SECRET_RULE = js_rule(
@@ -33,6 +37,14 @@ STACK_RULE = js_rule(
     "log err.stack on the server and answer with a generic message and an error ID",
     "Error_Handling_Cheat_Sheet",
 )
+BROWSER_AI_RULE = js_rule(
+    "ZTG-JS-045",
+    "AI key sent to the browser",
+    "CWE-200",
+    "A01",
+    "call the model from a server route that keeps the key, and revoke the key",
+    "Secrets_Management_Cheat_Sheet",
+)
 
 #: `console.log(`, `logger.info(`, `this.logger.warn(`, `log.error(`.
 LOG_CALL = re.compile(
@@ -50,7 +62,20 @@ RESPONSE_CALL = re.compile(
 )
 
 
+#: The option of the OpenAI and Anthropic SDKs that lets them run in a page.
+ALLOW_BROWSER = re.compile(r"\bdangerouslyAllowBrowser\s*:\s*true\b")
+#: `apiKey: <value>` in the options; group 1 is the value.
+API_KEY_OPTION = re.compile(r"\bapiKey\s*:\s*([^,}\n]+)")
+#: A key of the server: from the environment, or written in the code.
+SERVER_KEY = re.compile(r"^(?:process\.env|import\.meta\.env)\b|^[\"'`]")
+
+
+# Correccion - Poll: also reports AI SDKs that send the key of the server to the browser (#168).
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
+    if not for_development(views.path):
+        for match in ALLOW_BROWSER.finditer(views.code):
+            if _uses_server_key(views, match.start()):
+                yield BROWSER_AI_RULE, match.start()
     for match in LOG_CALL.finditer(views.code):
         span = call_arguments(views, match.end())
         if span and _shows_secret(views, *span):
@@ -79,3 +104,16 @@ def _sends_stack(views: Views, start: int, end: int) -> bool:
         re.split(r"\s*\??\.\s*", m.group(0))[-1] == "stack" and "." in m.group(0)
         for m in CHAIN.finditer(code)
     )
+
+
+def _uses_server_key(views: Views, position: int) -> bool:
+    """The options around `position` give a key of the server, or no key, so the SDK reads
+    `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` itself."""
+    span = enclosing_object(views.code, position)
+    if span is None:
+        return False
+    options = views.text[span[0] : span[1]]
+    key = API_KEY_OPTION.search(options)
+    if key is None:
+        return re.search(r"\bapiKey\b", options) is None
+    return SERVER_KEY.match(key.group(1).strip()) is not None

@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 45)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 46)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1714,6 +1714,37 @@ def test_input_chooses_the_server_of_a_template():
     assert ids("app.get('/f', (req, res) => fetch(`http://${req.query.host}/x`));\n") == [
         "ZTG-JS-009"
     ]
+
+
+# --- ZTG-JS-045 AI key sent to the browser (#168) ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "new OpenAI({ apiKey: import.meta.env.VITE_AI_KEY, dangerouslyAllowBrowser: true });",
+        "new OpenAI({ apiKey: process.env.OPENAI_API_KEY, dangerouslyAllowBrowser: true });",
+        "new Anthropic({ dangerouslyAllowBrowser: true });",
+        "new OpenAI({\n  apiKey: 'sk-proj-abc',\n  dangerouslyAllowBrowser: true,\n});",
+    ],
+)
+def test_ai_key_sent_to_the_browser(code):
+    assert "ZTG-JS-045" in ids(code + "\n", "chat.ts")
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        ("new OpenAI({ apiKey: userKey, dangerouslyAllowBrowser: true });", "chat.ts"),
+        ("new OpenAI({ apiKey, dangerouslyAllowBrowser: true });", "chat.ts"),
+        ("new Anthropic({ apiKey: settings.key, dangerouslyAllowBrowser: true });", "chat.ts"),
+        ("new OpenAI({ apiKey: process.env.OPENAI_API_KEY });", "chat.ts"),
+        ("new OpenAI({ dangerouslyAllowBrowser: false });", "chat.ts"),
+        ("new OpenAI({ dangerouslyAllowBrowser: true });", "tests/chat.test.ts"),
+    ],
+)
+def test_ai_key_of_the_user_or_on_the_server(code, name):
+    assert "ZTG-JS-045" not in ids(code + "\n", name)
 
 
 def test_hook_end_to_end(tmp_path):
