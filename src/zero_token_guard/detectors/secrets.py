@@ -129,6 +129,30 @@ def _rule(
     return SecretRule(meta, re.compile(pattern, flags), **kwargs)
 
 
+def _provider(
+    rule_id: str,
+    title: str,
+    pattern: str,
+    revoke: str,
+    severity: Severity = Severity.CRITICAL,
+    word: str = "",
+) -> SecretRule:
+    """A token of a service, with the way to revoke it in that service. The pattern only runs
+    in files that contain `word`, by default the fixed start of the pattern."""
+    if not word:
+        start = re.match(r"[A-Za-z0-9_\-]+", re.sub(r"^(?:\\b)?\(", "", pattern))
+        word = start.group(0) if start else ""
+    words = (word.casefold(),) if word else ()
+    return _rule(
+        rule_id,
+        title,
+        pattern,
+        severity=severity,
+        fix_hint=f"read it from an environment variable or a secrets manager, and {revoke}",
+        words=words,
+    )
+
+
 def _rules(
     rule_id: str,
     title: str,
@@ -291,6 +315,139 @@ RULES: tuple[SecretRule, ...] = (
         "Azure storage account key",
         r"AccountKey=([A-Za-z0-9+/]{86}==)",
         flags=re.IGNORECASE,
+    ),
+    # Newer services (#167). Each format comes from the page linked above it. The ones marked
+    # "console" have no public specification: the prefix is the one their console shows,
+    # and it is distinctive enough to be found without false positives.
+    # https://supabase.com/docs/guides/api/api-keys
+    _provider(
+        "ZTG-SEC-027",
+        "Supabase secret key",
+        r"\b(sb_secret_[A-Za-z0-9_\-]{20,})",
+        "create a new secret key in Project Settings > API Keys and delete this one",
+    ),
+    # https://openrouter.ai/docs/api/reference/authentication
+    _provider(
+        "ZTG-SEC-028",
+        "OpenRouter API key",
+        r"\b(sk-or-v1-[0-9a-f]{64})\b",
+        "delete the key in the OpenRouter settings and create a new one",
+    ),
+    # console: https://console.groq.com/keys
+    _provider(
+        "ZTG-SEC-029",
+        "Groq API key",
+        r"\b(gsk_[A-Za-z0-9]{48,})\b",
+        "delete the key in the GroqCloud console and create a new one",
+    ),
+    # console: https://console.x.ai
+    _provider(
+        "ZTG-SEC-030",
+        "xAI API key",
+        r"\b(xai-[A-Za-z0-9]{70,})\b",
+        "delete the key in the xAI console and create a new one",
+    ),
+    # console: https://docs.perplexity.ai/docs/admin/api-key-management
+    _provider(
+        "ZTG-SEC-031",
+        "Perplexity API key",
+        r"\b(pplx-[A-Za-z0-9]{40,})\b",
+        "delete the key in the API settings of Perplexity and create a new one",
+    ),
+    # https://replicate.com/docs/topics/security/api-tokens
+    _provider(
+        "ZTG-SEC-032",
+        "Replicate API token",
+        r"\b(r8_[A-Za-z0-9]{37})\b",
+        "disable the token in the Replicate account settings and create a new one",
+    ),
+    # https://docs.digitalocean.com/notes/2022/api-token-format
+    _provider(
+        "ZTG-SEC-033",
+        "DigitalOcean token",
+        r"\b(do[por]_v1_[0-9a-f]{64})\b",
+        "delete the token in the control panel (API > Tokens) and create a new one",
+    ),
+    # https://vercel.com/docs/accounts/access-tokens
+    _provider(
+        "ZTG-SEC-034",
+        "Vercel access token",
+        r"\b(vcp_[A-Za-z0-9]{24,})\b",
+        "delete the token in the Vercel account settings and create a new one",
+    ),
+    # https://developers.cloudflare.com/fundamentals/api/get-started/token-formats
+    _provider(
+        "ZTG-SEC-035",
+        "Cloudflare API token",
+        r"\b(cf(?:k|ut|at)_[A-Za-z0-9]{40}[A-Za-z0-9_\-]*)",
+        "roll or delete the token in the Cloudflare dashboard (API Tokens)",
+    ),
+    # console: https://docs.docker.com/security/access-tokens/personal-access-tokens/
+    _provider(
+        "ZTG-SEC-036",
+        "Docker Hub access token",
+        r"\b(dckr_pat_[A-Za-z0-9_\-]{24,})",
+        "delete the token in Docker Home (Personal access tokens) and create a new one",
+    ),
+    # console: https://docs.databricks.com/aws/en/dev-tools/auth/pat
+    _provider(
+        "ZTG-SEC-037",
+        "Databricks access token",
+        r"\b(dapi[0-9a-f]{32}(?:-\d+)?)\b",
+        "revoke the token in the workspace (Settings > Developer > Access tokens)",
+    ),
+    # https://shopify.dev/changelog/length-of-the-shopify-access-token-is-increasing
+    _provider(
+        "ZTG-SEC-038",
+        "Shopify access token",
+        r"\b(shp(?:at|ca|pa)_[0-9a-fA-F]{32})\b",
+        "rotate the credentials of the app in the Shopify admin",
+    ),
+    # console: https://linear.app/docs/api-and-webhooks
+    _provider(
+        "ZTG-SEC-039",
+        "Linear API key",
+        r"\b(lin_api_[A-Za-z0-9]{40})\b",
+        "revoke the key in Settings > Security & access > Personal API keys",
+    ),
+    # https://developers.notion.com/guides/authorization/credential-security
+    _provider(
+        "ZTG-SEC-040",
+        "Notion integration secret",
+        r"\b(ntn_[A-Za-z0-9]{40,})\b",
+        "refresh the secret of the integration in its Notion settings",
+    ),
+    # https://docs.sentry.io/security-legal-pii/security/token-formats/
+    _provider(
+        "ZTG-SEC-041",
+        "Sentry auth token",
+        r"\b(sntryu_[0-9a-f]{64}|sntrys_[A-Za-z0-9+/=]{40,}_[A-Za-z0-9+/=_\-]{40,})",
+        "revoke the token in the Sentry settings (Auth Tokens) and create a new one",
+    ),
+    # console: https://support.google.com/cloud/answer/15549257
+    _provider(
+        "ZTG-SEC-042",
+        "Google OAuth client secret",
+        r"\b(GOCSPX-[A-Za-z0-9_\-]{28})(?![A-Za-z0-9_\-])",
+        "add a new client secret in the Google Cloud console and disable this one",
+    ),
+    # https://discord.com/developers/docs/resources/webhook
+    _provider(
+        "ZTG-SEC-043",
+        "Discord webhook URL",
+        r"(https://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/\d{17,20}/"
+        r"[A-Za-z0-9_\-]{60,})",
+        "delete the webhook in the channel settings (Integrations) and create a new one",
+        severity=Severity.HIGH,
+        word="/api/webhooks/",
+    ),
+    # https://docs.stripe.com/webhooks
+    _provider(
+        "ZTG-SEC-044",
+        "Stripe webhook secret",
+        r"\b(whsec_[A-Za-z0-9]{32,})\b",
+        "roll the signing secret of the endpoint in the Stripe dashboard",
+        severity=Severity.HIGH,
     ),
     _rule(
         "ZTG-SEC-019",

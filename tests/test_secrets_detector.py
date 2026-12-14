@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import fakes
 from fakes import (
     ANTHROPIC,
     AWS_ID,
@@ -365,3 +366,61 @@ def test_supabase_key_is_judged_by_its_role():
     assert SUPABASE_SERVICE_ROLE not in service[0].message
     assert scan(f'const key = "{SUPABASE_ANON}";\n', "db.ts") == []
     assert [f.rule_id for f in scan(f'const t = "{JWT}";\n', "db.ts")] == ["ZTG-SEC-021"]
+
+
+# --- ZTG-SEC-027 to ZTG-SEC-044 tokens of newer services (#167) -----------------------------
+
+NEWER_TOKENS = {
+    "ZTG-SEC-027": fakes.SUPABASE_SECRET,
+    "ZTG-SEC-028": fakes.OPENROUTER,
+    "ZTG-SEC-029": fakes.GROQ,
+    "ZTG-SEC-030": fakes.XAI,
+    "ZTG-SEC-031": fakes.PERPLEXITY,
+    "ZTG-SEC-032": fakes.REPLICATE,
+    "ZTG-SEC-033": fakes.DIGITALOCEAN,
+    "ZTG-SEC-034": fakes.VERCEL,
+    "ZTG-SEC-035": fakes.CLOUDFLARE,
+    "ZTG-SEC-036": fakes.DOCKER_HUB,
+    "ZTG-SEC-037": fakes.DATABRICKS,
+    "ZTG-SEC-038": fakes.SHOPIFY,
+    "ZTG-SEC-039": fakes.LINEAR,
+    "ZTG-SEC-040": fakes.NOTION,
+    "ZTG-SEC-041": fakes.SENTRY,
+    "ZTG-SEC-042": fakes.GOOGLE_OAUTH,
+    "ZTG-SEC-043": fakes.DISCORD_HOOK,
+    "ZTG-SEC-044": fakes.STRIPE_WEBHOOK,
+}
+PLACES = [
+    ("# key: {}\n", "seed.py"),
+    ('Run `curl -H "Authorization: Bearer {}"`\n', "README.md"),
+    ('{{"token": "{}"}}\n', "config.json"),
+    ("TOKEN={}\n", ".env"),
+]
+
+
+@pytest.mark.parametrize("rule_id", sorted(NEWER_TOKENS))
+@pytest.mark.parametrize(("place", "name"), PLACES)
+def test_token_of_a_newer_service(rule_id, place, name):
+    token = NEWER_TOKENS[rule_id]
+    found = scan(place.format(token), name)
+    assert [f.rule_id for f in found] == [rule_id]
+    assert token not in found[0].message
+    assert "and " in found[0].fix_hint  # says how to revoke it in that service
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "GROQ_API_KEY=gsk_your_key_here",
+        "token = 'sb_secret_xxxxxxxxxxxxxxxxxxxxxxxx'",
+        "key: sk-or-v1-<your key>",
+        "REPLICATE_API_TOKEN=r8_...",
+        "# Personal tokens start with dop_v1_",
+        "export DATABRICKS_TOKEN=dapi<token>",
+        "linear: lin_api_****************",
+        "secret: whsec_test_secret",
+        "https://discord.com/api/webhooks/{id}/{token}",
+    ],
+)
+def test_templates_of_newer_tokens(text):
+    assert scan(text + "\n", "README.md") == []
