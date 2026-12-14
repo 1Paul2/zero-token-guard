@@ -36,9 +36,9 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (176 rules)
+### Checks (182 rules)
 
-- **Secrets** (45 rules): cloud, Git hosting, payment, AI and messaging API keys, private
+- **Secrets** (46 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
   (Supabase, OpenRouter, Groq, xAI, Perplexity, Replicate, DigitalOcean, Vercel, Cloudflare,
   Docker Hub, Databricks, Shopify, Linear, Notion, Sentry, Google OAuth client secrets,
@@ -133,10 +133,17 @@ The first version people can install and use (`pip install zero-token-guard`).
   true`) or the whole database readable by anyone, and the "test mode" of the console, which
   opens everything until a date. With medium severity: any signed-in user can change the
   whole database. Public reads of Cloud Storage files are not reported.
+- **Terraform** (5 rules, with a small HCL reader written for the project), for AWS, Google
+  Cloud and Azure: administration and database ports (SSH, RDP, MySQL, Redis...) open to
+  `0.0.0.0/0`, also every port or the API of a GKE cluster, storage where anyone can write,
+  databases with a public address, and IAM policies or Azure roles that allow every action.
+  With medium severity: storage that anyone can read. Ports 80 and 443 are not reported.
+  Secrets written as the default of a Terraform variable are reported by the secrets
+  detector.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
   measured with 144 pairs of programs in [docs/detection.md](docs/detection.md). Together they
-  cover all 10 OWASP Top 10:2025 categories and 14 of the CWE Top 25 (2025).
+  cover all 10 OWASP Top 10:2025 categories and 15 of the CWE Top 25 (2025).
 
 ### Commands
 

@@ -195,7 +195,6 @@ service cloud.firestore {
 cwe = "CWE-284"
 name = "Terraform, SSH open to the internet"
 path = "main.tf"
-gap = 161
 vulnerable = '''
 resource "aws_security_group" "web" {
   ingress {

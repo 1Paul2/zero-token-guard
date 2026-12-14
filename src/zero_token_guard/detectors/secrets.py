@@ -43,6 +43,7 @@ from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.detectors.common.files import for_development
 from zero_token_guard.detectors.common.names import is_password_name, is_secret_name
 from zero_token_guard.detectors.containers import is_dockerfile
+from zero_token_guard.detectors.terraform import is_terraform
 from zero_token_guard.findings import Finding, Severity
 from zero_token_guard.privacy import mask
 from zero_token_guard.rules import OWASP_BY_CWE, Rule, register
@@ -51,6 +52,10 @@ HINT_TOKEN = "read it from an environment variable or a secrets manager, and rev
 HINT_IMAGE = (
     "pass it when the container starts, or to one RUN step with --mount=type=secret; ENV and "
     "ARG values stay in the image"
+)
+HINT_VARIABLE = (
+    "remove the default and pass the value with a TF_VAR_ environment variable or a secrets "
+    "manager; mark the variable sensitive = true"
 )
 HINT_PRIVATE_KEY = "load the key from a file outside the repository, and replace this key"
 HINT_CONNECTION = "build the connection URL from environment variables"
@@ -83,8 +88,9 @@ class SecretRule:
     generic: bool = False
     #: Rules that only make sense in environment files (`NAME=value` without quotes).
     env_only: bool = False
-    #: Rules for the `ENV` and `ARG` lines of a Dockerfile (#158).
-    dockerfile_only: bool = False
+    #: Rules for one kind of file, such as Dockerfiles (#158) or Terraform files (#161):
+    #: tells from the name of a file whether the rule is tried in it.
+    only_in: Callable[[str], bool] | None = None
     #: Weak value rules: decides with the name, the value and the file.
     accepts: Callable[[str, str, SourceFile], bool] | None = None
     #: The pattern is only tried in files that have one of these words, in lower case.
@@ -498,7 +504,24 @@ RULES: tuple[SecretRule, ...] = (
         flags=re.IGNORECASE | re.MULTILINE,
         group=3,
         generic=True,
-        dockerfile_only=True,
+        only_in=is_dockerfile,
+    ),
+    # `variable "db_password" { default = "..." }` of Terraform (#161): the default is in the
+    # repository, and in the state file of every run.
+    _rule(
+        "ZTG-SEC-046",
+        "Secret as the default of a Terraform variable",
+        r"\bvariable[ \t]+\"([A-Za-z0-9_-]*(?:password|passwd|pwd|secret|token|api_?key"
+        r"|access_?key|private_?key|credentials?)[A-Za-z0-9_-]*)\"[ \t]*\{[^{}]*?"
+        r"\bdefault[ \t]*=[ \t]*\"([^\"\s$]{8,})\"",
+        severity=Severity.HIGH,
+        fix_hint=HINT_VARIABLE,
+        cwe=CWE_HARDCODED_PASSWORD,
+        flags=re.IGNORECASE,
+        group=2,
+        generic=True,
+        words=("variable",),
+        only_in=is_terraform,
     ),
     _rule(
         "ZTG-SEC-020",
@@ -698,6 +721,7 @@ class SecretsDetector(Detector):
     # now scanned, with an extra rule for unquoted NAME=value lines and a fitting fix hint.
     # Correccion - Poll: also reports server secrets that the browser receives (#168).
     # Correccion - Poll: reads the ENV and ARG lines of Dockerfiles (#158).
+    # Correccion - Poll: the rules for one kind of file use `only_in`, also for Terraform (#161).
     def scan(self, source: SourceFile) -> list[Finding]:
         text = source.text
         line_starts = [0] + [match.end() for match in NEWLINE.finditer(text)]
@@ -709,7 +733,7 @@ class SecretsDetector(Detector):
         for rule in RULES:
             if rule.env_only and env_kind is None:
                 continue
-            if rule.dockerfile_only and not is_dockerfile(source.path.name):
+            if rule.only_in and not rule.only_in(source.path.name):
                 continue
             if rule.words and not any(word in lowered for word in rule.words):
                 continue

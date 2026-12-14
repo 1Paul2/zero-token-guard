@@ -56,10 +56,11 @@ DETECTORS = {
     "containers": "Dockerfile, Compose and Kubernetes",
     "supabase": "Supabase migrations",
     "firebase": "Firebase security rules",
+    "terraform": "Terraform",
 }
 FENCES = {
     ".py": "python", ".js": "javascript", ".ts": "typescript", ".json": "json",
-    ".yml": "yaml", ".yaml": "yaml",
+    ".yml": "yaml", ".yaml": "yaml", ".tf": "hcl", ".sql": "sql",
 }  # fmt: skip
 PLACEHOLDER = re.compile(r"@@([A-Z0-9_]+)@@")
 

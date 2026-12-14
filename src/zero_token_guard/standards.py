@@ -60,6 +60,7 @@ AUTHORIZATION = "Depends on who may do what in the app; the code alone does not 
 #: Why an entry cannot be found by reading the code. Everything not covered and not listed
 #: here is detectable, and is open work.
 # Correccion - Poll: CWE-862 is no longer out of scope, the Supabase rules cover it (#159)
+# Correccion - Poll: neither is CWE-284, which the Terraform rules cover (#161)
 OUT_OF_SCOPE: dict[str, str] = {
     "CWE-787": MEMORY_SAFETY,
     "CWE-416": MEMORY_SAFETY,
@@ -69,7 +70,6 @@ OUT_OF_SCOPE: dict[str, str] = {
     "CWE-121": MEMORY_SAFETY,
     "CWE-122": MEMORY_SAFETY,
     "CWE-863": AUTHORIZATION,
-    "CWE-284": AUTHORIZATION,
     "CWE-639": AUTHORIZATION,
     "CWE-20": "A whole family of checks, not one line; its concrete cases (injection, path "
     "traversal, SSRF) have rules",

@@ -52,6 +52,7 @@ from zero_token_guard.detectors import (
     SourcesDetector,
     SupabaseDetector,
     TemplatesDetector,
+    TerraformDetector,
     VulnerabilitiesDetector,
     WorkflowsDetector,
 )
@@ -67,6 +68,7 @@ CONFIG_NAME = ".zero-token-guard.toml"
 DETECTOR_NAMES = (
     "secrets", "personal-data", "packages", "vulnerabilities", "sources", "python",
     "javascript", "templates", "workflows", "containers", "supabase", "firebase",
+    "terraform",
 )  # fmt: skip
 
 COMMIT_EMAIL_MODES = ("warn", "block", "off")
@@ -119,6 +121,7 @@ class Config:
             "containers": ContainersDetector,
             "supabase": SupabaseDetector,
             "firebase": FirebaseDetector,
+            "terraform": TerraformDetector,
         }
         return [factories[name]() for name in DETECTOR_NAMES if name not in self.disabled]
 
