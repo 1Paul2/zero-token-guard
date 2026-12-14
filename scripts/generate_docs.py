@@ -54,6 +54,7 @@ DETECTORS = {
     "templates": "HTML templates",
     "workflows": "GitHub Actions workflows",
     "containers": "Dockerfile, Compose and Kubernetes",
+    "supabase": "Supabase migrations",
 }
 FENCES = {
     ".py": "python", ".js": "javascript", ".ts": "typescript", ".json": "json",

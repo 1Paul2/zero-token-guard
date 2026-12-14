@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (168 rules)
+### Checks (173 rules)
 
 - **Secrets** (45 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
@@ -123,10 +123,15 @@ The first version people can install and use (`pip install zero-token-guard`).
   `env` values of Kubernetes. With medium severity: a last stage that runs as root,
   `allowPrivilegeEscalation: true` and database ports published on every address. Secrets
   in `ENV` and `ARG` lines of a Dockerfile are reported by the secrets detector.
+- **Supabase migrations** (5 rules), in the `.sql` files of a `supabase/` folder: tables of
+  the `public` schema created without row level security (also checking the other
+  migrations of the folder), row level security turned off, and policies that let anyone
+  insert, update or delete any row. With medium severity: every right given to `anon`, and
+  `security definer` functions without a fixed `search_path`.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
   measured with 144 pairs of programs in [docs/detection.md](docs/detection.md). Together they
-  cover all 10 OWASP Top 10:2025 categories and 13 of the CWE Top 25 (2025).
+  cover all 10 OWASP Top 10:2025 categories and 14 of the CWE Top 25 (2025).
 
 ### Commands
 

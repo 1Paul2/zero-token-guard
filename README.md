@@ -87,7 +87,9 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
   - rules for GitHub Actions workflows: script injection, code of a pull request run with
     secrets, actions that can change, and secrets in logs and command lines;
   - rules for Dockerfiles, Compose and Kubernetes: downloaded scripts, privileged
-    containers, the Docker socket, host namespaces and open database ports.
+    containers, the Docker socket, host namespaces and open database ports;
+  - rules for Supabase migrations: tables without row level security, policies open to
+    everyone, and functions that run with their owner's rights.
 - **Zero tokens when clean**, and a single short message when there is a real problem.
 - **Pre-commit check** for code you write or paste yourself, plus a warning when your commits
   would publish a personal email address.
@@ -222,7 +224,7 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: all 10 on
+OK    detectors: all 11 on
 OK    package registries: PyPI and npm answered
 OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
@@ -292,6 +294,7 @@ javascript = true
 templates = true         # HTML templates (Jinja2, Django, EJS, Handlebars...)
 workflows = true         # GitHub Actions workflows
 containers = true        # Dockerfile, Compose and Kubernetes files
+supabase = true          # Supabase migrations (row level security)
 
 [personal-data]
 allow = ["me@mycompany.com", "mycompany.com"]  # addresses or domains meant to be public
@@ -333,9 +336,9 @@ pairs of vulnerable and safe programs.
 
 | Category | Status | Rules or reason |
 |---|---|---|
-| A01 Broken Access Control | Covered | [25 rules](docs/rules.md): ZTG-GHA ×1, ZTG-JS ×8, ZTG-PII ×7, ZTG-PY ×8, ZTG-SEC ×1 |
+| A01 Broken Access Control | Covered | [29 rules](docs/rules.md): ZTG-GHA ×1, ZTG-JS ×8, ZTG-PII ×7, ZTG-PY ×8, ZTG-SB ×4, ZTG-SEC ×1 |
 | A02 Security Misconfiguration | Covered | [18 rules](docs/rules.md): ZTG-CTR ×6, ZTG-GHA ×1, ZTG-JS ×5, ZTG-PY ×6 |
-| A03 Software Supply Chain Failures | Covered | [6 rules](docs/rules.md): ZTG-PKG ×6 |
+| A03 Software Supply Chain Failures | Covered | [7 rules](docs/rules.md): ZTG-PKG ×6, ZTG-SB ×1 |
 | A04 Cryptographic Failures | Covered | [15 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7, ZTG-SEC ×1 |
 | A05 Injection | Covered | [17 rules](docs/rules.md): ZTG-GHA ×1, ZTG-JS ×7, ZTG-PY ×7, ZTG-TPL ×2 |
 | A06 Insecure Design | Covered | [7 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×2 |
@@ -344,14 +347,14 @@ pairs of vulnerable and safe programs.
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-GHA-006](docs/rules.md#ztg-gha-006-secret-printed-in-a-workflow-log), [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-JS-018](docs/rules.md#ztg-js-018-security-check-that-passes-when-it-fails), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client), [ZTG-PY-022](docs/rules.md#ztg-py-022-security-check-that-passes-when-it-fails) |
 
-**[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 13 of 25 covered; the other 12 cannot be found reliably by reading Python or JavaScript code (the reason is in the table).
+**[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 14 of 25 covered; the other 11 cannot be found reliably by reading Python or JavaScript code (the reason is in the table).
 
 | # | Weakness | Status | Rules or reason |
 |---|---|---|---|
 | 1 | CWE-79 Cross-site scripting | Covered | [5 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×1, ZTG-TPL ×2 |
 | 2 | CWE-89 SQL injection | Covered | [ZTG-JS-004](docs/rules.md#ztg-js-004-sql-injection), [ZTG-PY-001](docs/rules.md#ztg-py-001-sql-injection) |
 | 3 | CWE-352 Cross-site request forgery | Covered | [ZTG-JS-033](docs/rules.md#ztg-js-033-oauth-login-without-state), [ZTG-PY-011](docs/rules.md#ztg-py-011-csrf-protection-turned-off), [ZTG-PY-039](docs/rules.md#ztg-py-039-oauth-login-without-state) |
-| 4 | CWE-862 Missing authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
+| 4 | CWE-862 Missing authorization | Covered | [ZTG-SB-001](docs/rules.md#ztg-sb-001-supabase-table-without-row-level-security), [ZTG-SB-002](docs/rules.md#ztg-sb-002-row-level-security-turned-off), [ZTG-SB-003](docs/rules.md#ztg-sb-003-policy-that-lets-anyone-change-every-row) |
 | 5 | CWE-787 Out-of-bounds write | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 6 | CWE-22 Path traversal | Covered | [ZTG-JS-008](docs/rules.md#ztg-js-008-path-traversal), [ZTG-JS-015](docs/rules.md#ztg-js-015-archive-extracted-without-checking-its-paths), [ZTG-PY-009](docs/rules.md#ztg-py-009-path-traversal), [ZTG-PY-018](docs/rules.md#ztg-py-018-archive-extracted-without-checking-its-paths) |
 | 7 | CWE-416 Use after free | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |

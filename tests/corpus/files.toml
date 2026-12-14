@@ -162,7 +162,6 @@ services:
 cwe = "CWE-862"
 name = "Supabase table without row level security"
 path = "supabase/migrations/20260101000000_profiles.sql"
-gap = 159
 vulnerable = '''
 create table public.profiles (id uuid primary key, email text);
 grant all on public.profiles to anon;
