@@ -42,11 +42,16 @@ from dataclasses import dataclass, replace
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.detectors.common.files import for_development
 from zero_token_guard.detectors.common.names import is_password_name, is_secret_name
+from zero_token_guard.detectors.containers import is_dockerfile
 from zero_token_guard.findings import Finding, Severity
 from zero_token_guard.privacy import mask
 from zero_token_guard.rules import OWASP_BY_CWE, Rule, register
 
 HINT_TOKEN = "read it from an environment variable or a secrets manager, and revoke this one"
+HINT_IMAGE = (
+    "pass it when the container starts, or to one RUN step with --mount=type=secret; ENV and "
+    "ARG values stay in the image"
+)
 HINT_PRIVATE_KEY = "load the key from a file outside the repository, and replace this key"
 HINT_CONNECTION = "build the connection URL from environment variables"
 HINT_PASSWORD = "read the value from an environment variable or a secrets manager"
@@ -78,6 +83,8 @@ class SecretRule:
     generic: bool = False
     #: Rules that only make sense in environment files (`NAME=value` without quotes).
     env_only: bool = False
+    #: Rules for the `ENV` and `ARG` lines of a Dockerfile (#158).
+    dockerfile_only: bool = False
     #: Weak value rules: decides with the name, the value and the file.
     accepts: Callable[[str, str, SourceFile], bool] | None = None
     #: The pattern is only tried in files that have one of these words, in lower case.
@@ -477,6 +484,22 @@ RULES: tuple[SecretRule, ...] = (
         generic=True,
         env_only=True,
     ),
+    # `ENV NAME=value`, `ENV NAME value` and `ARG NAME=value` of a Dockerfile (#158): the
+    # value stays in every layer of the image, for anyone who pulls it.
+    _rule(
+        "ZTG-SEC-045",
+        "Secret in a container image",
+        r"^[ \t]*(?:ENV|ARG)[ \t]+([A-Za-z0-9_]*(?:password|passwd|pwd|secret|token|api_?key"
+        r"|access_?key|private_?key|credentials?)[A-Za-z0-9_]*)(?:[ \t]*=[ \t]*|[ \t]+)"
+        r"([\"']?)([^\"'\s]{8,})\2[ \t\r]*(?:\\)?$",
+        severity=Severity.HIGH,
+        fix_hint=HINT_IMAGE,
+        cwe=CWE_HARDCODED_PASSWORD,
+        flags=re.IGNORECASE | re.MULTILINE,
+        group=3,
+        generic=True,
+        dockerfile_only=True,
+    ),
     _rule(
         "ZTG-SEC-020",
         "Hardcoded password or secret",
@@ -674,6 +697,7 @@ class SecretsDetector(Detector):
     # Correccion - Poll: environment files (.env, .env.local...) used to be skipped; they are
     # now scanned, with an extra rule for unquoted NAME=value lines and a fitting fix hint.
     # Correccion - Poll: also reports server secrets that the browser receives (#168).
+    # Correccion - Poll: reads the ENV and ARG lines of Dockerfiles (#158).
     def scan(self, source: SourceFile) -> list[Finding]:
         text = source.text
         line_starts = [0] + [match.end() for match in NEWLINE.finditer(text)]
@@ -684,6 +708,8 @@ class SecretsDetector(Detector):
 
         for rule in RULES:
             if rule.env_only and env_kind is None:
+                continue
+            if rule.dockerfile_only and not is_dockerfile(source.path.name):
                 continue
             if rule.words and not any(word in lowered for word in rule.words):
                 continue

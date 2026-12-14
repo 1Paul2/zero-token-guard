@@ -53,6 +53,7 @@ DETECTORS = {
     "javascript": "JavaScript and TypeScript code",
     "templates": "HTML templates",
     "workflows": "GitHub Actions workflows",
+    "containers": "Dockerfile, Compose and Kubernetes",
 }
 FENCES = {
     ".py": "python", ".js": "javascript", ".ts": "typescript", ".json": "json",

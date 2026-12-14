@@ -1,0 +1,5 @@
+services:
+  dashboard:
+    image: acme/dashboard:2.0
+    volumes:
+      - ./config:/etc/dashboard:ro

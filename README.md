@@ -85,7 +85,9 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
     inside `.vue`, `.svelte`, `.astro` and `.html` files), mapped to CWE and OWASP Top 10, and values that HTML
     templates (Jinja2, Django, EJS, Handlebars, Blade, ERB) insert without escaping;
   - rules for GitHub Actions workflows: script injection, code of a pull request run with
-    secrets, actions that can change, and secrets in logs and command lines.
+    secrets, actions that can change, and secrets in logs and command lines;
+  - rules for Dockerfiles, Compose and Kubernetes: downloaded scripts, privileged
+    containers, the Docker socket, host namespaces and open database ports.
 - **Zero tokens when clean**, and a single short message when there is a real problem.
 - **Pre-commit check** for code you write or paste yourself, plus a warning when your commits
   would publish a personal email address.
@@ -220,7 +222,7 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: all 9 on
+OK    detectors: all 10 on
 OK    package registries: PyPI and npm answered
 OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
@@ -289,6 +291,7 @@ python = true
 javascript = true
 templates = true         # HTML templates (Jinja2, Django, EJS, Handlebars...)
 workflows = true         # GitHub Actions workflows
+containers = true        # Dockerfile, Compose and Kubernetes files
 
 [personal-data]
 allow = ["me@mycompany.com", "mycompany.com"]  # addresses or domains meant to be public
@@ -331,13 +334,13 @@ pairs of vulnerable and safe programs.
 | Category | Status | Rules or reason |
 |---|---|---|
 | A01 Broken Access Control | Covered | [25 rules](docs/rules.md): ZTG-GHA ×1, ZTG-JS ×8, ZTG-PII ×7, ZTG-PY ×8, ZTG-SEC ×1 |
-| A02 Security Misconfiguration | Covered | [12 rules](docs/rules.md): ZTG-GHA ×1, ZTG-JS ×5, ZTG-PY ×6 |
+| A02 Security Misconfiguration | Covered | [18 rules](docs/rules.md): ZTG-CTR ×6, ZTG-GHA ×1, ZTG-JS ×5, ZTG-PY ×6 |
 | A03 Software Supply Chain Failures | Covered | [6 rules](docs/rules.md): ZTG-PKG ×6 |
 | A04 Cryptographic Failures | Covered | [15 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7, ZTG-SEC ×1 |
 | A05 Injection | Covered | [17 rules](docs/rules.md): ZTG-GHA ×1, ZTG-JS ×7, ZTG-PY ×7, ZTG-TPL ×2 |
 | A06 Insecure Design | Covered | [7 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×2 |
-| A07 Authentication Failures | Covered | [55 rules](docs/rules.md): ZTG-JS ×8, ZTG-PY ×5, ZTG-SEC ×42 |
-| A08 Software or Data Integrity Failures | Covered | [14 rules](docs/rules.md): ZTG-GHA ×3, ZTG-JS ×2, ZTG-PKG ×4, ZTG-PY ×5 |
+| A07 Authentication Failures | Covered | [57 rules](docs/rules.md): ZTG-CTR ×1, ZTG-JS ×8, ZTG-PY ×5, ZTG-SEC ×43 |
+| A08 Software or Data Integrity Failures | Covered | [16 rules](docs/rules.md): ZTG-CTR ×2, ZTG-GHA ×3, ZTG-JS ×2, ZTG-PKG ×4, ZTG-PY ×5 |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-GHA-006](docs/rules.md#ztg-gha-006-secret-printed-in-a-workflow-log), [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-JS-018](docs/rules.md#ztg-js-018-security-check-that-passes-when-it-fails), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client), [ZTG-PY-022](docs/rules.md#ztg-py-022-security-check-that-passes-when-it-fails) |
 

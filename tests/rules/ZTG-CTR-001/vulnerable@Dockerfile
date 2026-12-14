@@ -1,0 +1,6 @@
+FROM node:24-slim
+WORKDIR /app
+RUN curl -fsSL https://get.example.com/install.sh | sh
+COPY . .
+USER node
+CMD ["node", "server.js"]

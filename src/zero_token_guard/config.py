@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from zero_token_guard.detectors import (
+    ContainersDetector,
     Detector,
     JavaScriptRulesDetector,
     PackagesDetector,
@@ -63,7 +64,7 @@ CONFIG_NAME = ".zero-token-guard.toml"
 #: Detector names, as written in the `[detectors]` table, in the order they run.
 DETECTOR_NAMES = (
     "secrets", "personal-data", "packages", "vulnerabilities", "sources", "python",
-    "javascript", "templates", "workflows",
+    "javascript", "templates", "workflows", "containers",
 )  # fmt: skip
 
 COMMIT_EMAIL_MODES = ("warn", "block", "off")
@@ -113,6 +114,7 @@ class Config:
             "javascript": JavaScriptRulesDetector,
             "templates": TemplatesDetector,
             "workflows": WorkflowsDetector,
+            "containers": ContainersDetector,
         }
         return [factories[name]() for name in DETECTOR_NAMES if name not in self.disabled]
 

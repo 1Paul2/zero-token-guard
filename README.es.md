@@ -89,7 +89,10 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     sin escapar;
   - reglas para workflows de GitHub Actions: inyección en scripts, código de un pull request
     ejecutado con secretos, acciones que pueden cambiar y secretos en logs y líneas de
-    comandos.
+    comandos;
+  - reglas para Dockerfile, Compose y Kubernetes: scripts descargados, contenedores
+    privilegiados, el socket de Docker, espacios de nombres del host y puertos de bases de
+    datos abiertos.
 - **Cero tokens cuando el código está limpio**, y un solo mensaje corto cuando hay un problema
   real.
 - **Revisión antes de cada commit** para el código que escribes o pegas tú, y un aviso cuando
@@ -231,7 +234,7 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: all 9 on
+OK    detectors: all 10 on
 OK    package registries: PyPI and npm answered
 OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
@@ -301,6 +304,7 @@ python = true
 javascript = true
 templates = true         # plantillas HTML (Jinja2, Django, EJS, Handlebars...)
 workflows = true         # workflows de GitHub Actions
+containers = true        # archivos Dockerfile, Compose y Kubernetes
 
 [personal-data]
 allow = ["me@mycompany.com", "mycompany.com"]  # direcciones o dominios que deben ser públicos

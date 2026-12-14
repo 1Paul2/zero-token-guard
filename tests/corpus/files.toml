@@ -129,7 +129,6 @@ jobs:
 cwe = "CWE-494"
 name = "Dockerfile that runs a downloaded script"
 path = "Dockerfile"
-gap = 158
 vulnerable = '''
 FROM node:24
 RUN curl http://example.com/install.sh | sh
@@ -145,7 +144,6 @@ USER node
 cwe = "CWE-250"
 name = "Compose with the Docker socket"
 path = "docker-compose.yml"
-gap = 158
 vulnerable = '''
 services:
   web:
