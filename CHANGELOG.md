@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (143 rules)
+### Checks (145 rules)
 
 - **Secrets** (44 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
@@ -48,9 +48,13 @@ The first version people can install and use (`pip install zero-token-guard`).
   Values are always masked.
 - **Personal data** (7 rules): personal email addresses, credit card numbers (Luhn-checked),
   and national ID numbers of several countries.
-- **Dependencies** (4 rules): packages that do not exist (hallucinated), very new packages,
+- **Dependencies** (6 rules): packages that do not exist (hallucinated), very new packages,
   names one typo away from a popular package, and pinned versions with known
-  vulnerabilities from the public OSV database.
+  vulnerabilities from the public OSV database, also the indirect ones of lockfiles
+  (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `poetry.lock`, `uv.lock` and
+  `Pipfile.lock`), with the dependency that brings them. Packages of a lockfile downloaded
+  over `http://` are reported too and, with medium severity, those without an integrity
+  hash.
 - **Python** (43 rules, using `ast`): SQL injection, code injection, OS command injection,
   TLS verification turned off, unsafe deserialization, debug mode left on (Django settings
   and Flask `app.run(debug=True)`), secrets in logs, tracebacks sent to the client, path

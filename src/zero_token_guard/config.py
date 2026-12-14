@@ -43,6 +43,7 @@ from typing import Any
 from zero_token_guard.detectors import (
     Detector,
     JavaScriptRulesDetector,
+    LockfileDetector,
     PackagesDetector,
     PersonalDataDetector,
     PythonRulesDetector,
@@ -59,7 +60,8 @@ CONFIG_NAME = ".zero-token-guard.toml"
 
 #: Detector names, as written in the `[detectors]` table, in the order they run.
 DETECTOR_NAMES = (
-    "secrets", "personal-data", "packages", "vulnerabilities", "python", "javascript",
+    "secrets", "personal-data", "packages", "vulnerabilities", "lockfiles", "python",
+    "javascript",
 )  # fmt: skip
 
 COMMIT_EMAIL_MODES = ("warn", "block", "off")
@@ -104,6 +106,7 @@ class Config:
             "personal-data": lambda: PersonalDataDetector(self.personal_data_allow),
             "packages": PackagesDetector,
             "vulnerabilities": VulnerabilitiesDetector,
+            "lockfiles": LockfileDetector,
             "python": PythonRulesDetector,
             "javascript": JavaScriptRulesDetector,
         }

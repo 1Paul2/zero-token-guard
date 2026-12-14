@@ -1,8 +1,9 @@
-"""Built-in detectors (secrets, personal data, packages, known vulnerabilities, Python and
-JS/TS rules)."""
+"""Built-in detectors (secrets, personal data, packages, known vulnerabilities, lockfiles,
+Python and JS/TS rules)."""
 
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.detectors.javascript.detector import JavaScriptRulesDetector
+from zero_token_guard.detectors.packages.lockfiles import LockfileDetector
 from zero_token_guard.detectors.packages.osv import VulnerabilitiesDetector
 from zero_token_guard.detectors.packages.registry import PackagesDetector
 from zero_token_guard.detectors.personal_data import PersonalDataDetector
@@ -12,6 +13,7 @@ from zero_token_guard.detectors.secrets import SecretsDetector
 __all__ = [
     "Detector",
     "JavaScriptRulesDetector",
+    "LockfileDetector",
     "PackagesDetector",
     "PersonalDataDetector",
     "PythonRulesDetector",
@@ -29,6 +31,7 @@ def default_detectors() -> list[Detector]:
         PersonalDataDetector(),
         PackagesDetector(),
         VulnerabilitiesDetector(),
+        LockfileDetector(),
         PythonRulesDetector(),
         JavaScriptRulesDetector(),
     ]

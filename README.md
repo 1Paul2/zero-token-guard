@@ -76,7 +76,7 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
     in the output;
   - hallucinated packages in `requirements.txt`, `pyproject.toml` and `package.json`, and
     pinned versions with known vulnerabilities (from the public [OSV](https://osv.dev)
-    database). `pip install`, `npm install` and similar commands are checked **before** they
+    database), also the indirect ones listed in lockfiles. `pip install`, `npm install` and similar commands are checked **before** they
     run;
   - vulnerability rules for Python and JavaScript/TypeScript, mapped to CWE and OWASP Top 10.
 - **Zero tokens when clean**, and a single short message when there is a real problem.
@@ -274,6 +274,7 @@ secrets = true
 personal-data = true
 packages = true          # uses the network: package names only
 vulnerabilities = true   # uses the network: names and pinned versions only
+lockfiles = true         # how the packages of a lockfile are downloaded
 python = true
 javascript = true
 
@@ -324,7 +325,7 @@ pairs of vulnerable and safe programs.
 | A05 Injection | Covered | [14 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7 |
 | A06 Insecure Design | Covered | [7 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×2 |
 | A07 Authentication Failures | Covered | [55 rules](docs/rules.md): ZTG-JS ×8, ZTG-PY ×5, ZTG-SEC ×42 |
-| A08 Software or Data Integrity Failures | Covered | [7 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×5 |
+| A08 Software or Data Integrity Failures | Covered | [9 rules](docs/rules.md): ZTG-JS ×2, ZTG-PKG ×2, ZTG-PY ×5 |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-JS-018](docs/rules.md#ztg-js-018-security-check-that-passes-when-it-fails), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client), [ZTG-PY-022](docs/rules.md#ztg-py-022-security-check-that-passes-when-it-fails) |
 

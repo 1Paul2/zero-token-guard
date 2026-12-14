@@ -131,7 +131,7 @@ def test_defaults(project, env):
     found = checks(project, env)
     assert found["config"].status == OK and "defaults" in found["config"].detail
     assert found["detectors"].detail == (
-        "secrets, personal-data, packages, vulnerabilities, python, javascript"
+        "secrets, personal-data, packages, vulnerabilities, lockfiles, python, javascript"
     )
     assert found["package registries"].status == OK
     assert found["vulnerability database"].status == OK

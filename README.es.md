@@ -78,7 +78,7 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     siempre enmascarados en la salida;
   - paquetes inventados en `requirements.txt`, `pyproject.toml` y `package.json`, y versiones
     fijadas con vulnerabilidades conocidas (de la base de datos pública
-    [OSV](https://osv.dev)). Los comandos como `pip install` y `npm install` se revisan
+    [OSV](https://osv.dev)), también las indirectas de los lockfiles. Los comandos como `pip install` y `npm install` se revisan
     **antes** de ejecutarse;
   - reglas de vulnerabilidades para Python y JavaScript/TypeScript, relacionadas con CWE y el
     OWASP Top 10.
@@ -284,6 +284,7 @@ secrets = true
 personal-data = true
 packages = true          # usa la red: solo nombres de paquetes
 vulnerabilities = true   # usa la red: solo nombres y versiones fijadas
+lockfiles = true         # cómo se descargan los paquetes de un lockfile
 python = true
 javascript = true
 

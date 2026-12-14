@@ -286,7 +286,9 @@ zero-token-guard scan app.py --min-severity low
 Editing `requirements.txt`, `pyproject.toml` or `package.json`, or running a command that
 installs packages, makes the hook ask PyPI, npm and OSV about those packages:
 
-- **Online, first time:** about 1 to 2 seconds for 20 to 30 packages.
+- **Online, first time:** about 1 to 2 seconds for 20 to 30 packages. A lockfile asks OSV
+  about up to 1,000 versions, in four requests at the same time: 1 to 2 seconds the first
+  time.
 - **Online, after that:** about 0.2 seconds. The answers are cached: a week for packages that
   exist, a day for missing packages and for vulnerabilities.
 - **Offline:** about 2 seconds for the first edit, while the first lookup waits for its

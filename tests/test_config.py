@@ -56,6 +56,7 @@ def test_defaults_without_a_file(tmp_path):
         "personal-data",
         "packages",
         "vulnerabilities",
+        "lockfiles",
         "python",
         "javascript",
     ]
@@ -79,6 +80,7 @@ def test_a_valid_file(tmp_path):
         "secrets",
         "personal-data",
         "vulnerabilities",
+        "lockfiles",
         "python",
     ]
     assert config.personal_data_allow == ("me@company.com", "company.com")
@@ -166,7 +168,8 @@ def test_good_settings_survive_a_bad_neighbour():
 
 
 def test_disabling_every_detector():
-    names = ["secrets", "personal-data", "packages", "vulnerabilities", "python", "javascript"]
+    names = ["secrets", "personal-data", "packages", "vulnerabilities", "lockfiles", "python"]
+    names.append("javascript")
     assert parse_config({"detectors": dict.fromkeys(names, False)}).detectors() == []
 
 
