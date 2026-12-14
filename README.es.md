@@ -76,7 +76,9 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
 - **Tres detectores incluidos**, sin herramientas externas:
   - secretos y datos personales (claves de API, tokens, contraseñas, correos personales...),
     siempre enmascarados en la salida;
-  - paquetes inventados en `requirements.txt`, `pyproject.toml` y `package.json`, y versiones
+  - paquetes inventados en `requirements.txt`, `pyproject.toml`, `package.json`, `Pipfile`,
+    `setup.py`, `setup.cfg`, scripts con metadatos en línea, `Cargo.toml`, `go.mod`, `Gemfile`
+    y `composer.json`, y versiones
     fijadas con vulnerabilidades conocidas (de la base de datos pública
     [OSV](https://osv.dev)), también las indirectas de los lockfiles. Los comandos como `pip install` y `npm install` se revisan
     **antes** de ejecutarse;
@@ -89,7 +91,8 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
 - **Instalador de un comando** (`zero-token-guard install`) que agrega el hook sin dañar tu
   configuración de Claude Code, y un comando `doctor` para revisar la instalación.
 - **Privado por diseño**: tu código nunca sale de tu máquina; solo se envían nombres de
-  paquetes (y versiones fijadas) a PyPI, npm y OSV.
+  paquetes (y versiones fijadas) a los registros públicos de paquetes (PyPI, npm,
+  crates.io, RubyGems, Packagist) y a OSV.
 - Solo la biblioteca estándar de Python, en Windows, macOS y Linux.
 
 ## Privacidad
@@ -99,9 +102,12 @@ zero-token-guard está hecho para que nunca pueda filtrar lo que protege:
 - **Tu código nunca sale de tu máquina.** Todas las revisiones se ejecutan localmente.
 - **El único tráfico de red** es el nombre (y, para las vulnerabilidades conocidas, la
   versión) de los paquetes de tus archivos de dependencias, o de un comando que los instala,
-  enviado a los registros públicos de PyPI y npm para comprobar que existen, y a la base de
-  datos pública [OSV](https://osv.dev) para buscar vulnerabilidades conocidas. Un comando que
-  usa un registro privado no se revisa, así que sus nombres no se envían. Ni contenido de
+  enviado a los registros públicos (PyPI, npm, crates.io, RubyGems y Packagist) para
+  comprobar que existen, y a la base de datos pública [OSV](https://osv.dev) para buscar
+  vulnerabilidades conocidas. Los módulos de Go solo se consultan en OSV. Un comando o un
+  archivo que usa un registro privado (un índice privado en un `Pipfile`, un `source` privado
+  en un `Gemfile`, `repositories` en un `composer.json`, una dependencia `git` o `path`) no se
+  revisa, así que sus nombres no se envían. Ni contenido de
   archivos, ni rutas, ni telemetría. Un test asegura que ninguna otra parte del código puede usar la red.
 - **Los secretos nunca se muestran completos.** El mensaje que recibe Claude contiene solo la
   ubicación y la regla (`config.py:3  ZTG-SEC-001 AWS access key (CWE-798)  ...`), nunca el

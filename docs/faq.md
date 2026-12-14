@@ -43,7 +43,8 @@ cheapest to fix.
 
 No. Every check runs on your machine. The only network traffic is the names of the packages in
 your dependency files and in the commands that install them (and their versions, when they are
-pinned), sent to PyPI, npm and the public OSV vulnerability database. No file content, no paths, no telemetry. A test makes sure
+pinned), sent to the public package registries (PyPI, npm, crates.io, RubyGems and Packagist)
+and the public OSV vulnerability database. No file content, no paths, no telemetry. A test makes sure
 no other part of the program can use the network. Details are in the README's
 [Privacy](../README.md#privacy) section.
 
@@ -214,7 +215,7 @@ The exit code is 1 when there is at least one `WARN`, so you can use it in scrip
 | `Claude Code hook` | an error about the settings file | The file is not valid JSON. Fix it (the message names it), then run `doctor` again. |
 | `config` | a setting with a wrong value | The setting keeps its default. Fix the line the warning names. |
 | `detectors` | `all turned off` | Nothing is checked. Remove `[detectors]` from the config file. |
-| `package registries` / `vulnerability database` | `did not answer` | Your machine could not reach PyPI, npm or OSV: no internet, a proxy, or a firewall. Only the package checks are skipped; everything else works offline. |
+| `package registries` / `vulnerability database` | `did not answer` | Your machine could not reach the package registries or OSV: no internet, a proxy, or a firewall. Only the package checks are skipped; everything else works offline. |
 | `commit email` | a personal address | Your commits would publish it on GitHub. Use your noreply address (the fix line shows how). |
 
 ### The hook does not run

@@ -48,7 +48,10 @@ The first version people can install and use (`pip install zero-token-guard`).
   Values are always masked.
 - **Personal data** (7 rules): personal email addresses, credit card numbers (Luhn-checked),
   and national ID numbers of several countries.
-- **Dependencies** (6 rules): packages that do not exist (hallucinated), very new packages,
+- **Dependencies** (6 rules), in `requirements.txt`, `pyproject.toml` (also `[tool.uv]`),
+  `package.json`, `Pipfile`, `setup.py`, `setup.cfg`, scripts with inline metadata
+  (PEP 723), `Cargo.toml`, `go.mod`, `Gemfile` and `composer.json`: packages that do not
+  exist (hallucinated), very new packages,
   names one typo away from a popular package, and pinned versions with known
   vulnerabilities from the public OSV database, also the indirect ones of lockfiles
   (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `poetry.lock`, `uv.lock` and
@@ -121,7 +124,8 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The message for Claude never has your code. File names are shown in one line, with line
   breaks and invisible characters escaped, so a name cannot add instructions of its own.
 - Your code never leaves your machine. The only network traffic is package names (and pinned
-  versions) sent to PyPI, npm and OSV; both detectors that use the network can be turned off.
+  versions) sent to the public registries (PyPI, npm, crates.io, RubyGems, Packagist) and
+  OSV; both detectors that use the network can be turned off.
 - Only small caches are written, in the user cache folder: hashes of findings already
   reported, the paths (inside the project) of the files changed in the session, registry and
   OSV answers, and for 5 minutes after a failed lookup, the time until
