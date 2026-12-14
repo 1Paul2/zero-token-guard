@@ -290,7 +290,7 @@ secrets = true
 personal-data = true
 packages = true          # usa la red: solo nombres de paquetes
 vulnerabilities = true   # usa la red: solo nombres y versiones fijadas
-lockfiles = true         # cómo se descargan los paquetes de un lockfile
+sources = true           # de dónde vienen los paquetes (sin red)
 python = true
 javascript = true
 

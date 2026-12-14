@@ -279,7 +279,7 @@ secrets = true
 personal-data = true
 packages = true          # uses the network: package names only
 vulnerabilities = true   # uses the network: names and pinned versions only
-lockfiles = true         # how the packages of a lockfile are downloaded
+sources = true           # where the packages come from (offline)
 python = true
 javascript = true
 

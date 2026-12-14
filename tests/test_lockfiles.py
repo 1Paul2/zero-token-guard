@@ -8,8 +8,8 @@ import pytest
 
 from conftest import FakeOsv
 from zero_token_guard.detectors import (
-    LockfileDetector,
     SourceFile,
+    SourcesDetector,
     VulnerabilitiesDetector,
     default_detectors,
 )
@@ -40,7 +40,7 @@ def check(text, name, answers):
 
 
 def downloads(text, name):
-    return [(f.rule_id, f.line) for f in LockfileDetector().scan(SourceFile(Path(name), text))]
+    return [(f.rule_id, f.line) for f in SourcesDetector().scan(SourceFile(Path(name), text))]
 
 
 # --- reading each format ----------------------------------------------------------------------
@@ -304,7 +304,7 @@ def test_the_batches_go_out_together_and_one_failure_keeps_the_others(monkeypatc
 
 def test_lockfiles_are_checked_by_default():
     names = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "uv.lock", "Pipfile.lock"]
-    for detector in (VulnerabilitiesDetector(), LockfileDetector()):
+    for detector in (VulnerabilitiesDetector(), SourcesDetector()):
         assert any(type(d) is type(detector) for d in default_detectors())
         assert all(detector.handles(Path(name)) for name in names)
 
@@ -349,7 +349,7 @@ def test_downloads_that_are_checked(entry):
 
 def test_the_message_shows_only_the_host_of_the_address():
     entry = {"version": "1.3.0", "resolved": "http://user:t0ken@npm.company.example/a.tgz"}
-    [finding] = LockfileDetector().scan(SourceFile(Path("package-lock.json"), lock(entry)))
+    [finding] = SourcesDetector().scan(SourceFile(Path("package-lock.json"), lock(entry)))
     assert finding.message.endswith("npm package left-pad 1.3.0 from npm.company.example")
     assert "t0ken" not in finding.message
 

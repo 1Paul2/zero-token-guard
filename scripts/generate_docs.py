@@ -48,7 +48,7 @@ DETECTORS = {
     "personal-data": "Personal data",
     "packages": "Dependencies",
     "vulnerabilities": "Known vulnerabilities in dependencies",
-    "lockfiles": "Downloads in lockfiles",
+    "sources": "Package sources",
     "python": "Python code",
     "javascript": "JavaScript and TypeScript code",
 }

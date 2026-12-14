@@ -886,7 +886,7 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 - **How to fix:** upgrade to a version without known vulnerabilities. See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Vulnerable_Dependency_Management_Cheat_Sheet.html).
 
 
-## Downloads in lockfiles
+## Package sources
 
 ### ZTG-PKG-005 Package downloaded without encryption
 
