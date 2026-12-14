@@ -36,11 +36,13 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (122 rules)
+### Checks (125 rules)
 
-- **Secrets** (24 rules): cloud, Git hosting, payment, AI and messaging API keys, private
+- **Secrets** (26 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, `.env` files, secrets with a
-  default value in the code and simple passwords such as `letmein`. Values are always masked.
+  default value in the code, simple passwords such as `letmein`, server secrets in variables
+  that the browser receives (`NEXT_PUBLIC_`, `VITE_`...) and Supabase `service_role` keys.
+  Values are always masked.
 - **Personal data** (7 rules): personal email addresses, credit card numbers (Luhn-checked),
   and national ID numbers of several countries.
 - **Dependencies** (4 rules): packages that do not exist (hallucinated), very new packages,
@@ -65,7 +67,7 @@ The first version people can install and use (`pip install zero-token-guard`).
   severity, session tokens without an expiry, Django sites that answer to any name, forms,
   serializers that accept every field, archives of the request read without a size limit and
   routes that change data without the login check that other routes of the file have.
-- **JavaScript and TypeScript** (44 rules): code injection, cross-site scripting, OS command
+- **JavaScript and TypeScript** (45 rules): code injection, cross-site scripting, OS command
   injection, SQL injection (template strings and `+`), TLS verification turned off, secrets
   in logs, error stacks sent to the client, path traversal, server-side request forgery,
   open redirects, passwords stored with a fast hash, session tokens (JWT) without a checked
@@ -81,7 +83,8 @@ The first version people can install and use (`pip install zero-token-guard`).
   client's name, rate limits and protections that are never used, answers of AI models
   (OpenAI, Anthropic, Google, the Vercel AI SDK, LangChain) used as SQL, commands, code or
   HTML, input that a function of the file passes to another one, input of Next.js route
-  handlers and pages (including server actions), Hono and Koa and, with medium severity,
+  handlers and pages (including server actions), Hono and Koa, AI SDKs that run in the
+  browser with the key of the server (`dangerouslyAllowBrowser`) and, with medium severity,
   session tokens without an expiry, links to addresses written by users, session tokens kept
   in localStorage, Socket.IO open to every site with credentials, messages sent with
   postMessage to any site, uploads saved with the client's name, uploads without limits and

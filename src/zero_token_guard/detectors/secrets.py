@@ -20,12 +20,19 @@ real secret there leaks the moment the file is committed or shared. They get one
 rule for the unquoted `NAME=value` lines they use, and a fix hint that fits them (keep the
 file out of git) instead of "read it from an environment variable".
 
+Some secrets are not written in the code but still reach every visitor (#168): a variable
+whose prefix (`NEXT_PUBLIC_`, `VITE_`...) copies it into the JavaScript of the browser, and a
+Supabase key whose role is `service_role`. The role is read in the middle part of the token.
+
 Values are always masked in findings.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import bisect
+import json
 import math
 import re
 from collections import Counter
@@ -196,6 +203,28 @@ def _is_simple_password(name: str, value: str, source: SourceFile) -> bool:
     return re.fullmatch(r"[\w!@$*&?+.\-]+", value) is not None and not value.startswith((".", "-"))
 
 
+def _jwt_role(token: str) -> str | None:
+    """The `role` written in the middle part of a JSON Web Token, as Supabase keys have."""
+    parts = token.split(".")
+    if len(parts) != 3:
+        return None
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except (binascii.Error, ValueError, UnicodeDecodeError):
+        return None
+    role = payload.get("role") if isinstance(payload, dict) else None
+    return role if isinstance(role, str) else None
+
+
+def _is_service_role(name: str, value: str, source: SourceFile) -> bool:
+    return _jwt_role(value) == "service_role"
+
+
+def _is_private_jwt(name: str, value: str, source: SourceFile) -> bool:
+    """A Supabase `anon` key is made to be public: row level security protects the data."""
+    return not _is_placeholder(value) and _jwt_role(value) != "anon"
+
+
 # Provider rules first: when a value matches a provider rule and a generic rule, only the
 # provider rule (more precise title and hint) is reported.
 RULES: tuple[SecretRule, ...] = (
@@ -315,11 +344,21 @@ RULES: tuple[SecretRule, ...] = (
         group=2,
         generic=True,
     ),
+    # Placed before ZTG-SEC-021, which would report the same token with medium severity.
+    _rule(
+        "ZTG-SEC-026",
+        "Supabase service role key",
+        r"\b(eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,})",
+        fix_hint="this key skips row level security: keep it on the server only, and rotate it",
+        accepts=_is_service_role,
+        words=("eyj",),
+    ),
     _rule(
         "ZTG-SEC-021",
         "JSON Web Token",
         r"\b(eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,})",
         severity=Severity.MEDIUM,
+        accepts=_is_private_jwt,
     ),
     *_rules(
         "ZTG-SEC-023",
@@ -374,6 +413,83 @@ RULES: tuple[SecretRule, ...] = (
     ),
 )
 
+PUBLIC_SECRET_RULE = register(
+    Rule(
+        rule_id="ZTG-SEC-025",
+        title="Server secret in a public variable",
+        severity=Severity.HIGH,
+        cwe="CWE-200",
+        owasp=OWASP_BY_CWE["CWE-200"],
+        fix_hint=(
+            "read it only in server code, without the public prefix, and revoke it: "
+            "the browser already received it"
+        ),
+        cheat_sheet="Secrets_Management_Cheat_Sheet",
+        detector=DETECTOR_NAME,
+    )
+)
+#: Prefixes that copy a variable into the JavaScript of the browser: Next.js, Vite, Create
+#: React App, Expo, Nuxt, Gatsby, and SvelteKit or Astro (`PUBLIC_`).
+PUBLIC_VARIABLE = re.compile(
+    r"\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY|PUBLIC)_([A-Z0-9_]+)\b"
+)
+#: Names of values that only a server may have.
+SERVER_ONLY_NAME = re.compile(
+    r"SECRET|SERVICE_?ROLE|SERVICE_KEY|PRIVATE_KEY|PASSWORD|PASSWD|ADMIN_KEY|MASTER_KEY"
+    r"|DATABASE_URL|POSTGRES_URL|MONGODB_URI"
+    r"|(?:^|_)(?:OPENAI|ANTHROPIC|CLAUDE|GEMINI|GROQ|MISTRAL|COHERE|REPLICATE|DEEPSEEK"
+    r"|PERPLEXITY|OPENROUTER|TOGETHER|FIREWORKS|ELEVENLABS|HUGGING_?FACE|HF|RESEND|SENDGRID"
+    r"|MAILGUN|POSTMARK|TWILIO)(?:_[A-Z0-9]+)*_(?:API_KEY|KEY|TOKEN)$"
+)
+#: Keys made to be public, and names about a secret that are not the secret.
+PUBLIC_BY_DESIGN = re.compile(
+    r"PUBLISHABLE|ANON|PUBLIC_KEY|SITE_KEY|CLIENT_ID"
+    r"|_(?:LENGTH|LEN|MIN|MAX|REGEX|PATTERN|POLICY|HINT|FIELD|LABEL|NAME|PATH|HEADER|ENABLED)$"
+)
+#: Files whose code goes to the browser.
+BROWSER_CODE_EXTENSIONS = frozenset(
+    {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".html"}
+)
+ENV_DEFINITION = re.compile(r"^[ \t]*(?:export[ \t]+)?([A-Za-z0-9_]+)[ \t]*=", re.MULTILINE)
+#: `'use client'` at the top of a React component: the whole file runs in the browser.
+USE_CLIENT = re.compile(r"\A(?:\s|//[^\n]*\n|/\*.*?\*/)*[\"']use client[\"']", re.DOTALL)
+SERVER_VARIABLE = re.compile(r"\b(?:process\.env|import\.meta\.env)\.([A-Z0-9_]+)\b")
+
+
+def _is_server_only(name: str) -> bool:
+    return bool(SERVER_ONLY_NAME.search(name)) and not PUBLIC_BY_DESIGN.search(name)
+
+
+def _public_secrets(source: SourceFile, env_kind: str | None) -> list[tuple[int, str]]:
+    """Positions and messages of server secrets that the browser receives: defined in an
+    environment file or read in the code with a public prefix, or read in a "use client"
+    file. Each name is reported once per file."""
+    text = source.text
+    found: dict[str, tuple[int, str]] = {}
+    title = PUBLIC_SECRET_RULE.title
+    if env_kind is not None:
+        for match in ENV_DEFINITION.finditer(text):
+            name = match.group(1)
+            public = PUBLIC_VARIABLE.fullmatch(name)
+            if public and _is_server_only(public.group(1)):
+                found.setdefault(name, (match.start(1), f"{title}: {name}"))
+        return list(found.values())
+    if source.path.suffix.casefold() not in BROWSER_CODE_EXTENSIONS:
+        return []
+    if for_development(source.path):
+        return []
+    for match in PUBLIC_VARIABLE.finditer(text):
+        if _is_server_only(match.group(1)):
+            found.setdefault(match.group(0), (match.start(), f"{title}: {match.group(0)}"))
+    if USE_CLIENT.match(text):
+        for match in SERVER_VARIABLE.finditer(text):
+            name = match.group(1)
+            if not PUBLIC_VARIABLE.fullmatch(name) and _is_server_only(name):
+                message = f'{title}: {match.group(0)} is read in a "use client" file'
+                found.setdefault(name, (match.start(), message))
+    return list(found.values())
+
+
 #: Words that mark a value as an example or a template, not a real secret.
 PLACEHOLDER_WORDS = (
     "example", "sample", "dummy", "placeholder", "changeme", "change_me", "change-me",
@@ -400,6 +516,7 @@ class SecretsDetector(Detector):
 
     # Correccion - Poll: environment files (.env, .env.local...) used to be skipped; they are
     # now scanned, with an extra rule for unquoted NAME=value lines and a fitting fix hint.
+    # Correccion - Poll: also reports server secrets that the browser receives (#168).
     def scan(self, source: SourceFile) -> list[Finding]:
         text = source.text
         line_starts = [0] + [match.end() for match in NEWLINE.finditer(text)]
@@ -437,6 +554,9 @@ class SecretsDetector(Detector):
                         fix_hint=_fix_hint(rule, env_kind),
                     )
                 )
+        for start, message in _public_secrets(source, env_kind):
+            line = bisect.bisect_right(line_starts, start)
+            findings.append(PUBLIC_SECRET_RULE.finding(source.path, line, message=message))
         findings.sort(key=lambda f: f.line)
         return findings
 

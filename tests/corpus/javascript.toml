@@ -474,7 +474,6 @@ app.use(session({
 [[case]]
 cwe = "CWE-200"
 name = "AI key used from the browser"
-gap = 168
 vulnerable = '''
 const client = new OpenAI({ apiKey: import.meta.env.VITE_OPENAI_API_KEY, dangerouslyAllowBrowser: true });
 '''

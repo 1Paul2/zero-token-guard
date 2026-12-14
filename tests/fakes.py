@@ -5,6 +5,8 @@ secret scanners quiet. Example files under tests/rules/ write `@@NAME@@` instead
 `expand` replaces it with the fake value of that name before scanning.
 """
 
+import base64
+import json
 import random
 import re
 import string
@@ -47,6 +49,21 @@ HUGGINGFACE = joined("h", "f_", rnd(34, 21))
 TELEGRAM = joined(rnd(9, 22, "123456789"), ":A", "A", rnd(33, 23))
 AZURE = joined("Account", "Key=", rnd(86, 24, B64), "==")
 JWT = joined("ey", "J", rnd(20, 25), ".ey", "J", rnd(30, 26), ".", rnd(30, 27))
+
+
+def supabase_key(role, seed):
+    """A token with the shape of a Supabase key: its middle part says the `role` (#168)."""
+
+    def part(data):
+        return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
+
+    header = part({"alg": "HS256", "typ": "JWT"})
+    claims = part({"iss": "supabase", "ref": rnd(20, seed).lower(), "role": role})
+    return joined(header, ".", claims, ".", rnd(43, seed + 1, ALNUM + "_-"))
+
+
+SUPABASE_SERVICE_ROLE = supabase_key("service_role", 45)
+SUPABASE_ANON = supabase_key("anon", 47)
 #: Formats that no rule knows yet (#167), for the known gaps of tests/corpus/.
 SUPABASE_SECRET = joined("sb", "_secret_", rnd(22, 40), "_", rnd(8, 41))
 OPENROUTER = joined("sk", "-or-v1-", rnd(64, 42, "0123456789abcdef"))
