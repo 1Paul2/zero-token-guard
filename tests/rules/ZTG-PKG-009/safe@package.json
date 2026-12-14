@@ -1,0 +1,8 @@
+{
+  "name": "shop",
+  "dependencies": {
+    "express": "^4.19.0",
+    "lodash": "^4.17.21",
+    "shared": "workspace:*"
+  }
+}

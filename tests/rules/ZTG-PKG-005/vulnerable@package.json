@@ -1,0 +1,7 @@
+{
+  "name": "shop",
+  "dependencies": {
+    "express": "^4.19.0",
+    "acme-ui": "http://downloads.acme.example/acme-ui-1.0.0.tgz"
+  }
+}

@@ -7,12 +7,8 @@ only the lockfile names their exact versions. This module reads `package-lock.js
 pnpm and the format of Yarn line by line, since only a few keys are needed.
 
 For each package it gives the version, the line, how it is downloaded and, when the file
-shows it, the dependency of the project that brings it (`via`). `osv.py` checks the versions;
-the detector below checks the downloads, without the network:
-
-- ZTG-PKG-005 A package downloaded over plain `http://`, where anyone on the way can change it.
-- ZTG-PKG-006 (medium) A package downloaded from an address without a hash to check it.
-  Packages from a private registry over HTTPS, with their hash, are fine.
+shows it, the dependency of the project that brings it (`via`). `osv.py` checks the versions,
+and `sources.py` how they are downloaded.
 """
 
 from __future__ import annotations
@@ -24,41 +20,9 @@ from collections import deque
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from zero_token_guard.detectors.base import Detector, SourceFile
+from zero_token_guard.detectors.base import SourceFile
 from zero_token_guard.detectors.packages.dependencies import NPM, PYPI, normalize_pypi
 from zero_token_guard.filters import LOCKFILE_NAMES
-from zero_token_guard.findings import Finding, Severity
-from zero_token_guard.rules import Rule, register
-
-DETECTOR_NAME = "lockfiles"
-
-PLAIN_HTTP_RULE = register(
-    Rule(
-        rule_id="ZTG-PKG-005",
-        title="Package downloaded without encryption",
-        severity=Severity.HIGH,
-        cwe="CWE-494",
-        owasp="A08",
-        fix_hint="download it over https:// and generate the lockfile again",
-        cheat_sheet="Vulnerable_Dependency_Management_Cheat_Sheet",
-        detector=DETECTOR_NAME,
-    )
-)
-NO_HASH_RULE = register(
-    Rule(
-        rule_id="ZTG-PKG-006",
-        title="Package downloaded without an integrity hash",
-        severity=Severity.MEDIUM,
-        cwe="CWE-494",
-        owasp="A08",
-        fix_hint=(
-            "install it from the registry, or generate the lockfile again so that it records "
-            "the hash of the download"
-        ),
-        cheat_sheet="Vulnerable_Dependency_Management_Cheat_Sheet",
-        detector=DETECTOR_NAME,
-    )
-)
 
 
 @dataclass(frozen=True)
@@ -394,34 +358,3 @@ def _from_pipfile_lock(source: SourceFile) -> list[Locked]:
                 )  # fmt: skip
             )
     return found
-
-
-# --- the detector -----------------------------------------------------------------------------
-
-
-class LockfileDetector(Detector):
-    """How the packages of a lockfile are downloaded. Works offline."""
-
-    name = DETECTOR_NAME
-    reads_large_lockfiles = True
-
-    def handles(self, path) -> bool:
-        return is_lockfile(path.name)
-
-    def scan(self, source: SourceFile) -> list[Finding]:
-        findings = []
-        for package in locked_packages(source):
-            where = f"{package.ecosystem} package {package.name} {package.version}"
-            if package.url.startswith("http://"):
-                message = f"{PLAIN_HTTP_RULE.title}: {where} from {_host(package.url)}"
-                findings.append(PLAIN_HTTP_RULE.finding(source.path, package.line, message))
-            elif not package.hashed:
-                message = f"{NO_HASH_RULE.title}: {where} from {_host(package.url)}"
-                findings.append(NO_HASH_RULE.finding(source.path, package.line, message))
-        return findings
-
-
-def _host(url: str) -> str:
-    """Only the host of the address: the rest can hold a token of a private registry."""
-    host = url.split("://", 1)[-1].split("/", 1)[0]
-    return host.rsplit("@", 1)[-1] or "an address"

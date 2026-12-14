@@ -43,11 +43,11 @@ from typing import Any
 from zero_token_guard.detectors import (
     Detector,
     JavaScriptRulesDetector,
-    LockfileDetector,
     PackagesDetector,
     PersonalDataDetector,
     PythonRulesDetector,
     SecretsDetector,
+    SourcesDetector,
     VulnerabilitiesDetector,
 )
 from zero_token_guard.filters import DEFAULT_MAX_BYTES
@@ -60,7 +60,7 @@ CONFIG_NAME = ".zero-token-guard.toml"
 
 #: Detector names, as written in the `[detectors]` table, in the order they run.
 DETECTOR_NAMES = (
-    "secrets", "personal-data", "packages", "vulnerabilities", "lockfiles", "python",
+    "secrets", "personal-data", "packages", "vulnerabilities", "sources", "python",
     "javascript",
 )  # fmt: skip
 
@@ -106,7 +106,7 @@ class Config:
             "personal-data": lambda: PersonalDataDetector(self.personal_data_allow),
             "packages": PackagesDetector,
             "vulnerabilities": VulnerabilitiesDetector,
-            "lockfiles": LockfileDetector,
+            "sources": SourcesDetector,
             "python": PythonRulesDetector,
             "javascript": JavaScriptRulesDetector,
         }

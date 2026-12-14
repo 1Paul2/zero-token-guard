@@ -4,4 +4,4 @@ uvicorn[standard]>=0.30  # server
 -r requirements-dev.txt
 --index-url https://pypi.org/simple
 ./libs/local-package
-git+https://github.com/org/repo.git
+git+https://github.com/org/repo.git@4f3c2a1b9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a

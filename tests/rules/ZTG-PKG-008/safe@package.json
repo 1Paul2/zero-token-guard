@@ -1,0 +1,7 @@
+{
+  "name": "shop",
+  "dependencies": {
+    "express": "^4.19.0",
+    "payments-sdk": "github:acme/payments-sdk#4f3c2a1b9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a"
+  }
+}
