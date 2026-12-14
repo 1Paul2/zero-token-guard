@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (173 rules)
+### Checks (176 rules)
 
 - **Secrets** (45 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
@@ -128,6 +128,11 @@ The first version people can install and use (`pip install zero-token-guard`).
   migrations of the folder), row level security turned off, and policies that let anyone
   insert, update or delete any row. With medium severity: every right given to `anon`, and
   `security definer` functions without a fixed `search_path`.
+- **Firebase security rules** (3 rules), in `firestore.rules`, `storage.rules` and
+  `database.rules.json`: data that anyone can change (`allow write: if true`, `".write":
+  true`) or the whole database readable by anyone, and the "test mode" of the console, which
+  opens everything until a date. With medium severity: any signed-in user can change the
+  whole database. Public reads of Cloud Storage files are not reported.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
   measured with 144 pairs of programs in [docs/detection.md](docs/detection.md). Together they

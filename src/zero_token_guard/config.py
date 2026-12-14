@@ -43,6 +43,7 @@ from typing import Any
 from zero_token_guard.detectors import (
     ContainersDetector,
     Detector,
+    FirebaseDetector,
     JavaScriptRulesDetector,
     PackagesDetector,
     PersonalDataDetector,
@@ -65,7 +66,7 @@ CONFIG_NAME = ".zero-token-guard.toml"
 #: Detector names, as written in the `[detectors]` table, in the order they run.
 DETECTOR_NAMES = (
     "secrets", "personal-data", "packages", "vulnerabilities", "sources", "python",
-    "javascript", "templates", "workflows", "containers", "supabase",
+    "javascript", "templates", "workflows", "containers", "supabase", "firebase",
 )  # fmt: skip
 
 COMMIT_EMAIL_MODES = ("warn", "block", "off")
@@ -117,6 +118,7 @@ class Config:
             "workflows": WorkflowsDetector,
             "containers": ContainersDetector,
             "supabase": SupabaseDetector,
+            "firebase": FirebaseDetector,
         }
         return [factories[name]() for name in DETECTOR_NAMES if name not in self.disabled]
 

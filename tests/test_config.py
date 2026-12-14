@@ -63,6 +63,7 @@ def test_defaults_without_a_file(tmp_path):
         "workflows",
         "containers",
         "supabase",
+        "firebase",
     ]
     assert (config.min_severity, config.max_findings, config.time_budget) == (Severity.HIGH, 5, 5.0)
     assert (config.repeat_limit, config.max_file_size, config.commit_email_mode) == (
@@ -90,6 +91,7 @@ def test_a_valid_file(tmp_path):
         "workflows",
         "containers",
         "supabase",
+        "firebase",
     ]
     assert config.personal_data_allow == ("me@company.com", "company.com")
     assert (config.commit_email_mode, config.commit_email_allow) == ("block", ("me@company.com",))
@@ -177,7 +179,7 @@ def test_good_settings_survive_a_bad_neighbour():
 
 def test_disabling_every_detector():
     names = ["secrets", "personal-data", "packages", "vulnerabilities", "sources", "python"]
-    names += ["javascript", "templates", "workflows", "containers", "supabase"]
+    names += ["javascript", "templates", "workflows", "containers", "supabase", "firebase"]
     assert parse_config({"detectors": dict.fromkeys(names, False)}).detectors() == []
 
 
