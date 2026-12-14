@@ -80,7 +80,9 @@ The first version people can install and use (`pip install zero-token-guard`).
   severity, session tokens without an expiry, Django sites that answer to any name, forms,
   serializers that accept every field, archives of the request read without a size limit and
   routes that change data without the login check that other routes of the file have.
-- **JavaScript and TypeScript** (45 rules): code injection, cross-site scripting, OS command
+- **JavaScript and TypeScript** (45 rules), also in the scripts of `.vue`, `.svelte`,
+  `.astro` and `.html` files, where `v-html`, `{@html}` and `set:html` count as HTML
+  insertions: code injection, cross-site scripting, OS command
   injection, SQL injection (template strings and `+`), TLS verification turned off, secrets
   in logs, error stacks sent to the client, path traversal, server-side request forgery,
   open redirects, passwords stored with a fast hash, session tokens (JWT) without a checked

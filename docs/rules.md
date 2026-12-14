@@ -1540,10 +1540,10 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 - **Severity:** high
 - **CWE:** [CWE-95](https://cwe.mitre.org/data/definitions/95.html)
 - **OWASP Top 10:2025:** [A05:2025 Injection](https://owasp.org/Top10/2025/A05_2025-Injection/)
-- **Vulnerable example** ([`tests/rules/ZTG-JS-001/vulnerable-function.ts`](../tests/rules/ZTG-JS-001/vulnerable-function.ts)):
+- **Vulnerable example** ([`tests/rules/ZTG-JS-001/vulnerable-component.vue`](../tests/rules/ZTG-JS-001/vulnerable-component.vue)):
 
-  ```typescript
-  return new Function("data", body);
+  ```text
+  const result = eval(props.formula);
   ```
 
 - **How to fix:** parse data with JSON.parse or map the input to allowed functions; never run strings. See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html).
@@ -1553,10 +1553,10 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 - **Severity:** high
 - **CWE:** [CWE-79](https://cwe.mitre.org/data/definitions/79.html)
 - **OWASP Top 10:2025:** [A05:2025 Injection](https://owasp.org/Top10/2025/A05_2025-Injection/)
-- **Vulnerable example** ([`tests/rules/ZTG-JS-002/vulnerable-express.js`](../tests/rules/ZTG-JS-002/vulnerable-express.js)):
+- **Vulnerable example** ([`tests/rules/ZTG-JS-002/vulnerable-component.svelte`](../tests/rules/ZTG-JS-002/vulnerable-component.svelte)):
 
-  ```javascript
-  res.send(`<h1>Hi ${req.query.name}</h1>`);
+  ```text
+  {@html comment.text}
   ```
 
 - **How to fix:** set textContent instead, or sanitize with DOMPurify.sanitize() before inserting HTML. See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html).

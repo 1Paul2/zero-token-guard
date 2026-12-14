@@ -81,7 +81,8 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
     database), also the indirect ones listed in lockfiles, and install scripts that download
     and run code. `pip install`, `npm install` and similar commands are checked **before**
     they run;
-  - vulnerability rules for Python and JavaScript/TypeScript, mapped to CWE and OWASP Top 10.
+  - vulnerability rules for Python and JavaScript/TypeScript (also inside `.vue`, `.svelte`,
+    `.astro` and `.html` files), mapped to CWE and OWASP Top 10.
 - **Zero tokens when clean**, and a single short message when there is a real problem.
 - **Pre-commit check** for code you write or paste yourself, plus a warning when your commits
   would publish a personal email address.

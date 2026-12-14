@@ -23,6 +23,7 @@ from zero_token_guard.detectors.javascript import (
     system,
     web,
 )
+from zero_token_guard.detectors.javascript.embedded import EMBEDDED_EXTENSIONS, code_of
 from zero_token_guard.detectors.javascript.helpers import helpers
 from zero_token_guard.detectors.javascript.lexer import tokenize
 from zero_token_guard.detectors.javascript.request import MODEL_INPUT, carries_input, input_names
@@ -36,11 +37,18 @@ FAMILIES = (injection, sql, objects, web, redirects, auth, access, crypto, leaks
 
 class JavaScriptRulesDetector(Detector):
     name = DETECTOR_NAME
-    extensions = JS_EXTENSIONS
+    extensions = JS_EXTENSIONS | EMBEDDED_EXTENSIONS
 
+    # Correccion - Poll: also reads the scripts of .vue, .svelte, .astro and .html files (#154)
     def scan(self, source: SourceFile) -> list[Finding]:
-        views = Views.of(source.text, tokenize(source.text), source.path)
-        line_starts = [0] + [m.end() for m in re.finditer("\n", source.text)]
+        text = source.text
+        suffix = source.path.suffix.casefold()
+        if suffix in EMBEDDED_EXTENSIONS:
+            text = code_of(text, suffix)
+            if not text.strip():
+                return []
+        views = Views.of(text, tokenize(text), source.path)
+        line_starts = [0] + [m.end() for m in re.finditer("\n", text)]
         findings: list[Finding] = []
         for family in FAMILIES:
             for rule, offset in family.find(views):
