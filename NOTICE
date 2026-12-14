@@ -14,6 +14,11 @@ If a pattern or text is ever adapted from one of them, its license notice is add
 - slopcheck, MIT License.
   Inspiration for the hallucinated package detector.
 
+- zizmor (https://github.com/zizmorcore/zizmor), MIT License.
+  Its list of audits (https://docs.zizmor.sh/audits/) gave ideas for the GitHub Actions
+  rules (ZTG-GHA-*). The rules, and the YAML reader they use, were written for this
+  project from GitHub's documentation; no zizmor code was copied or adapted.
+
 - OpenSSF "Security-Focused Guide for AI Code Assistant Instructions"
   (https://best.openssf.org/Security-Focused-Guide-for-AI-Code-Assistant-Instructions).
   by the OpenSSF Best Practices and AI/ML Working Groups, licensed under the Creative

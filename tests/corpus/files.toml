@@ -81,7 +81,6 @@ safe = '''
 cwe = "CWE-78"
 name = "GitHub Actions, title of a pull request in run"
 path = ".github/workflows/ci.yml"
-gap = 157
 vulnerable = '''
 on: pull_request
 jobs:
@@ -105,7 +104,6 @@ jobs:
 cwe = "CWE-829"
 name = "GitHub Actions, code of a fork with secrets"
 path = ".github/workflows/ci.yml"
-gap = 157
 vulnerable = '''
 on: pull_request_target
 jobs:

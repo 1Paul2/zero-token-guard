@@ -50,6 +50,7 @@ from zero_token_guard.detectors import (
     SourcesDetector,
     TemplatesDetector,
     VulnerabilitiesDetector,
+    WorkflowsDetector,
 )
 from zero_token_guard.filters import DEFAULT_MAX_BYTES
 from zero_token_guard.findings import DEFAULT_MIN_SEVERITY, Severity
@@ -62,7 +63,7 @@ CONFIG_NAME = ".zero-token-guard.toml"
 #: Detector names, as written in the `[detectors]` table, in the order they run.
 DETECTOR_NAMES = (
     "secrets", "personal-data", "packages", "vulnerabilities", "sources", "python",
-    "javascript", "templates",
+    "javascript", "templates", "workflows",
 )  # fmt: skip
 
 COMMIT_EMAIL_MODES = ("warn", "block", "off")
@@ -111,6 +112,7 @@ class Config:
             "python": PythonRulesDetector,
             "javascript": JavaScriptRulesDetector,
             "templates": TemplatesDetector,
+            "workflows": WorkflowsDetector,
         }
         return [factories[name]() for name in DETECTOR_NAMES if name not in self.disabled]
 

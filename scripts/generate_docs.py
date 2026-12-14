@@ -52,14 +52,21 @@ DETECTORS = {
     "python": "Python code",
     "javascript": "JavaScript and TypeScript code",
     "templates": "HTML templates",
+    "workflows": "GitHub Actions workflows",
 }
-FENCES = {".py": "python", ".js": "javascript", ".ts": "typescript", ".json": "json"}
+FENCES = {
+    ".py": "python", ".js": "javascript", ".ts": "typescript", ".json": "json",
+    ".yml": "yaml", ".yaml": "yaml",
+}  # fmt: skip
 PLACEHOLDER = re.compile(r"@@([A-Z0-9_]+)@@")
 
 
+# Correccion - Poll: a "+" after the "@" stands for a folder separator (#157)
 def scanned_name(path: Path) -> str:
-    """`vulnerable@package.json` is scanned as `package.json` (see tests/rules/README.md)."""
-    return path.name.split("@", 1)[1] if "@" in path.name else path.name
+    """`vulnerable@package.json` is scanned as `package.json`, and
+    `vulnerable@.github+workflows+ci.yml` as `.github/workflows/ci.yml` (see
+    tests/rules/README.md)."""
+    return path.name.split("@", 1)[1].replace("+", "/") if "@" in path.name else path.name
 
 
 def flagged_line(rule: Rule) -> tuple[Path, str] | None:

@@ -28,9 +28,12 @@ def examples(kind):
     ]
 
 
+# Correccion - Poll: a "+" after the "@" stands for a folder separator (#157)
 def scanned_name(path):
-    """`vulnerable@package.json` is scanned as `package.json`; other files by their name."""
-    return path.name.split("@", 1)[1] if "@" in path.name else path.name
+    """`vulnerable@package.json` is scanned as `package.json`, and
+    `vulnerable@.github+workflows+ci.yml` as `.github/workflows/ci.yml`; other files by their
+    name."""
+    return path.name.split("@", 1)[1].replace("+", "/") if "@" in path.name else path.name
 
 
 def scan(path):

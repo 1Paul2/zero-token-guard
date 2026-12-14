@@ -1,0 +1,8 @@
+name: Deploy
+on: workflow_dispatch
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Debug the settings
+        run: echo "Deploying with ${{ secrets.DEPLOY_TOKEN }}"

@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (151 rules)
+### Checks (158 rules)
 
 - **Secrets** (44 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
@@ -111,6 +111,12 @@ The first version people can install and use (`pip install zero-token-guard`).
   (`{{{ }}}`), EJS (`<%- %>`), Blade (`{!! !!}`) and ERB (`raw`, `html_safe`). HTML prepared by
   the application (`body_html`, `help_text`, Markdown output, the body of a layout) has
   medium severity.
+- **GitHub Actions workflows** (7 rules, with a small YAML reader written for the project):
+  titles, bodies, branch names and comments put with `${{ }}` into `run:` or
+  `github-script`, `pull_request_target` and `workflow_run` that check out the code of the
+  pull request, third-party actions used from a branch, and secrets printed in the log. With
+  medium severity: `permissions: write-all`, actions used from a tag, and secrets put on a
+  command line.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
   measured with 144 pairs of programs in [docs/detection.md](docs/detection.md). Together they
