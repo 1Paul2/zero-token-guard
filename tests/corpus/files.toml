@@ -7,7 +7,6 @@ path = "file.txt"
 cwe = "CWE-95"
 name = "Vue component"
 path = "App.vue"
-gap = 154
 vulnerable = '''
 <template><p>{{ result }}</p></template>
 <script setup>
@@ -26,7 +25,6 @@ defineProps(['code']);
 cwe = "CWE-79"
 name = "Svelte {@html}"
 path = "Comment.svelte"
-gap = 154
 vulnerable = '''
 <script>export let comment;</script>
 {@html comment}
@@ -40,7 +38,6 @@ safe = '''
 cwe = "CWE-79"
 name = "script in an HTML page"
 path = "index.html"
-gap = 154
 vulnerable = '''
 <body>
 <p id="name"></p>

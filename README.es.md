@@ -83,8 +83,8 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     [OSV](https://osv.dev)), también las indirectas de los lockfiles, y scripts de
     instalación que descargan y ejecutan código. Los comandos como `pip install` y
     `npm install` se revisan **antes** de ejecutarse;
-  - reglas de vulnerabilidades para Python y JavaScript/TypeScript, relacionadas con CWE y el
-    OWASP Top 10.
+  - reglas de vulnerabilidades para Python y JavaScript/TypeScript (también dentro de
+    archivos `.vue`, `.svelte`, `.astro` y `.html`), relacionadas con CWE y el OWASP Top 10.
 - **Cero tokens cuando el código está limpio**, y un solo mensaje corto cuando hay un problema
   real.
 - **Revisión antes de cada commit** para el código que escribes o pegas tú, y un aviso cuando
