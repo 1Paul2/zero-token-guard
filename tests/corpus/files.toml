@@ -176,7 +176,6 @@ create policy "own profile" on public.profiles for select using (auth.uid() = id
 cwe = "CWE-862"
 name = "Firestore rules open to everyone"
 path = "firestore.rules"
-gap = 160
 vulnerable = '''
 service cloud.firestore {
   match /databases/{database}/documents {
