@@ -52,6 +52,7 @@ OWASP_BY_CWE: dict[str, str] = {
     "CWE-352": "A01",  # cross-site request forgery
     "CWE-359": "A01",  # exposure of private personal information
     "CWE-377": "A01",  # insecure temporary file
+    "CWE-427": "A03",  # uncontrolled search path (dependency confusion)
     "CWE-434": "A06",  # upload of dangerous files
     "CWE-489": "A02",  # active debug code
     "CWE-494": "A08",  # download of code without an integrity check

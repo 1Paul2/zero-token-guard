@@ -1,0 +1,2 @@
+fastapi==0.115.0
+payments-sdk @ git+https://github.com/acme/payments-sdk.git@main
