@@ -1,0 +1,13 @@
+name: Triage
+on:
+  issues:
+    types: [opened]
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the title
+        run: |
+          if [[ "${{ github.event.issue.title }}" == *"bug"* ]]; then
+            echo "is-bug=true" >> "$GITHUB_OUTPUT"
+          fi

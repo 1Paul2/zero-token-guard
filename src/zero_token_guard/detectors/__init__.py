@@ -1,5 +1,5 @@
 """Built-in detectors (secrets, personal data, packages, known vulnerabilities, package
-sources, Python and JS/TS rules, HTML templates)."""
+sources, Python and JS/TS rules, HTML templates, GitHub Actions workflows)."""
 
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.detectors.javascript.detector import JavaScriptRulesDetector
@@ -10,6 +10,7 @@ from zero_token_guard.detectors.personal_data import PersonalDataDetector
 from zero_token_guard.detectors.python.detector import PythonRulesDetector
 from zero_token_guard.detectors.secrets import SecretsDetector
 from zero_token_guard.detectors.templates import TemplatesDetector
+from zero_token_guard.detectors.workflows import WorkflowsDetector
 
 __all__ = [
     "Detector",
@@ -22,6 +23,7 @@ __all__ = [
     "TemplatesDetector",
     "SourceFile",
     "VulnerabilitiesDetector",
+    "WorkflowsDetector",
     "default_detectors",
 ]
 
@@ -37,4 +39,5 @@ def default_detectors() -> list[Detector]:
         PythonRulesDetector(),
         JavaScriptRulesDetector(),
         TemplatesDetector(),
+        WorkflowsDetector(),
     ]
