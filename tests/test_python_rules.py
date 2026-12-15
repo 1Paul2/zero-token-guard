@@ -1874,3 +1874,13 @@ def test_fields_read_with_brackets_are_input():
     )
     assert ids(code.replace("{0}", "data['url']")) == ["ZTG-PY-010"]
     assert ids(code.replace("{0}", "SITES[data['site']]")) == []
+
+
+def test_the_message_names_the_caller_when_it_is_written_first():
+    code = (
+        "from flask import request\ndef read():\n    return load(request.args['name'])\n"
+        "def load(path):\n    return open(path).read()\n"
+    )
+    (finding,) = PythonRulesDetector().scan(SourceFile(Path("app.py"), code))
+    assert finding.line == 5
+    assert "read() passes to load()" in finding.message

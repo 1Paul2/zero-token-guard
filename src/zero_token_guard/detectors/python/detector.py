@@ -58,12 +58,14 @@ class _Visitor(ast.NodeVisitor):
         #: Functions of the file that got input in a call, to check again.
         self.pending: dict[int, Function] = {}
 
+    # Correccion - Poll: el mensaje nombra la funcion que pasa la entrada, aunque este antes (#207)
     def _visit_function(self, node: ast.AST) -> None:
         scope = Scope(function=node)
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             classes = self.context.class_definitions
             scope.inputs = request_parameters(node, self.context.modules, classes)
-            scope.inputs |= self.context.helper_inputs.get(id(node), set())
+            if self.context.helper is not None:
+                scope.inputs |= self.context.helper_inputs.get(id(node), set())
             if scope.inputs:
                 scope.safe_fields = safe_fields(node, classes)
             for check in DEFINITION_CHECKS:
