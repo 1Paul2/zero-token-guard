@@ -150,7 +150,8 @@ The first version people can install and use (`pip install zero-token-guard`).
 - **Agent settings** (5 rules), in `.claude/settings.json`, the MCP server lists (`.mcp.json`,
   `.cursor/mcp.json`, `.vscode/mcp.json`) and `.vscode/tasks.json`: hooks, servers and tasks
   that download code and run it, an API address that is not the official one, MCP servers that
-  start without asking or are reached over `http://`, and permission to run any command.
+  start without asking or are reached over `http://`, and permission to run any command. The
+  packages that those lists start with `npx -y` and `uvx` go through the package checks.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
   measured with 144 pairs of programs in [docs/detection.md](docs/detection.md). Together they

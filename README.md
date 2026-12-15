@@ -76,7 +76,8 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
     in the output;
   - hallucinated packages in `requirements.txt`, `pyproject.toml`, `package.json`, `Pipfile`,
     `setup.py`, `setup.cfg`, scripts with inline metadata, `Cargo.toml`, `go.mod`, `Gemfile`,
-    `composer.json` and the `!pip install` lines of notebooks, and
+    `composer.json`, the `!pip install` lines of notebooks and the packages that MCP server
+    lists start with `npx` and `uvx`, and
     pinned versions with known vulnerabilities (from the public [OSV](https://osv.dev)
     database), also the indirect ones listed in lockfiles, and install scripts that download
     and run code. `pip install`, `npm install` and similar commands are checked **before**
@@ -116,7 +117,8 @@ zero-token-guard is built so that it can never leak what it protects:
 
 - **Your code never leaves your machine.** Every check runs locally.
 - **The only network traffic** is the name (and, for known-vulnerability checks, the version)
-  of the packages listed in your dependency files, or in a command that installs them, sent to
+  of the packages listed in your dependency files, in your MCP server lists (`npx`, `uvx`), or
+  in a command that installs them, sent to
   the public registries (PyPI, npm, crates.io, RubyGems and Packagist) to check that they
   exist, and to the public [OSV](https://osv.dev) database to look up known vulnerabilities.
   Go modules are only looked up in OSV. A command or a file that uses a private registry

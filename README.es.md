@@ -78,7 +78,8 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     siempre enmascarados en la salida;
   - paquetes inventados en `requirements.txt`, `pyproject.toml`, `package.json`, `Pipfile`,
     `setup.py`, `setup.cfg`, scripts con metadatos en línea, `Cargo.toml`, `go.mod`, `Gemfile`,
-    `composer.json` y las líneas `!pip install` de los notebooks, y versiones
+    `composer.json`, las líneas `!pip install` de los notebooks y los paquetes que las listas de
+    servidores MCP arrancan con `npx` y `uvx`, y versiones
     fijadas con vulnerabilidades conocidas (de la base de datos pública
     [OSV](https://osv.dev)), también las indirectas de los lockfiles, y scripts de
     instalación que descargan y ejecutan código. Los comandos como `pip install` y
@@ -123,7 +124,8 @@ zero-token-guard está hecho para que nunca pueda filtrar lo que protege:
 
 - **Tu código nunca sale de tu máquina.** Todas las revisiones se ejecutan localmente.
 - **El único tráfico de red** es el nombre (y, para las vulnerabilidades conocidas, la
-  versión) de los paquetes de tus archivos de dependencias, o de un comando que los instala,
+  versión) de los paquetes de tus archivos de dependencias, de tus listas de servidores MCP
+  (`npx`, `uvx`) o de un comando que los instala,
   enviado a los registros públicos (PyPI, npm, crates.io, RubyGems y Packagist) para
   comprobar que existen, y a la base de datos pública [OSV](https://osv.dev) para buscar
   vulnerabilidades conocidas. Los módulos de Go solo se consultan en OSV. Un comando o un

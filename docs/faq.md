@@ -42,8 +42,8 @@ cheapest to fix.
 ### Does it send my code anywhere?
 
 No. Every check runs on your machine. The only network traffic is the names of the packages in
-your dependency files and in the commands that install them (and their versions, when they are
-pinned), sent to the public package registries (PyPI, npm, crates.io, RubyGems and Packagist)
+your dependency files, in your MCP server lists (`npx`, `uvx`) and in the commands that install
+them (and their versions, when they are pinned), sent to the public package registries (PyPI, npm, crates.io, RubyGems and Packagist)
 and the public OSV vulnerability database. No file content, no paths, no telemetry. A test makes sure
 no other part of the program can use the network. Details are in the README's
 [Privacy](../README.md#privacy) section.

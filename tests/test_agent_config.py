@@ -7,6 +7,13 @@ import pytest
 
 from zero_token_guard.detectors import AgentConfigDetector, SecretsDetector, SourceFile
 from zero_token_guard.detectors.agent_config import kind_of, load_jsonc
+from zero_token_guard.detectors.packages.dependencies import (
+    NPM,
+    PYPI,
+    dependencies,
+    mcp_installs,
+)
+from zero_token_guard.detectors.packages.osv import pinned_dependencies
 
 SETTINGS = ".claude/settings.json"
 
@@ -239,3 +246,71 @@ def test_secrets_in_the_env_of_a_server():
     )
     findings = SecretsDetector().scan(SourceFile(Path(".mcp.json"), text))
     assert [f.rule_id for f in findings] == ["ZTG-SEC-020"]
+
+
+def started(tmp_path, *servers, name=".mcp.json"):
+    """(ecosystem, name, version) of the packages that a list with these servers starts."""
+    path = tmp_path / name
+    path.parent.mkdir(exist_ok=True)
+    text = json.dumps({"mcpServers": {f"s{n}": s for n, s in enumerate(servers)}}, indent=2)
+    found = mcp_installs(SourceFile(path, text))
+    return [(wanted.ecosystem, wanted.name, wanted.version) for wanted, _ in found]
+
+
+FILES = "@modelcontextprotocol/server-filesystem"
+
+
+@pytest.mark.parametrize(
+    "command, args, package",
+    [
+        ("npx", ["-y", f"{FILES}@2025.1.14", "."], (NPM, FILES, "2025.1.14")),
+        ("npx", ["-y", "mcp-remote", "https://mcp.example.com"], (NPM, "mcp-remote", None)),
+        ("pnpm", ["dlx", "@scope/server"], (NPM, "@scope/server", None)),
+        ("uvx", ["mcp-server-fetch"], (PYPI, "mcp-server-fetch", None)),
+        ("uvx", ["--from", "mcp-server-git==0.6.2", "git"], (PYPI, "mcp-server-git", "0.6.2")),
+    ],
+)
+def test_started_packages(tmp_path, command, args, package):
+    assert started(tmp_path, {"command": command, "args": args}) == [package]
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        {"command": "npx", "args": ["--registry", "https://npm.example.com", "server"]},
+        {"command": "npx", "args": ["--package=server", "--registry=https://npm.example.com", "x"]},
+        {"command": "npx", "args": ["server"], "env": {"NPM_CONFIG_REGISTRY": "https://n.example"}},
+        {"command": "uvx", "args": ["--index-url", "https://pypi.example.com/simple", "server"]},
+        {"command": "uvx", "args": ["server"], "env": {"UV_INDEX_URL": "https://p.example/simple"}},
+        {"command": "uvx", "args": ["git+https://github.com/example/server"]},
+        {"command": "npx", "args": ["./local-server"]},
+        {"command": "node", "args": ["server.js"]},
+        {"command": "docker", "args": ["run", "-i", "--rm", "ghcr.io/example/server"]},
+        {"url": "https://mcp.example.com/mcp"},
+    ],
+)
+def test_names_that_are_never_sent(tmp_path, server):
+    assert started(tmp_path, server) == []
+
+
+def test_a_private_registry_of_the_project(tmp_path):
+    server = {"command": "npx", "args": ["-y", "server"]}
+    assert started(tmp_path, server, name=".cursor/mcp.json") == [(NPM, "server", None)]
+    (tmp_path / ".npmrc").write_text("registry=https://npm.example.com\n")
+    assert started(tmp_path, server, name=".cursor/mcp.json") == []
+
+
+def test_packages_of_a_server_list(tmp_path):
+    text = (
+        '{"mcpServers": {\n'
+        f'  "fs": {{"command": "npx", "args": ["-y", "{FILES}@2025.1.14"]}},\n'
+        '  "fetch": {"command": "uvx", "args": ["mcp-server-fetch==0.6.2"]}\n'
+        "}}\n"
+    )
+    source = SourceFile(tmp_path / ".mcp.json", text)
+    assert [(d.ecosystem, d.name, d.line) for d in dependencies(source)] == [
+        (NPM, FILES, 2),
+        (PYPI, "mcp-server-fetch", 3),
+    ]
+    pins = [(p.name, p.version, p.line) for p in pinned_dependencies(source)]
+    assert pins == [(FILES, "2025.1.14", 2), ("mcp-server-fetch", "0.6.2", 3)]

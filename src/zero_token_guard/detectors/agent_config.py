@@ -18,7 +18,8 @@ Files read: `.claude/settings.json` and `settings.local.json`; the MCP server li
 - ZTG-AGT-004 The agent may run any command without asking (`bypassPermissions`, `Bash(*)`).
 - ZTG-AGT-005 An MCP server reached over plain `http://`, except on the same machine.
 
-Secrets in the `env` of an MCP server are reported by the secrets detector.
+Secrets in the `env` of an MCP server are reported by the secrets detector, and the packages
+that `npx -y` and `uvx` start are checked by the package detectors.
 """
 
 from __future__ import annotations
