@@ -28,7 +28,11 @@ from zero_token_guard.detectors.python import (
 )
 from zero_token_guard.detectors.python.context import Context, Scope
 from zero_token_guard.detectors.python.nodes import imported_modules, name_of, owner_of
-from zero_token_guard.detectors.python.routes import request_parameters, safe_fields
+from zero_token_guard.detectors.python.routes import (
+    request_parameters,
+    safe_fields,
+    tool_parameters,
+)
 from zero_token_guard.detectors.python.rule import DETECTOR_NAME
 from zero_token_guard.findings import Finding
 
@@ -58,12 +62,17 @@ class _Visitor(ast.NodeVisitor):
         #: Functions of the file that got input in a call, to check again.
         self.pending: dict[int, Function] = {}
 
+    # Correccion - Poll: el mensaje nombra la funcion que pasa la entrada, aunque este antes (#207)
+    # Correccion - Poll: los argumentos de las herramientas de un modelo son entrada (#207)
     def _visit_function(self, node: ast.AST) -> None:
         scope = Scope(function=node)
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             classes = self.context.class_definitions
             scope.inputs = request_parameters(node, self.context.modules, classes)
-            scope.inputs |= self.context.helper_inputs.get(id(node), set())
+            scope.tool_inputs = tool_parameters(node, self.context.modules, classes)
+            scope.inputs |= scope.tool_inputs
+            if self.context.helper is not None:
+                scope.inputs |= self.context.helper_inputs.get(id(node), set())
             if scope.inputs:
                 scope.safe_fields = safe_fields(node, classes)
             for check in DEFINITION_CHECKS:

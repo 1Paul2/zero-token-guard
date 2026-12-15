@@ -3,6 +3,8 @@
 - Flask and others: the ones in the address, `@app.route("/files/<name>")`.
 - FastAPI: every parameter (query, body, form) except the ones that the program fills, such as
   `Depends(...)`. The fields of a pydantic model (`body.url`) are input too.
+- Functions that an AI model can call, such as the tools of an MCP server (#207): the model
+  writes the arguments, and it may be repeating the text of a web page or an email.
 
 Values that cannot carry an attack (`int`, `bool`, `Literal`, an `Enum`...) are left out.
 """
@@ -13,7 +15,7 @@ import ast
 import re
 from collections.abc import Iterator
 
-from zero_token_guard.detectors.python.nodes import keyword_value, name_of
+from zero_token_guard.detectors.python.nodes import keyword_value, name_of, owner_of
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 
@@ -30,6 +32,20 @@ FASTAPI_OBJECTS = frozenset(
 )
 DEPENDENCIES = frozenset({"Depends", "Security"})
 VALIDATORS = frozenset({"field_validator", "validator"})
+#: Libraries whose decorators give a function to an AI model: MCP servers, LangChain, CrewAI,
+#: Pydantic AI, the Agents SDK of OpenAI, Strands and smolagents.
+TOOL_MODULES = frozenset(
+    {
+        "mcp", "fastmcp", "langchain", "langchain_core", "crewai", "crewai_tools",
+        "pydantic_ai", "agents", "strands", "smolagents",
+    }
+)  # fmt: skip
+#: `@mcp.tool()`, `@mcp.resource("notes://{name}")`, `@server.call_tool()`, `@agent.tool`.
+TOOL_METHODS = frozenset({"tool", "tool_plain", "resource", "call_tool", "read_resource"})
+#: `@tool`, `@tool("search")`, `@function_tool`.
+TOOL_FUNCTIONS = frozenset({"tool", "function_tool"})
+#: Parameters that the library fills, not the model: `ctx: Context`, `config: RunnableConfig`.
+TOOL_OBJECTS = re.compile(r"Context(?:Wrapper)?$|^Injected|^RunnableConfig$|^ToolRuntime$")
 
 
 def request_parameters(
@@ -51,6 +67,37 @@ def request_parameters(
         if (parameter.arg in found or fastapi and not _filled_by_program(parameter, default))
         and not _safe_value(parameter.annotation, default, classes)
     }
+
+
+def tool_parameters(
+    node: Function, modules: set[str], classes: dict[str, ast.ClassDef]
+) -> set[str]:
+    """The arguments that an AI model writes when it calls this function."""
+    if not any(_gives_tool(decorator, modules) for decorator in node.decorator_list):
+        return set()
+    return {
+        parameter.arg
+        for parameter, default in _parameters(node)
+        if parameter.arg not in {"self", "cls", "ctx"}
+        and not _filled_by_program(parameter, default)
+        and not _filled_by_library(parameter)
+        and not _safe_value(parameter.annotation, default, classes)
+    }
+
+
+def _gives_tool(decorator: ast.expr, modules: set[str]) -> bool:
+    function = decorator.func if isinstance(decorator, ast.Call) else decorator
+    if isinstance(function, ast.Name):
+        return function.id in TOOL_FUNCTIONS and bool(modules & TOOL_MODULES)
+    # `from app import mcp` and then `@mcp.tool()`: the file does not import the library.
+    return name_of(function) in TOOL_METHODS and (
+        bool(modules & TOOL_MODULES) or "mcp" in owner_of(function).casefold()
+    )
+
+
+def _filled_by_library(parameter: ast.arg) -> bool:
+    nodes = ast.walk(parameter.annotation) if parameter.annotation else ()
+    return any(TOOL_OBJECTS.search(name_of(node)) for node in nodes)
 
 
 def safe_fields(node: Function, classes: dict[str, ast.ClassDef]) -> set[str]:

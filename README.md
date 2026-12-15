@@ -84,7 +84,8 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
     they run;
   - vulnerability rules for Python (also in Jupyter notebooks) and JavaScript/TypeScript (also
     inside `.vue`, `.svelte`, `.astro` and `.html` files), mapped to CWE and OWASP Top 10, and values that HTML
-    templates (Jinja2, Django, EJS, Handlebars, Blade, ERB) insert without escaping;
+    templates (Jinja2, Django, EJS, Handlebars, Blade, ERB) insert without escaping. The
+    arguments that an AI model gives to the tools of an MCP server count as input too;
   - rules for GitHub Actions workflows: script injection, code of a pull request run with
     secrets, actions that can change, and secrets in logs and command lines;
   - rules for Dockerfiles, Compose and Kubernetes: downloaded scripts, privileged

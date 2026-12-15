@@ -1764,3 +1764,34 @@ def test_hook_end_to_end(tmp_path):
         .splitlines()[1]
         .startswith("api.ts:1  ZTG-JS-004 SQL injection (CWE-89)  use placeholders")
     )
+
+
+# --- functions of "fs" imported by their name ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        'import { readFile } from "node:fs/promises";',
+        'import { existsSync, readFile } from "fs";',
+        "const { readFile } = require('fs/promises');",
+        'import { readFile as load } from "fs/promises";',
+        'import files from "node:fs/promises";',
+    ],
+)
+def test_js_file_functions_imported_by_name(start):
+    call = "load" if " as load" in start else "files.readFile" if "files" in start else "readFile"
+    code = f"{start}\napp.get('/f', (req, res) => {call}(req.query.name));"
+    assert ids(code) == ["ZTG-JS-008"]
+    assert ids(code.replace("req.query.name", "NOTES[req.query.name]")) == []
+
+
+def test_js_another_function_with_that_name_is_not_a_file_function():
+    code = 'import { readFile } from "./notes";\napp.get("/", (req) => readFile(req.query.name));'
+    assert ids(code) == []
+
+
+def test_a_call_written_inside_a_string_is_not_a_call():
+    call = "require('fs').writeFileSync(req.query.name)"
+    assert ids(f"app.get('/', (req) => {call});") == ["ZTG-JS-008"]
+    assert ids(f"app.get('/', (req) => show(`{call}`));") == []

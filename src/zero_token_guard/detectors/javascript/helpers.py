@@ -4,12 +4,16 @@
 body of `load` is then checked again as if the parameter were input: a copy of the body, with
 the imports of the file and `const address = req.query.address;` in front of it, goes through
 the rules, and only the findings inside the body count.
+
+The functions that an AI model can call (`tools.py`, #207) are checked in the same way, with the
+arguments that the model writes as input, and they can pass them to a function of the file too.
 """
 
 from __future__ import annotations
 
+import itertools
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 from zero_token_guard.detectors.common.views import (
@@ -24,6 +28,7 @@ from zero_token_guard.detectors.javascript.request import (
     carries_input,
     input_names,
 )
+from zero_token_guard.detectors.javascript.tools import Tool, tools
 from zero_token_guard.detectors.javascript.values import with_templates
 
 #: `function load(address) {`, `async function load(address) {`.
@@ -37,12 +42,17 @@ CALL = re.compile(r"(?<![\w$.])([\w$]+)\s*\(")
 IMPORT_LINE = re.compile(r"^[^\n]*(?:\brequire\s*\(|^\s*import\b)[^\n]*$", re.MULTILINE)
 #: How many functions of a file are followed, so the time per edit stays the same.
 MOST_HELPERS = 20
+MOST_TOOLS = 40
+#: The library checks the arguments of a tool with its schema, as Hono does with `valid`: a text
+#: is never an object such as `{ $ne: null }`.
+CHECKED_TYPE = "c.req.valid."
 
 
 @dataclass(frozen=True)
 class Helper:
     """A copy of the body of a function, with its parameters that get input declared first."""
 
+    #: The function and the line of its call; "" and 0 for a function that an AI model calls.
     name: str
     call_line: int
     views: Views
@@ -57,11 +67,18 @@ class Helper:
         return self.file_start + inside if 0 <= inside < self.length else None
 
 
+# Correccion - Poll: tambien revisa las funciones que puede llamar un modelo de IA (#207)
 def helpers(views: Views, line_of) -> Iterator[Helper]:
-    """The functions of the file that a call gives input to. `line_of` turns an offset of the
-    file into its line."""
+    """The functions of the file that a call or an AI model gives input to. `line_of` turns an
+    offset of the file into its line."""
     names = input_names(views)
-    if not names and not REQUEST_INPUT.search(views.code):
+    imports = "\n".join(match.group(0) for match in IMPORT_LINE.finditer(views.text))
+    called_by_model: list[tuple[Tool, set[str]]] = []
+    for tool in itertools.islice(tools(views), MOST_TOOLS):
+        copy = _copy(views, imports, tool.names, tool.start, tool.end, source=CHECKED_TYPE)
+        called_by_model.append((tool, input_names(copy.views)))
+        yield copy
+    if not names and not called_by_model and not REQUEST_INPUT.search(views.code):
         return  # no input in the file: nothing to follow
     functions = list(_functions(views))
     calls: dict[str, list[int]] = {}
@@ -70,22 +87,37 @@ def helpers(views: Views, line_of) -> Iterator[Helper]:
     counts: dict[str, int] = {}
     for name, *_ in functions:
         counts[name] = counts.get(name, 0) + 1
-    imports = "\n".join(match.group(0) for match in IMPORT_LINE.finditer(views.text))
     followed = 0
     for name, parameters, body_start, body_end in functions:
         if counts[name] > 1 or followed >= MOST_HELPERS:
             continue
-        call = _call_with_input(views, calls.get(name, []), parameters, names, body_start, body_end)
+        outside = [i for i in calls.get(name, []) if not body_start <= i < body_end]
+        call = _call_with_input(views, outside, parameters, names)
+        for tool, given_names in called_by_model if call is None else ():
+            inside = [i for i in outside if tool.start <= i < tool.end]
+            call = call or _call_with_input(views, inside, parameters, given_names)
         if call is None:
             continue
         given, call_offset = call
         followed += 1
-        declarations = "".join(f"const {p} = req.query.{p};\n" for p in sorted(given))
-        prefix = imports + "\n" + declarations
-        body = views.text[body_start:body_end]
-        text = prefix + body
-        copy = Views.of(text, tokenize(text), views.path)
-        yield Helper(name, line_of(call_offset), copy, len(prefix), body_start, len(body))
+        yield _copy(views, imports, given, body_start, body_end, name, line_of(call_offset))
+
+
+def _copy(
+    views: Views,
+    imports: str,
+    given: Iterable[str],
+    start: int,
+    end: int,
+    name: str = "",
+    call_line: int = 0,
+    source: str = "req.query.",
+) -> Helper:
+    declarations = "".join(f"const {p} = {source}{p};\n" for p in sorted(given))
+    prefix = imports + "\n" + declarations
+    text = prefix + views.text[start:end]
+    copy = Views.of(text, tokenize(text), views.path)
+    return Helper(name, call_line, copy, len(prefix), start, end - start)
 
 
 def _functions(views: Views) -> Iterator[tuple[str, list[str], int, int]]:
@@ -112,12 +144,12 @@ def _functions(views: Views) -> Iterator[tuple[str, list[str], int, int]]:
 
 
 def _call_with_input(
-    views: Views, calls: list[int], parameters: list[str], names: set[str], start: int, end: int
+    views: Views, calls: list[int], parameters: list[str], names: set[str]
 ) -> tuple[set[str], int] | None:
-    """The parameters that a call of the function outside of its own body gives input to.
-    `calls` are the offsets of the calls of its name."""
+    """The parameters that a call of the function gives input to. `calls` are the offsets of the
+    calls of its name outside of its own body."""
     for offset in calls:
-        if start <= offset < end or _is_definition(views, offset):
+        if _is_definition(views, offset):
             continue
         span = call_arguments(views, views.code.index("(", offset) + 1)
         if span is None:

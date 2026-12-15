@@ -77,7 +77,9 @@ The first version people can install and use (`pip install zero-token-guard`).
   the code, signatures and secrets compared with ==, XML parsers that read external
   entities, NoSQL injection, whole requests saved to the database, OAuth logins without
   state, WebSockets without login, rate limits that are never used, answers of AI models
-  (OpenAI, Anthropic, Google, LangChain) used as SQL, commands or code, input that a
+  (OpenAI, Anthropic, Google, LangChain) used as SQL, commands or code, the arguments that a
+  model gives to a tool (MCP servers, LangChain, CrewAI, Pydantic AI) used as a path, an
+  address, SQL or code, input that a
   function of the file passes to another one (up to three calls deep) and, with medium
   severity, session tokens without an expiry, Django sites that answer to any name, forms,
   serializers that accept every field, archives of the request read without a size limit and
@@ -99,7 +101,8 @@ The first version people can install and use (`pip install zero-token-guard`).
   secrets sent with postMessage to any site, uploads saved in a public folder with the
   client's name, rate limits and protections that are never used, answers of AI models
   (OpenAI, Anthropic, Google, the Vercel AI SDK, LangChain) used as SQL, commands, code or
-  HTML, input that a function of the file passes to another one, input of Next.js route
+  HTML, the arguments that a model gives to a tool (MCP servers, the Vercel AI SDK,
+  LangChain), input that a function of the file passes to another one, input of Next.js route
   handlers and pages (including server actions), Hono and Koa, AI SDKs that run in the
   browser with the key of the server (`dangerouslyAllowBrowser`) and, with medium severity,
   session tokens without an expiry, links to addresses written by users, session tokens kept
@@ -160,7 +163,7 @@ The first version people can install and use (`pip install zero-token-guard`).
   hidden text.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
-  measured with 144 pairs of programs in [docs/detection.md](docs/detection.md). Together they
+  measured with 147 pairs of programs in [docs/detection.md](docs/detection.md). Together they
   cover all 10 OWASP Top 10:2025 categories and 15 of the CWE Top 25 (2025).
 
 ### Commands

@@ -20,6 +20,7 @@ def _imports(module: str) -> re.Pattern[str]:
     )
 
 
+# Correccion - Poll: no cuenta `require("fs").readFile(...)` escrito dentro de un texto (#207)
 # Correccion - Poll: sirve para cualquier modulo, y reconoce `import jwt, { JwtPayload } from`
 def module_calls(views: Views, module: str, functions: frozenset[str]) -> list[re.Match[str]]:
     """Calls of these `functions` of `module` (imports are read in `text`, where module names
@@ -47,6 +48,8 @@ def module_calls(views: Views, module: str, functions: frozenset[str]) -> list[r
         alternatives = "|".join(map(re.escape, sorted(bare)))
         patterns.append(rf"(?<![\w$.])(?:{alternatives})\s*\(")
     calls = list(re.finditer("|".join(patterns), views.code)) if patterns else []
-    # `require("child_process").exec(...)`: the module name is only visible in `text`.
+    # `require("child_process").exec(...)`: the module name is only visible in `text`. The same
+    # words inside a string are blank in `code`.
     direct = rf"""require\(\s*['"](?:node:)?{re.escape(module)}['"]\s*\)\s*\.\s*(?:{called})\s*\("""
-    return calls + list(re.finditer(direct, views.text))
+    written = re.finditer(direct, views.text)
+    return calls + [match for match in written if not views.code[match.start()].isspace()]

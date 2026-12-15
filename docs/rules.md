@@ -1154,10 +1154,10 @@ The examples come from the rule test suite in [`tests/rules/`](../tests/rules/).
 - **Severity:** high
 - **CWE:** [CWE-22](https://cwe.mitre.org/data/definitions/22.html)
 - **OWASP Top 10:2025:** [A01:2025 Broken Access Control](https://owasp.org/Top10/2025/A01_2025-Broken_Access_Control/)
-- **Vulnerable example** ([`tests/rules/ZTG-PY-009/vulnerable-route.py`](../tests/rules/ZTG-PY-009/vulnerable-route.py)):
+- **Vulnerable example** ([`tests/rules/ZTG-PY-009/vulnerable-mcp.py`](../tests/rules/ZTG-PY-009/vulnerable-mcp.py)):
 
   ```python
-  return send_file(f"uploads/{name}")
+  return Path("notes", name).read_text()
   ```
 
 - **How to fix:** keep only the file name (secure_filename, os.path.basename) and serve it from a fixed folder, e.g. send_from_directory(folder, name). See the [OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html).

@@ -87,7 +87,8 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
   - reglas de vulnerabilidades para Python (también en notebooks de Jupyter) y
     JavaScript/TypeScript (también dentro de archivos `.vue`, `.svelte`, `.astro` y `.html`), relacionadas con CWE y el OWASP Top 10,
     y valores que las plantillas HTML (Jinja2, Django, EJS, Handlebars, Blade, ERB) insertan
-    sin escapar;
+    sin escapar. Los argumentos que un modelo de IA le pasa a las herramientas de un servidor
+    MCP también cuentan como entrada;
   - reglas para workflows de GitHub Actions: inyección en scripts, código de un pull request
     ejecutado con secretos, acciones que pueden cambiar y secretos en logs y líneas de
     comandos;

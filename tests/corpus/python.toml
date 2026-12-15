@@ -1068,3 +1068,57 @@ def imported():
             raise ValueError("too large")
         return [archive.read(name) for name in archive.namelist()]
 '''
+
+[[case]]
+cwe = "CWE-22"
+name = "file read with the argument of an MCP tool"
+path = "server.py"
+vulnerable = '''
+from pathlib import Path
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("files")
+
+@mcp.tool()
+def read_note(name: str) -> str:
+    return Path("notes", name).read_text()
+'''
+safe = '''
+from pathlib import Path
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("files")
+BASE = Path("notes").resolve()
+
+@mcp.tool()
+def read_note(name: str) -> str:
+    path = (BASE / name).resolve()
+    if not path.is_relative_to(BASE):
+        raise ValueError("outside the notes folder")
+    return path.read_text()
+'''
+
+[[case]]
+cwe = "CWE-918"
+name = "address given by the argument of an MCP tool"
+path = "server.py"
+vulnerable = '''
+import httpx
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("web")
+
+@mcp.tool()
+def fetch(url: str) -> str:
+    return httpx.get(url).text
+'''
+safe = '''
+import httpx
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("web")
+
+@mcp.tool()
+def weather(city: str) -> str:
+    return httpx.get("https://api.example.com/weather", params={"city": city}).text
+'''

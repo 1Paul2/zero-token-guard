@@ -49,6 +49,7 @@ from zero_token_guard.detectors.common.views import (
     split_values,
 )
 from zero_token_guard.detectors.javascript.checks import guarded_values
+from zero_token_guard.detectors.javascript.imports import module_calls
 from zero_token_guard.detectors.javascript.leaks import RESPONSE_CALL
 from zero_token_guard.detectors.javascript.request import (
     FIXED_HOST,
@@ -143,6 +144,14 @@ FILE_CALL = re.compile(
     r"|writeFile|writeFileSync|createWriteStream|appendFile|appendFileSync|unlink|unlinkSync"
     r"|rm|rmSync|readdir|readdirSync))\s*\("
 )
+#: The same functions imported by their name: `import { readFile } from "node:fs/promises"`.
+FILE_FUNCTIONS = frozenset(
+    {
+        "readFile", "readFileSync", "createReadStream", "writeFile", "writeFileSync",
+        "createWriteStream", "appendFile", "appendFileSync", "unlink", "unlinkSync", "rm",
+        "rmSync", "readdir", "readdirSync",
+    }
+)  # fmt: skip
 #: `{ root: folder }`: Express then refuses paths that leave the folder.
 ROOT_OPTION = re.compile(r"\broot\s*:")
 #: A file that reads archives, and the name of each entry.
@@ -280,6 +289,7 @@ MIDDLEWARE = re.compile(
 
 # Correccion - Poll: una URL cuyo servidor sale de variables del programa, y no de la entrada,
 # solo deja cambiar la ruta y no se reporta como SSRF
+# Correccion - Poll: tambien ve las funciones de archivos importadas por su nombre (#207)
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
     yield from _open_cors(views)
     if not for_development(views.path):
@@ -323,7 +333,8 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
 
     inputs: set[str] | None = None
     checked: set[str] | None = None
-    for match in FILE_CALL.finditer(code):
+    file_calls = _file_calls(views)
+    for match in file_calls:
         span = call_arguments(views, match.end())
         if span is None:
             continue
@@ -337,7 +348,7 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
 
     if ARCHIVE.search(text):
         entries = input_names(views, ENTRY_NAME)
-        for match in FILE_CALL.finditer(code):
+        for match in file_calls:
             span = call_arguments(views, match.end())
             path = with_templates(views, span[0], first_argument_end(views, *span)) if span else ""
             if not PATH_CHECK.search(path):
@@ -356,6 +367,13 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
             continue
         if carries_input(with_templates(views, start, end), inputs, guarded_values(views)):
             yield SSRF_RULE, match.start()
+
+
+def _file_calls(views: Views) -> list[re.Match[str]]:
+    calls = list(FILE_CALL.finditer(views.code))
+    for module in ("fs", "fs/promises"):
+        calls += module_calls(views, module, FILE_FUNCTIONS)
+    return list({call.start(): call for call in calls}.values())
 
 
 def _sanitized(text: str, i: int) -> bool:
