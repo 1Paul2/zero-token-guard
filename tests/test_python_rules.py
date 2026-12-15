@@ -10,9 +10,13 @@ from zero_token_guard.detectors import PythonRulesDetector, SourceFile, default_
 from zero_token_guard.hook import main
 from zero_token_guard.rules import all_rules
 
+#: Rules of medium severity about options that many examples here have: test_small_settings.py.
+SMALL_SETTINGS = {"ZTG-PY-051", "ZTG-PY-052"}
+
 
 def ids(code, name="app.py"):
-    return [f.rule_id for f in PythonRulesDetector().scan(SourceFile(Path(name), code))]
+    found = PythonRulesDetector().scan(SourceFile(Path(name), code))
+    return [f.rule_id for f in found if f.rule_id not in SMALL_SETTINGS]
 
 
 def test_enabled_by_default_and_only_for_python():
@@ -23,7 +27,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 51)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 54)]
     assert all(rule.problems() == [] for rule in rules)
 
 

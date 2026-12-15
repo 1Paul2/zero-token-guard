@@ -13,7 +13,8 @@ PLAIN = "ZTG-PY-047"
 
 
 def python(code, name="client.py"):
-    return [f.rule_id for f in PythonRulesDetector().scan(SourceFile(Path(name), code))]
+    found = PythonRulesDetector().scan(SourceFile(Path(name), code))
+    return [f.rule_id for f in found if f.rule_id != "ZTG-PY-052"]  # no `timeout`
 
 
 def js(code, name="client.js"):

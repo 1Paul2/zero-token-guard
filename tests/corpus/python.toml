@@ -1283,3 +1283,72 @@ def clean(value):
 def export(out):
     csv.writer(out).writerow([clean(request.form["name"]), clean(request.form["comment"])])
 '''
+
+[[case]]
+cwe = "CWE-1327"
+name = "Flask development server open to the network"
+path = "main.py"
+# ZTG-PY-051 reports it with medium severity, which is off by default
+gap = 214
+vulnerable = '''
+from flask import Flask
+
+app = Flask(__name__)
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=8000)
+'''
+safe = '''
+from flask import Flask
+
+app = Flask(__name__)
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=8000)
+'''
+
+[[case]]
+cwe = "CWE-400"
+name = "request without a time limit"
+path = "rates.py"
+# ZTG-PY-052 reports it with medium severity, which is off by default
+gap = 214
+vulnerable = '''
+import requests
+
+
+def rate():
+    return requests.get("https://api.example.com/rate").json()
+'''
+safe = '''
+import requests
+
+
+def rate():
+    return requests.get("https://api.example.com/rate", timeout=10).json()
+'''
+
+[[case]]
+cwe = "CWE-117"
+name = "text of the request in the message of a log"
+path = "audit.py"
+# ZTG-PY-053 reports it with medium severity, which is off by default
+gap = 214
+vulnerable = '''
+import logging
+
+from flask import request
+
+
+def login():
+    logging.info("login failed for " + request.form["user"])
+'''
+safe = '''
+import logging
+
+from flask import request
+
+
+def login():
+    logging.info("login failed for %r", request.form["user"])
+'''

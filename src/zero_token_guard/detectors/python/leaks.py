@@ -1,6 +1,7 @@
 """Rules for information that ends up where it can be read: logs and answers.
 
-- ZTG-PY-007 A password, token or key passed to a logging call (`logger.info(...)`).
+- ZTG-PY-007 A password, token or key passed to a logging call (`logger.info(...)`), or all the
+  headers or cookies of the request, which have the session of the user.
 - ZTG-PY-008 A traceback sent to the client: `traceback.format_exc()` inside a web response
   (`jsonify`, `Response`, `HTTPException`...) or returned with an error status (`..., 500`).
 """
@@ -38,6 +39,8 @@ LOG_METHODS = frozenset(
 #: Calls whose result still shows the value they get (anything else, such as `len` or `mask`,
 #: is taken to hide it).
 SHOWING_CALLS = frozenset({"str", "repr", "format", "dumps", "dict"})
+#: Parts of the request with the session cookie or the `Authorization` header of the user.
+SESSION_PARTS = frozenset({"headers", "cookies", "COOKIES", "META"})
 #: Functions that build a web response (Flask, Django, FastAPI, Starlette).
 RESPONSE_CALLS = frozenset(
     {
@@ -51,8 +54,10 @@ TRACEBACK_FUNCTIONS = frozenset({"format_exc", "format_exception", "format_tb", 
 
 def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
     if name in LOG_METHODS and isinstance(node.func, ast.Attribute):
-        if _is_logger(node.func.value) and any(
-            _shown_secret(arg) for arg in [*node.args, *(k.value for k in node.keywords)]
+        # the headers of a request are fine in the log of a test or an example
+        sessions = not context.in_non_production_file()
+        if is_logger(node.func.value) and any(
+            _shown_secret(arg, sessions) for arg in [*node.args, *(k.value for k in node.keywords)]
         ):
             context.report(LOG_SECRET_RULE, node)
 
@@ -65,13 +70,16 @@ def check_return(node: ast.Return, context: Context) -> None:
         context.report(TRACEBACK_RULE, node)
 
 
-def _shown_secret(node: ast.AST) -> bool:
+# Correccion - Poll: las cabeceras y las cookies completas tienen la sesion del usuario (#214)
+def _shown_secret(node: ast.AST, sessions: bool) -> bool:
     """True if `node`, written to a log, shows a variable, attribute or key named like a
     secret. Values passed through other functions (`len(token)`, `mask(token)`) or compared
     (`token is None`) are not shown."""
     if isinstance(node, ast.Name):
         return is_secret_name(node.id)
     if isinstance(node, ast.Attribute):
+        if sessions and node.attr in SESSION_PARTS and name_of(node.value) == "request":
+            return True
         return is_secret_name(node.attr)
     if isinstance(node, ast.Subscript):
         key = node.slice
@@ -83,13 +91,15 @@ def _shown_secret(node: ast.AST) -> bool:
     if isinstance(node, ast.Call):
         if name_of(node.func) not in SHOWING_CALLS:
             return False
-        return any(_shown_secret(arg) for arg in [*node.args, *(k.value for k in node.keywords)])
+        return any(
+            _shown_secret(arg, sessions) for arg in [*node.args, *(k.value for k in node.keywords)]
+        )
     if isinstance(node, ast.Compare | ast.BoolOp | ast.UnaryOp | ast.Lambda):
         return False
-    return any(_shown_secret(child) for child in ast.iter_child_nodes(node))
+    return any(_shown_secret(child, sessions) for child in ast.iter_child_nodes(node))
 
 
-def _is_logger(node: ast.AST) -> bool:
+def is_logger(node: ast.AST) -> bool:
     """`logging`, `logger`, `log`, `self.logger`, `app.logger`, `LOG`, `_log`."""
     name = name_of(node).casefold().strip("_")
     return name in {"log", "logger", "logging"} or name.endswith(("_log", "logger"))
