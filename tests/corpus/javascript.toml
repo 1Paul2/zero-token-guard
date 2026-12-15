@@ -931,3 +931,24 @@ app.use((req, res, next) => {
   next();
 });
 '''
+
+[[case]]
+cwe = "CWE-1333"
+name = "slow expression used on the request"
+path = "names.js"
+vulnerable = '''
+app.post("/name", (req, res) => {
+  if (!/^(\w+\s?)*$/.test(req.body.name)) {
+    return res.sendStatus(400);
+  }
+  res.json(save(req.body.name));
+});
+'''
+safe = '''
+app.post("/name", (req, res) => {
+  if (!/^\w+(\s\w+)*$/.test(req.body.name)) {
+    return res.sendStatus(400);
+  }
+  res.json(save(req.body.name));
+});
+'''
