@@ -59,6 +59,7 @@ DETECTORS = {
     "terraform": "Terraform",
     "shell": "Shell scripts",
     "agent-config": "Agent settings",
+    "hidden-text": "Hidden and misleading text",
 }
 FENCES = {
     ".py": "python", ".js": "javascript", ".ts": "typescript", ".json": "json",
