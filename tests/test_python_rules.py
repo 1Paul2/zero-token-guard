@@ -1862,3 +1862,15 @@ def test_hook_end_to_end(tmp_path):
         "db.py:2  ZTG-PY-001 SQL injection (CWE-89)  "
         "use a parameterized query: execute(sql, params) with placeholders, never string building"
     )
+
+
+# --- fields of the input, and functions that receive it (#207) --------------------------------
+
+
+def test_fields_read_with_brackets_are_input():
+    code = (
+        "import requests\nfrom flask import request\ndef load():\n"
+        "    data = request.get_json()\n    return requests.get({0})\n"
+    )
+    assert ids(code.replace("{0}", "data['url']")) == ["ZTG-PY-010"]
+    assert ids(code.replace("{0}", "SITES[data['site']]")) == []

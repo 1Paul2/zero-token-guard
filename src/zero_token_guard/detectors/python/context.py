@@ -251,6 +251,7 @@ class Context:
         return bool(name) and (name in (scope.checked or ()) or name in scope.safe_fields)
 
     # Correccion - Poll: un valor que la funcion ya reviso no cuenta como entrada
+    # Correccion - Poll: los campos que se leen con corchetes tambien son entrada (#207)
     def from_request(self, node: ast.AST | None, depth: int = 0) -> bool:
         """True if `node` carries a value the client controls: part of the request
         (`request.args["f"]`, `request.files["doc"].filename`), a route parameter, or a
@@ -268,7 +269,8 @@ class Context:
                 return True
         if isinstance(node, ast.Await):  # `await client.messages.create(...)`
             return self.from_request(node.value, depth + 1)
-        if isinstance(node, ast.Attribute):  # `upload.filename`, where upload is input
+        # `upload.filename` and `arguments["path"]`, where the first name is input
+        if isinstance(node, ast.Attribute | ast.Subscript):
             return self.from_request(node.value, depth + 1)
         if isinstance(node, ast.Call):
             if name_of(node.func) not in KEEPING_CALLS:
