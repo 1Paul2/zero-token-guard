@@ -884,3 +884,50 @@ app.get("/people", (req, res) => {
   );
 });
 '''
+
+[[case]]
+cwe = "CWE-200"
+name = "GraphQL server that describes its API"
+path = "server.js"
+# ZTG-JS-051 reports it with medium severity, which is off by default
+gap = 214
+vulnerable = '''
+const server = new ApolloServer({ typeDefs, resolvers, introspection: true });
+'''
+safe = '''
+const server = new ApolloServer({
+  typeDefs,
+  resolvers,
+  introspection: process.env.NODE_ENV !== "production",
+});
+'''
+
+[[case]]
+cwe = "CWE-540"
+name = "original code published with the site"
+path = "next.config.js"
+# ZTG-JS-052 reports it with medium severity, which is off by default
+gap = 214
+vulnerable = '''
+module.exports = { productionBrowserSourceMaps: true };
+'''
+safe = '''
+module.exports = { productionBrowserSourceMaps: false };
+'''
+
+[[case]]
+cwe = "CWE-532"
+name = "headers of the request in a log"
+path = "log.js"
+vulnerable = '''
+app.use((req, res, next) => {
+  console.log("request", req.headers);
+  next();
+});
+'''
+safe = '''
+app.use((req, res, next) => {
+  console.log("request", req.method, req.path);
+  next();
+});
+'''
