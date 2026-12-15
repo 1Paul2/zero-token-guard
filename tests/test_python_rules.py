@@ -1672,6 +1672,13 @@ def test_csrf_off_reported(code):
         ("WTF_CSRF_ENABLED = False\n", "settings/local.py"),
         ("WTF_CSRF_ENABLED = True\n", "config.py"),
         ("def hook(request):\n    return HttpResponse('csrf_exempt')\n", "views.py"),
+        # a webhook that checks who sends the message
+        ("@csrf_exempt\ndef hook(request):\n    check_signature(request)\n", "views.py"),
+        (
+            "@csrf_exempt\ndef hook(request):\n"
+            "    event = stripe.Webhook.construct_event(request.body, sent, KEY)\n",
+            "views.py",
+        ),
     ],
 )
 def test_csrf_off_not_reported(code, name):
