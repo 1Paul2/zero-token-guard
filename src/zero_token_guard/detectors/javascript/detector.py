@@ -22,6 +22,7 @@ from zero_token_guard.detectors.javascript import (
     sql,
     system,
     web,
+    webhooks,
 )
 from zero_token_guard.detectors.javascript.embedded import EMBEDDED_EXTENSIONS, code_of
 from zero_token_guard.detectors.javascript.helpers import helpers
@@ -32,7 +33,9 @@ from zero_token_guard.detectors.javascript.values import with_templates
 from zero_token_guard.findings import Finding
 
 JS_EXTENSIONS = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"})
-FAMILIES = (injection, sql, objects, web, redirects, auth, access, crypto, leaks, system)
+FAMILIES = (
+    injection, sql, objects, web, redirects, auth, access, crypto, leaks, system, webhooks
+)  # fmt: skip
 
 
 class JavaScriptRulesDetector(Detector):

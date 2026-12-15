@@ -810,3 +810,27 @@ server.tool("read_note", { name: z.enum(["help", "terms"]) }, async ({ name }) =
   content: [{ type: "text", text: await readFile(notes[name], "utf8") }],
 }));
 '''
+
+[[case]]
+cwe = "CWE-345"
+name = "payment webhook without a signature check"
+path = "app/api/stripe/route.ts"
+vulnerable = '''
+export async function POST(request: Request) {
+  const event = JSON.parse(await request.text());
+  if (event.type === "checkout.session.completed") {
+    await activatePlan(event.data.object.client_reference_id);
+  }
+  return Response.json({ received: true });
+}
+'''
+safe = '''
+export async function POST(request: Request) {
+  const signature = request.headers.get("stripe-signature")!;
+  const event = stripe.webhooks.constructEvent(await request.text(), signature, SECRET);
+  if (event.type === "checkout.session.completed") {
+    await activatePlan(event.data.object.client_reference_id);
+  }
+  return Response.json({ received: true });
+}
+'''

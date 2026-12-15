@@ -25,6 +25,7 @@ from zero_token_guard.detectors.python import (
     models,
     system,
     web,
+    webhooks,
 )
 from zero_token_guard.detectors.python.context import Context, Scope
 from zero_token_guard.detectors.python.nodes import imported_modules, name_of, owner_of
@@ -36,7 +37,7 @@ from zero_token_guard.detectors.python.routes import (
 from zero_token_guard.detectors.python.rule import DETECTOR_NAME
 from zero_token_guard.findings import Finding
 
-FAMILIES = (injection, html, web, auth, access, crypto, leaks, models, system)
+FAMILIES = (injection, html, web, auth, access, crypto, leaks, models, system, webhooks)
 #: How many times input is followed into the functions of the file that receive it.
 HELPER_STEPS = 3
 Function = ast.FunctionDef | ast.AsyncFunctionDef
