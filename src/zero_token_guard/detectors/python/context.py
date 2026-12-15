@@ -300,6 +300,19 @@ class Context:
             return any(self.from_request(value, depth + 1) for value in node.values)
         return False
 
+    def text_start(self, node: ast.AST, depth: int = 0) -> str:
+        """The text that a value starts with, also through a variable: `f"{API}/login"` ->
+        "http://api.example.com". Empty when it is not written in the code."""
+        if depth > MAX_DEPTH:
+            return ""
+        if isinstance(node, ast.Constant):
+            return node.value if isinstance(node.value, str) else ""
+        if isinstance(node, ast.Name):
+            values = self.values_of(node.id)
+            return self.text_start(values[0], depth + 1) if len(values) == 1 else ""
+        first = next((p for p in _pieces(node) if not is_constant(p, "")), node)
+        return "" if first is node else self.text_start(first, depth + 1)
+
     # Correccion - Poll: una direccion que empieza con un valor del programa tiene servidor fijo
     def fixed_url(self, node: ast.AST, depth: int = 0) -> bool:
         """The input does not choose the server: `f"https://api.example.com/users/{id}"`,

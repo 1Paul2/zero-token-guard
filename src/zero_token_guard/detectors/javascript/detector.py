@@ -21,6 +21,7 @@ from zero_token_guard.detectors.javascript import (
     redirects,
     sql,
     system,
+    transport,
     web,
     webhooks,
 )
@@ -34,7 +35,8 @@ from zero_token_guard.findings import Finding
 
 JS_EXTENSIONS = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"})
 FAMILIES = (
-    injection, sql, objects, web, redirects, auth, access, crypto, leaks, system, webhooks
+    injection, sql, objects, web, redirects, auth, access, crypto, leaks, system, transport,
+    webhooks,
 )  # fmt: skip
 
 

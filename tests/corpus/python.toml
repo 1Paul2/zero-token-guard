@@ -1159,3 +1159,49 @@ def stripe_webhook():
         activate_plan(event["data"]["object"]["client_reference_id"])
     return "", 204
 '''
+
+[[case]]
+cwe = "CWE-319"
+name = "password sent to an http:// address"
+path = "client.py"
+vulnerable = '''
+import requests
+
+
+def login(user, password):
+    data = {"user": user, "password": password}
+    return requests.post("http://api.example.com/login", json=data, timeout=10)
+'''
+safe = '''
+import requests
+
+
+def login(user, password):
+    data = {"user": user, "password": password}
+    return requests.post("https://api.example.com/login", json=data, timeout=10)
+'''
+
+[[case]]
+cwe = "CWE-319"
+name = "email password sent without starttls"
+path = "mail.py"
+vulnerable = '''
+import smtplib
+
+
+def send(message, user, password):
+    with smtplib.SMTP("smtp.example.com", 587) as server:
+        server.login(user, password)
+        server.send_message(message)
+'''
+safe = '''
+import smtplib
+import ssl
+
+
+def send(message, user, password):
+    with smtplib.SMTP("smtp.example.com", 587) as server:
+        server.starttls(context=ssl.create_default_context())
+        server.login(user, password)
+        server.send_message(message)
+'''
