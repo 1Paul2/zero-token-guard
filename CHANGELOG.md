@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (192 rules)
+### Checks (195 rules)
 
 - **Secrets** (46 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
@@ -152,6 +152,12 @@ The first version people can install and use (`pip install zero-token-guard`).
   that download code and run it, an API address that is not the official one, MCP servers that
   start without asking or are reached over `http://`, and permission to run any command. The
   packages that those lists start with `npx -y` and `uvx` go through the package checks.
+- **Hidden text** (3 rules), in every text file: runs of invisible characters, which can hide an
+  instruction for the agent in `CLAUDE.md`, a skill or a README, direction controls that make
+  code look different from what it does ("Trojan Source"), and Cyrillic or Greek letters
+  inside a Latin word of the code. Emoji, flags and text in Arabic, Hebrew, Persian or the
+  languages of India are not reported. The message has the code of the characters, never the
+  hidden text.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
   measured with 144 pairs of programs in [docs/detection.md](docs/detection.md). Together they
@@ -165,7 +171,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - `install --git-hook`: a pre-commit check for code you write yourself, plus a warning when
   a commit would publish a personal email address. A `pre-commit` framework hook is included.
 - `scan`: the same checks on demand or in CI (`--staged`, `--min-severity`), with exit codes
-  for CI. `--agent-config` reads only the settings of coding agents, to review a project
+  for CI. `--agent-config` reads only the settings and the instructions of coding agents, to review a project
   before you open it with one.
 - `doctor`: checks the installation, the config file, the network checks and the commit
   email, with a one-line fix for each warning. It runs the installed hook on a file with a known

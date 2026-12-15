@@ -49,7 +49,7 @@ def finding(name, **changes):
         ("my file.py", "my file.py"),
         ("a\nb\r\nc", "a\\nb\\r\\nc"),
         ("\x1b[2Kgone", "\\x1b[2Kgone"),
-        ("a‮yp.b", "a\\u202eyp.b"),  # shows the rest from right to left
+        ("a\u202eyp.b", "a\\u202eyp.b"),  # shows the rest from right to left
         ("a​b", "a\\u200bb"),  # no width
         ("a b", "a\\u2028b"),  # another line break
         ("bad\udcff.py", "bad\\udcff.py"),  # a byte of a Linux name that is not UTF-8

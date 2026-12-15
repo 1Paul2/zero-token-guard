@@ -106,7 +106,9 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     los argumentos, `chmod 777` y comprobaciones de certificados desactivadas;
   - reglas para la configuración de agentes (`.claude/settings.json`, `.mcp.json`,
     `.vscode/tasks.json`): hooks que descargan código, una dirección de API que no es la
-    oficial, servidores MCP sin preguntar o por `http://`, y permisos para cualquier comando.
+    oficial, servidores MCP sin preguntar o por `http://`, y permisos para cualquier comando;
+  - texto que las personas no ven y un modelo de IA sí, en cualquier archivo (`CLAUDE.md`,
+    skills, código), y caracteres que hacen que el código se vea distinto de lo que hace.
 - **Cero tokens cuando el código está limpio**, y un solo mensaje corto cuando hay un problema
   real.
 - **Revisión antes de cada commit** para el código que escribes o pegas tú, y un aviso cuando
@@ -249,7 +251,7 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: all 15 on
+OK    detectors: all 16 on
 OK    package registries: PyPI and npm answered
 OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
@@ -271,8 +273,8 @@ zero-token-guard scan                        # la carpeta actual
 zero-token-guard scan src app.py             # archivos y carpetas
 zero-token-guard scan --staged               # lo que `git commit` guardaría
 zero-token-guard scan --min-severity medium  # reporta también los hallazgos medios
-zero-token-guard scan --agent-config         # solo la configuración de agentes: úsalo antes
-                                             # de abrir con un agente un proyecto ajeno
+zero-token-guard scan --agent-config         # solo la configuración e instrucciones de agentes:
+                                             # úsalo antes de abrir un proyecto ajeno
 ```
 
 Una revisión manual lista todos los hallazgos con su severidad, nunca oculta un hallazgo que ya
@@ -327,6 +329,7 @@ firebase = true          # reglas de seguridad de Firebase
 terraform = true         # archivos de Terraform
 shell = true             # scripts de shell y PowerShell
 agent-config = true      # configuración de agentes (.claude, .mcp.json, tasks.json)
+hidden-text = true       # caracteres invisibles, también en CLAUDE.md y skills
 
 [personal-data]
 allow = ["me@mycompany.com", "mycompany.com"]  # direcciones o dominios que deben ser públicos

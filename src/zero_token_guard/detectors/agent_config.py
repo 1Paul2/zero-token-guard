@@ -119,6 +119,23 @@ def is_agent_config(path: Path) -> bool:
     return kind_of(path) is not None
 
 
+#: Files with instructions for an agent, where a sentence can be hidden (#176).
+INSTRUCTION_NAMES = {
+    "claude.md", "claude.local.md", "agents.md", "gemini.md", "skill.md", ".cursorrules",
+    ".windsurfrules", ".clinerules", "copilot-instructions.md",
+}  # fmt: skip
+AGENT_FOLDERS = {".claude", ".cursor", ".gemini", ".codex", ".windsurf"}
+
+
+def controls_agent(path: Path) -> bool:
+    """The settings of an agent, and the files with its instructions: `CLAUDE.md`,
+    `AGENTS.md`, skills, and the texts inside `.claude` or `.cursor`."""
+    if is_agent_config(path) or path.name.casefold() in INSTRUCTION_NAMES:
+        return True
+    folders = {part.casefold() for part in path.parts[:-1]}
+    return path.suffix.casefold() in {".md", ".mdc"} and bool(folders & AGENT_FOLDERS)
+
+
 class AgentConfigDetector(Detector):
     name = DETECTOR_NAME
 

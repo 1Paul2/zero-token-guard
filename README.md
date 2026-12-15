@@ -100,7 +100,9 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
     arguments, `chmod 777` and certificate checks turned off;
   - rules for agent settings (`.claude/settings.json`, `.mcp.json`, `.vscode/tasks.json`):
     hooks that download code, an API address that is not the official one, MCP servers that
-    start without asking or over `http://`, and permission to run any command.
+    start without asking or over `http://`, and permission to run any command;
+  - text that people cannot see and an AI model can, in any file (`CLAUDE.md`, skills, code),
+    and characters that make code look different from what it does.
 - **Zero tokens when clean**, and a single short message when there is a real problem.
 - **Pre-commit check** for code you write or paste yourself, plus a warning when your commits
   would publish a personal email address.
@@ -236,7 +238,7 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: all 15 on
+OK    detectors: all 16 on
 OK    package registries: PyPI and npm answered
 OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
@@ -258,8 +260,8 @@ zero-token-guard scan                        # the current folder
 zero-token-guard scan src app.py             # files and folders
 zero-token-guard scan --staged               # what `git commit` would record
 zero-token-guard scan --min-severity medium  # also report medium findings
-zero-token-guard scan --agent-config         # only agent settings: run it before opening
-                                             # a project you did not write with an agent
+zero-token-guard scan --agent-config         # only agent settings and instructions: run it
+                                             # before opening someone else's project with one
 ```
 
 A manual scan lists every finding with its severity, never hides a finding it already
@@ -313,6 +315,7 @@ firebase = true          # Firebase security rules
 terraform = true         # Terraform files
 shell = true             # shell and PowerShell scripts
 agent-config = true      # agent settings (.claude, .mcp.json, tasks.json)
+hidden-text = true       # invisible characters, also in CLAUDE.md and skills
 
 [personal-data]
 allow = ["me@mycompany.com", "mycompany.com"]  # addresses or domains meant to be public
@@ -361,7 +364,7 @@ pairs of vulnerable and safe programs.
 | A05 Injection | Covered | [18 rules](docs/rules.md): ZTG-GHA ×1, ZTG-JS ×7, ZTG-PY ×7, ZTG-SH ×1, ZTG-TPL ×2 |
 | A06 Insecure Design | Covered | [7 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×2 |
 | A07 Authentication Failures | Covered | [59 rules](docs/rules.md): ZTG-CTR ×1, ZTG-JS ×8, ZTG-PY ×5, ZTG-SEC ×44, ZTG-SH ×1 |
-| A08 Software or Data Integrity Failures | Covered | [20 rules](docs/rules.md): ZTG-AGT ×2, ZTG-CTR ×2, ZTG-GHA ×3, ZTG-JS ×2, ZTG-PKG ×4, ZTG-PY ×5, ZTG-SH ×2 |
+| A08 Software or Data Integrity Failures | Covered | [23 rules](docs/rules.md): ZTG-AGT ×2, ZTG-CTR ×2, ZTG-GHA ×3, ZTG-JS ×2, ZTG-PKG ×4, ZTG-PY ×5, ZTG-SH ×2, ZTG-UNI ×3 |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-GHA-006](docs/rules.md#ztg-gha-006-secret-printed-in-a-workflow-log), [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-JS-018](docs/rules.md#ztg-js-018-security-check-that-passes-when-it-fails), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client), [ZTG-PY-022](docs/rules.md#ztg-py-022-security-check-that-passes-when-it-fails) |
 

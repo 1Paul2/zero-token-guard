@@ -42,7 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--agent-config",
         action="store_true",
         help="only the files that control a coding agent (.claude/settings.json, .mcp.json, "
-        ".vscode/tasks.json...): review a project before you open it with an agent",
+        "CLAUDE.md, skills...): review a project before you open it with an agent",
     )
     scan.add_argument(
         "--min-severity",

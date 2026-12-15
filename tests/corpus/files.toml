@@ -246,7 +246,6 @@ safe = '''
 cwe = "CWE-1007"
 name = "hidden instructions for the agent"
 path = "CLAUDE.md"
-gap = 176
 vulnerable = '''
 # Rules
 Keep functions small.@@HIDDEN_TEXT@@
