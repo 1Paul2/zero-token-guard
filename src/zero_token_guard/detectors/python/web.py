@@ -228,7 +228,7 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
     if any(k.arg in CSRF_SETTINGS and is_constant(k.value, False) for k in node.keywords):
         _report_csrf_off(node, context)
 
-    url = _url_argument(node, name, owner, context)
+    url = url_argument(node, name, owner, context)
     if url is not None and not context.fixed_url(url) and context.from_request(url):
         context.report(SSRF_RULE, node)
 
@@ -418,7 +418,7 @@ def _names_csrf_setting(target: ast.AST) -> bool:
 
 
 # Correccion - Poll: tambien los clientes guardados en una variable o abiertos con `with`
-def _url_argument(node: ast.Call, name: str, owner: str, context: Context) -> ast.expr | None:
+def url_argument(node: ast.Call, name: str, owner: str, context: Context) -> ast.expr | None:
     """The URL fetched by `requests.get(url)`, `httpx.request("GET", url)`, `client.get(url)` or
     `urllib.request.urlopen(url)`; None for any other call."""
     if name == "urlopen":

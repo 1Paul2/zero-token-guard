@@ -45,6 +45,7 @@ OTHER_CWES = {
     "CWE-250": "More privileges than needed",
     "CWE-259": "Password in the code",
     "CWE-295": "Certificate or host not checked",
+    "CWE-319": "Password sent without encryption",
     "CWE-321": "Private key in the code",
     "CWE-327": "Broken encryption",
     "CWE-338": "Predictable token",

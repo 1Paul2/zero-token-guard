@@ -834,3 +834,26 @@ export async function POST(request: Request) {
   return Response.json({ received: true });
 }
 '''
+
+[[case]]
+cwe = "CWE-319"
+name = "password sent to an http:// address"
+path = "client.js"
+vulnerable = '''
+export async function login(user, password) {
+  return fetch("http://api.example.com/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user, password }),
+  });
+}
+'''
+safe = '''
+export async function login(user, password) {
+  return fetch("https://api.example.com/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user, password }),
+  });
+}
+'''
