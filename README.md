@@ -76,7 +76,8 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
     in the output;
   - hallucinated packages in `requirements.txt`, `pyproject.toml`, `package.json`, `Pipfile`,
     `setup.py`, `setup.cfg`, scripts with inline metadata, `Cargo.toml`, `go.mod`, `Gemfile`,
-    `composer.json` and the `!pip install` lines of notebooks, and
+    `composer.json`, the `!pip install` lines of notebooks and the packages that MCP server
+    lists start with `npx` and `uvx`, and
     pinned versions with known vulnerabilities (from the public [OSV](https://osv.dev)
     database), also the indirect ones listed in lockfiles, and install scripts that download
     and run code. `pip install`, `npm install` and similar commands are checked **before**
@@ -96,7 +97,10 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
     the internet, public buckets, databases with a public address and policies that allow
     everything;
   - rules for shell and PowerShell scripts: downloaded scripts that are run, `eval` of the
-    arguments, `chmod 777` and certificate checks turned off.
+    arguments, `chmod 777` and certificate checks turned off;
+  - rules for agent settings (`.claude/settings.json`, `.mcp.json`, `.vscode/tasks.json`):
+    hooks that download code, an API address that is not the official one, MCP servers that
+    start without asking or over `http://`, and permission to run any command.
 - **Zero tokens when clean**, and a single short message when there is a real problem.
 - **Pre-commit check** for code you write or paste yourself, plus a warning when your commits
   would publish a personal email address.
@@ -113,7 +117,8 @@ zero-token-guard is built so that it can never leak what it protects:
 
 - **Your code never leaves your machine.** Every check runs locally.
 - **The only network traffic** is the name (and, for known-vulnerability checks, the version)
-  of the packages listed in your dependency files, or in a command that installs them, sent to
+  of the packages listed in your dependency files, in your MCP server lists (`npx`, `uvx`), or
+  in a command that installs them, sent to
   the public registries (PyPI, npm, crates.io, RubyGems and Packagist) to check that they
   exist, and to the public [OSV](https://osv.dev) database to look up known vulnerabilities.
   Go modules are only looked up in OSV. A command or a file that uses a private registry
@@ -231,7 +236,7 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: all 14 on
+OK    detectors: all 15 on
 OK    package registries: PyPI and npm answered
 OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
@@ -253,6 +258,8 @@ zero-token-guard scan                        # the current folder
 zero-token-guard scan src app.py             # files and folders
 zero-token-guard scan --staged               # what `git commit` would record
 zero-token-guard scan --min-severity medium  # also report medium findings
+zero-token-guard scan --agent-config         # only agent settings: run it before opening
+                                             # a project you did not write with an agent
 ```
 
 A manual scan lists every finding with its severity, never hides a finding it already
@@ -305,6 +312,7 @@ supabase = true          # Supabase migrations (row level security)
 firebase = true          # Firebase security rules
 terraform = true         # Terraform files
 shell = true             # shell and PowerShell scripts
+agent-config = true      # agent settings (.claude, .mcp.json, tasks.json)
 
 [personal-data]
 allow = ["me@mycompany.com", "mycompany.com"]  # addresses or domains meant to be public
@@ -346,14 +354,14 @@ pairs of vulnerable and safe programs.
 
 | Category | Status | Rules or reason |
 |---|---|---|
-| A01 Broken Access Control | Covered | [37 rules](docs/rules.md): ZTG-FB ×3, ZTG-GHA ×1, ZTG-JS ×8, ZTG-PII ×7, ZTG-PY ×8, ZTG-SB ×4, ZTG-SEC ×1, ZTG-SH ×1, ZTG-TF ×4 |
-| A02 Security Misconfiguration | Covered | [19 rules](docs/rules.md): ZTG-CTR ×6, ZTG-GHA ×1, ZTG-JS ×5, ZTG-PY ×6, ZTG-TF ×1 |
+| A01 Broken Access Control | Covered | [38 rules](docs/rules.md): ZTG-AGT ×1, ZTG-FB ×3, ZTG-GHA ×1, ZTG-JS ×8, ZTG-PII ×7, ZTG-PY ×8, ZTG-SB ×4, ZTG-SEC ×1, ZTG-SH ×1, ZTG-TF ×4 |
+| A02 Security Misconfiguration | Covered | [20 rules](docs/rules.md): ZTG-AGT ×1, ZTG-CTR ×6, ZTG-GHA ×1, ZTG-JS ×5, ZTG-PY ×6, ZTG-TF ×1 |
 | A03 Software Supply Chain Failures | Covered | [7 rules](docs/rules.md): ZTG-PKG ×6, ZTG-SB ×1 |
-| A04 Cryptographic Failures | Covered | [15 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7, ZTG-SEC ×1 |
+| A04 Cryptographic Failures | Covered | [16 rules](docs/rules.md): ZTG-AGT ×1, ZTG-JS ×7, ZTG-PY ×7, ZTG-SEC ×1 |
 | A05 Injection | Covered | [18 rules](docs/rules.md): ZTG-GHA ×1, ZTG-JS ×7, ZTG-PY ×7, ZTG-SH ×1, ZTG-TPL ×2 |
 | A06 Insecure Design | Covered | [7 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×2 |
 | A07 Authentication Failures | Covered | [59 rules](docs/rules.md): ZTG-CTR ×1, ZTG-JS ×8, ZTG-PY ×5, ZTG-SEC ×44, ZTG-SH ×1 |
-| A08 Software or Data Integrity Failures | Covered | [18 rules](docs/rules.md): ZTG-CTR ×2, ZTG-GHA ×3, ZTG-JS ×2, ZTG-PKG ×4, ZTG-PY ×5, ZTG-SH ×2 |
+| A08 Software or Data Integrity Failures | Covered | [20 rules](docs/rules.md): ZTG-AGT ×2, ZTG-CTR ×2, ZTG-GHA ×3, ZTG-JS ×2, ZTG-PKG ×4, ZTG-PY ×5, ZTG-SH ×2 |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-GHA-006](docs/rules.md#ztg-gha-006-secret-printed-in-a-workflow-log), [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-JS-018](docs/rules.md#ztg-js-018-security-check-that-passes-when-it-fails), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client), [ZTG-PY-022](docs/rules.md#ztg-py-022-security-check-that-passes-when-it-fails) |
 
@@ -380,7 +388,7 @@ pairs of vulnerable and safe programs.
 | 17 | CWE-863 Incorrect authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 18 | CWE-20 Improper input validation | Out of scope | A whole family of checks, not one line; its concrete cases (injection, path traversal, SSRF) have rules |
 | 19 | CWE-284 Improper access control | Covered | [ZTG-TF-001](docs/rules.md#ztg-tf-001-administration-or-database-port-open-to-the-internet), [ZTG-TF-004](docs/rules.md#ztg-tf-004-database-reachable-from-the-internet) |
-| 20 | CWE-200 Exposure of sensitive information | Covered | [9 rules](docs/rules.md): ZTG-JS ×1, ZTG-PII ×7, ZTG-SEC ×1 |
+| 20 | CWE-200 Exposure of sensitive information | Covered | [10 rules](docs/rules.md): ZTG-AGT ×1, ZTG-JS ×1, ZTG-PII ×7, ZTG-SEC ×1 |
 | 21 | CWE-306 Missing authentication for a critical function | Covered | [ZTG-JS-034](docs/rules.md#ztg-js-034-websocket-without-login), [ZTG-JS-044](docs/rules.md#ztg-js-044-route-that-changes-data-without-a-login-check), [ZTG-PY-040](docs/rules.md#ztg-py-040-websocket-without-login), [ZTG-PY-043](docs/rules.md#ztg-py-043-route-that-changes-data-without-a-login-check) |
 | 22 | CWE-918 Server-side request forgery | Covered | [ZTG-JS-009](docs/rules.md#ztg-js-009-server-side-request-forgery), [ZTG-PY-010](docs/rules.md#ztg-py-010-server-side-request-forgery) |
 | 23 | CWE-77 Command injection | Covered | [ZTG-GHA-001](docs/rules.md#ztg-gha-001-untrusted-text-in-a-workflow-script), [ZTG-JS-003](docs/rules.md#ztg-js-003-os-command-injection), [ZTG-PY-003](docs/rules.md#ztg-py-003-os-command-injection) |

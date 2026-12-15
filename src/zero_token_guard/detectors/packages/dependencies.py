@@ -1,6 +1,7 @@
 """Reads the packages that a project declares: `requirements*.txt`, `pyproject.toml` and
 `package.json`, and since #172 also `Pipfile`, `setup.py`, `setup.cfg`, scripts with inline
-dependencies (`# /// script`), `Cargo.toml`, `go.mod`, `Gemfile` and `composer.json`.
+dependencies (`# /// script`), `Cargo.toml`, `go.mod`, `Gemfile` and `composer.json`, and
+since #175 the packages that the MCP server lists start with `npx -y` and `uvx`.
 
 The files of #172 are read by `declared`, which keeps the version that each one asks for, so
 that `osv.py` can check the exact ones. Packages from a private source (a Git repository, a
@@ -12,7 +13,9 @@ from __future__ import annotations
 import ast
 import configparser
 import json
+import os
 import re
+import shlex
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -74,6 +77,14 @@ INLINE_SCRIPT = "# /// script"
 
 
 # Correccion - Poll: also the install commands of Jupyter notebooks (#156)
+def is_mcp_config(path: Path) -> bool:
+    """A list of MCP servers (`.mcp.json`, `.cursor/mcp.json`...)."""
+    from zero_token_guard.detectors.agent_config import kind_of
+
+    return kind_of(path) == "mcp"
+
+
+# Correccion - Poll: also the MCP server lists (#175)
 def reads_dependencies(path: Path) -> bool:
     """True for every file whose packages `dependencies` can read."""
     name = path.name.casefold()
@@ -82,16 +93,21 @@ def reads_dependencies(path: Path) -> bool:
         or name in DECLARING_FILES
         or is_requirements_file(path)
         or path.suffix.casefold() in {".py", ".pyw", ".ipynb"}
+        or is_mcp_config(path)
     )
 
 
 # Correccion - Poll: also reads the files of #172 through `declared`
 # Correccion - Poll: also the install commands of Jupyter notebooks (#156)
+# Correccion - Poll: also the packages started by MCP server lists (#175)
 def dependencies(source: SourceFile) -> list[Dependency]:
     name = source.path.name.casefold()
     if source.path.suffix.casefold() == ".ipynb":
         unique = {(w.ecosystem, w.name): line for w, line in reversed(notebook_installs(source))}
         return [Dependency(e, n, line) for (e, n), line in reversed(unique.items())]
+    if is_mcp_config(source.path):
+        started = {(w.ecosystem, w.name): line for w, line in reversed(mcp_installs(source))}
+        return [Dependency(e, n, line) for (e, n), line in reversed(started.items())]
     if name == "package.json":
         return _from_package_json(source)
     if name == "pyproject.toml":
@@ -112,6 +128,26 @@ def notebook_installs(source: SourceFile) -> list[tuple[Wanted, int]]:
         for command, line in install_commands(source.text)
         for wanted in packages_to_install(command, source.path.parent)
     ]
+
+
+def mcp_installs(source: SourceFile) -> list[tuple[Wanted, int]]:
+    """The packages that the servers of an MCP list download and start (`npx -y`, `uvx`...),
+    with their line. They are read like a command of the terminal, with the `env` of the
+    server, so the names that come from a private registry are left out."""
+    from zero_token_guard.detectors.agent_config import load_jsonc, mcp_servers
+    from zero_token_guard.installs import packages_to_install
+
+    folder = source.path.parent
+    if folder.name.startswith("."):
+        folder = folder.parent  # .cursor and .vscode: the servers start in the project
+    found = []
+    for server in mcp_servers(load_jsonc(source.text)):
+        command = shlex.join((server.command, *server.args))
+        env = {**os.environ, **dict(server.env)}
+        for wanted in packages_to_install(command, folder, env):
+            line = line_of(source, wanted.name)
+            found.append((wanted, line if line > 1 else line_of(source, server.name)))
+    return found
 
 
 def declared(source: SourceFile) -> list[Declared]:

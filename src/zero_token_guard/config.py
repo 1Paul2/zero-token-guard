@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from zero_token_guard.detectors import (
+    AgentConfigDetector,
     ContainersDetector,
     Detector,
     FirebaseDetector,
@@ -69,7 +70,7 @@ CONFIG_NAME = ".zero-token-guard.toml"
 DETECTOR_NAMES = (
     "secrets", "personal-data", "packages", "vulnerabilities", "sources", "python",
     "javascript", "templates", "workflows", "containers", "supabase", "firebase",
-    "terraform", "shell",
+    "terraform", "shell", "agent-config",
 )  # fmt: skip
 
 COMMIT_EMAIL_MODES = ("warn", "block", "off")
@@ -124,6 +125,7 @@ class Config:
             "firebase": FirebaseDetector,
             "terraform": TerraformDetector,
             "shell": ShellDetector,
+            "agent-config": AgentConfigDetector,
         }
         return [factories[name]() for name in DETECTOR_NAMES if name not in self.disabled]
 

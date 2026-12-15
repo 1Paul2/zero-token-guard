@@ -46,8 +46,10 @@ from zero_token_guard.detectors.packages.dependencies import (
     RUBYGEMS,
     Declared,
     declared,
+    is_mcp_config,
     is_requirements_file,
     line_of,
+    mcp_installs,
     normalize_pypi,
     notebook_installs,
     reads_dependencies,
@@ -135,6 +137,7 @@ NPM_EXACT = re.compile(r"^[=v]?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.\-+]*)?)$")
 
 # Correccion - Poll: also reads the exact versions of lockfiles (#171)
 # Correccion - Poll: also the exact versions installed by a notebook (#156)
+# Correccion - Poll: also the packages started by MCP server lists (#175)
 def pinned_dependencies(source: SourceFile) -> list[Pin]:
     name = source.path.name.casefold()
     if is_lockfile(name):
@@ -153,6 +156,12 @@ def pinned_dependencies(source: SourceFile) -> list[Pin]:
         found = [
             Pin(w.ecosystem, w.name, w.version, line)
             for w, line in notebook_installs(source)
+            if w.version
+        ]
+    elif is_mcp_config(source.path):
+        found = [
+            Pin(w.ecosystem, w.name, w.version, line)
+            for w, line in mcp_installs(source)
             if w.version
         ]
     else:
