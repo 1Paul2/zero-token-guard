@@ -324,6 +324,52 @@ app.get('/files/:name', (req, res) => {
 
 [[case]]
 cwe = "CWE-22"
+name = "path kept in a second variable"
+vulnerable = '''
+const fs = require("fs");
+const path = require("path");
+
+app.get("/file", (req, res) => {
+  const { name } = req.query;
+  const full = path.join(FOLDER, name);
+  res.send(fs.readFileSync(full));
+});
+'''
+safe = '''
+const fs = require("fs");
+const path = require("path");
+
+app.get("/file", (req, res) => {
+  const { name } = req.query;
+  const full = path.resolve(FOLDER, name);
+  if (!full.startsWith(FOLDER + path.sep)) return res.sendStatus(400);
+  res.send(fs.readFileSync(full));
+});
+'''
+
+[[case]]
+cwe = "CWE-918"
+name = "address kept in a second variable"
+vulnerable = '''
+app.get('/preview', async (req, res) => {
+  const { site } = req.query;
+  const target = new URL(site);
+  const answer = await fetch(target);
+  res.send(await answer.text());
+});
+'''
+safe = '''
+app.get('/preview', async (req, res) => {
+  const { site } = req.query;
+  const target = new URL(site);
+  if (!ALLOWED_HOSTS.has(target.hostname)) return res.sendStatus(400);
+  const answer = await fetch(target);
+  res.send(await answer.text());
+});
+'''
+
+[[case]]
+cwe = "CWE-22"
 name = "Next.js route handler"
 path = "app/api/files/route.ts"
 vulnerable = '''
