@@ -23,6 +23,7 @@ from zero_token_guard.detectors.python import (
     injection,
     leaks,
     models,
+    queries,
     system,
     transport,
     web,
@@ -38,7 +39,20 @@ from zero_token_guard.detectors.python.routes import (
 from zero_token_guard.detectors.python.rule import DETECTOR_NAME
 from zero_token_guard.findings import Finding
 
-FAMILIES = (injection, html, web, auth, access, crypto, leaks, models, system, transport, webhooks)
+FAMILIES = (
+    injection,
+    html,
+    web,
+    auth,
+    access,
+    crypto,
+    leaks,
+    models,
+    queries,
+    system,
+    transport,
+    webhooks,
+)
 #: How many times input is followed into the functions of the file that receive it.
 HELPER_STEPS = 3
 Function = ast.FunctionDef | ast.AsyncFunctionDef

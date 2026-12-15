@@ -39,6 +39,7 @@ ISSUES = "https://github.com/1Paul2/zero-token-guard/issues"
 
 #: Short names of the weaknesses that are not in the CWE Top 25.
 OTHER_CWES = {
+    "CWE-90": "LDAP injection",
     "CWE-95": "Code run with eval",
     "CWE-208": "Signature compared in variable time",
     "CWE-209": "Error details sent to the client",
@@ -62,6 +63,7 @@ OTHER_CWES = {
     "CWE-611": "XML external entities",
     "CWE-613": "Session that does not expire",
     "CWE-614": "Cookie without Secure",
+    "CWE-643": "XPath injection",
     "CWE-636": "Check that passes when it fails",
     "CWE-693": "Protection that is never used",
     "CWE-732": "File or resource open to everyone",
@@ -73,6 +75,7 @@ OTHER_CWES = {
     "CWE-943": "NoSQL injection",
     "CWE-1004": "Cookie that scripts can read",
     "CWE-1007": "Invisible characters",
+    "CWE-1236": "Spreadsheet formula written by the user",
     "CWE-1188": "Unsafe default option",
     "CWE-1321": "Prototype pollution",
     "CWE-1333": "Slow regular expression",

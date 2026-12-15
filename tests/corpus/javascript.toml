@@ -857,3 +857,30 @@ export async function login(user, password) {
   });
 }
 '''
+
+[[case]]
+cwe = "CWE-90"
+name = "LDAP filter built with input"
+path = "directory.js"
+vulnerable = '''
+const ldap = require("ldapjs");
+
+const client = ldap.createClient({ url: "ldaps://directory.example.com" });
+
+app.get("/people", (req, res) => {
+  const options = { scope: "sub", filter: `(uid=${req.query.name})` };
+  client.search("dc=example,dc=com", options, (error, found) => send(res, error, found));
+});
+'''
+safe = '''
+const ldap = require("ldapjs");
+
+const client = ldap.createClient({ url: "ldaps://directory.example.com" });
+
+app.get("/people", (req, res) => {
+  const filter = new ldap.EqualityFilter({ attribute: "uid", value: req.query.name });
+  client.search("dc=example,dc=com", { scope: "sub", filter }, (error, found) =>
+    send(res, error, found),
+  );
+});
+'''
