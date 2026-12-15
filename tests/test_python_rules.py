@@ -23,7 +23,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 44)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 46)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1672,6 +1672,13 @@ def test_csrf_off_reported(code):
         ("WTF_CSRF_ENABLED = False\n", "settings/local.py"),
         ("WTF_CSRF_ENABLED = True\n", "config.py"),
         ("def hook(request):\n    return HttpResponse('csrf_exempt')\n", "views.py"),
+        # a webhook that checks who sends the message
+        ("@csrf_exempt\ndef hook(request):\n    check_signature(request)\n", "views.py"),
+        (
+            "@csrf_exempt\ndef hook(request):\n"
+            "    event = stripe.Webhook.construct_event(request.body, sent, KEY)\n",
+            "views.py",
+        ),
     ],
 )
 def test_csrf_off_not_reported(code, name):

@@ -365,7 +365,7 @@ pairs of vulnerable and safe programs.
 | A05 Injection | Covered | [18 rules](docs/rules.md): ZTG-GHA ×1, ZTG-JS ×7, ZTG-PY ×7, ZTG-SH ×1, ZTG-TPL ×2 |
 | A06 Insecure Design | Covered | [7 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×2 |
 | A07 Authentication Failures | Covered | [59 rules](docs/rules.md): ZTG-CTR ×1, ZTG-JS ×8, ZTG-PY ×5, ZTG-SEC ×44, ZTG-SH ×1 |
-| A08 Software or Data Integrity Failures | Covered | [23 rules](docs/rules.md): ZTG-AGT ×2, ZTG-CTR ×2, ZTG-GHA ×3, ZTG-JS ×2, ZTG-PKG ×4, ZTG-PY ×5, ZTG-SH ×2, ZTG-UNI ×3 |
+| A08 Software or Data Integrity Failures | Covered | [27 rules](docs/rules.md): ZTG-AGT ×2, ZTG-CTR ×2, ZTG-GHA ×3, ZTG-JS ×4, ZTG-PKG ×4, ZTG-PY ×7, ZTG-SH ×2, ZTG-UNI ×3 |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-GHA-006](docs/rules.md#ztg-gha-006-secret-printed-in-a-workflow-log), [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
 | A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-JS-018](docs/rules.md#ztg-js-018-security-check-that-passes-when-it-fails), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client), [ZTG-PY-022](docs/rules.md#ztg-py-022-security-check-that-passes-when-it-fails) |
 
