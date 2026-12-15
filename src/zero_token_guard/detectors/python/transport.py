@@ -109,7 +109,7 @@ def _is_public(server: ast.Call, context: Context) -> bool:
     """False when the code says that the server is in the same computer or network."""
     host = server.args[0] if server.args else keyword_value(server, "host")
     if host is None:
-        return name_of(server.func) != "SMTP"  # `SMTP()` and then `connect(...)`: not known
+        return False  # `FTP()` and then `connect(...)`: the server is not known
     if isinstance(host, ast.Constant) or context.is_static(host):
         return is_public_host(context.text_start(host))
     return True
