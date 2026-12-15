@@ -40,6 +40,7 @@ class JavaScriptRulesDetector(Detector):
     extensions = JS_EXTENSIONS | EMBEDDED_EXTENSIONS
 
     # Correccion - Poll: also reads the scripts of .vue, .svelte, .astro and .html files (#154)
+    # Correccion - Poll: dice cuando el valor es un argumento que escribe un modelo de IA (#207)
     def scan(self, source: SourceFile) -> list[Finding]:
         text = source.text
         suffix = source.path.suffix.casefold()
@@ -65,7 +66,11 @@ class JavaScriptRulesDetector(Detector):
                     if original is None:
                         continue
                     line = bisect.bisect_right(line_starts, original)
-                    if not any(f.rule_id == rule.rule_id and f.line == line for f in findings):
+                    if any(f.rule_id == rule.rule_id and f.line == line for f in findings):
+                        continue
+                    if not helper.name:  # a function that an AI model calls (#207)
+                        findings.append(rule.finding_from_model(source.path, line))
+                    else:
                         message = (
                             f"{rule.title}: the value is input passed to {helper.name}() "
                             f"on line {helper.call_line}"

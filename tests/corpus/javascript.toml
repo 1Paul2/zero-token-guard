@@ -784,3 +784,29 @@ const images = (req, file, cb) => cb(null, ["image/png", "image/jpeg"].includes(
 const upload = multer({ storage, fileFilter: images, limits: { fileSize: 1000000 } });
 app.post("/upload", upload.single("file"), (req, res) => res.sendStatus(201));
 '''
+
+[[case]]
+cwe = "CWE-22"
+name = "file read with the argument of an MCP tool"
+path = "server.ts"
+vulnerable = '''
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { readFile } from "node:fs/promises";
+import { z } from "zod";
+
+const server = new McpServer({ name: "files", version: "1.0.0" });
+server.tool("read_note", { name: z.string() }, async ({ name }) => ({
+  content: [{ type: "text", text: await readFile(`notes/${name}`, "utf8") }],
+}));
+'''
+safe = '''
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { readFile } from "node:fs/promises";
+import { z } from "zod";
+
+const server = new McpServer({ name: "files", version: "1.0.0" });
+const notes = { help: "notes/help.md", terms: "notes/terms.md" };
+server.tool("read_note", { name: z.enum(["help", "terms"]) }, async ({ name }) => ({
+  content: [{ type: "text", text: await readFile(notes[name], "utf8") }],
+}));
+'''

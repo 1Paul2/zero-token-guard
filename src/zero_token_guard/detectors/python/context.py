@@ -3,7 +3,8 @@
 Input from the request is followed through variables of the same function, f-strings,
 `os.path.join` and `/`; any other call (`secure_filename`, `basename`) counts as a check, and
 so does a condition on the value (`checks.py`). The answer of an AI model counts as input too:
-whoever writes part of the prompt can choose it (#146).
+whoever writes part of the prompt can choose it (#146). So do the arguments of the functions that
+a model can call, such as the tools of an MCP server (#207).
 """
 
 from __future__ import annotations
@@ -133,6 +134,8 @@ class Scope:
             self.parameters = {a.arg: a.annotation for a in every}
         #: Parameters that come from the request, and fields of them that are safe (`routes.py`).
         self.inputs = inputs or set()
+        #: The ones among them that an AI model writes (`tool_parameters`).
+        self.tool_inputs: set[str] = set()
         self.safe_fields: set[str] = set()
 
     def add(self, name: str, value: ast.expr) -> None:
@@ -372,13 +375,17 @@ class Context:
             else:
                 self.findings.append(rule.finding(self.path, line))
 
+    # Correccion - Poll: los argumentos de una herramienta tambien los escribe el modelo (#207)
     def from_model(self, node: ast.AST, depth: int = 0) -> bool:
-        """The node holds the answer of an AI model, directly or through a variable."""
+        """The node holds the answer of an AI model or an argument that a model gives to a tool,
+        directly or through a variable."""
         if depth > 2 * MAX_DEPTH or not self.scopes:
             return False
         if is_model_answer(node):
             return True
         if isinstance(node, ast.Name):
-            values = self.scopes[-1].assigned.get(node.id, [])
-            return any(self.from_model(value, depth + 1) for value in values)
+            scope = self.scopes[-1]
+            return node.id in scope.tool_inputs or any(
+                self.from_model(value, depth + 1) for value in scope.assigned.get(node.id, [])
+            )
         return any(self.from_model(child, depth + 1) for child in ast.iter_child_nodes(node))
