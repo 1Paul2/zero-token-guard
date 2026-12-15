@@ -1205,3 +1205,81 @@ def send(message, user, password):
         server.login(user, password)
         server.send_message(message)
 '''
+
+[[case]]
+cwe = "CWE-90"
+name = "LDAP filter built with input"
+path = "directory.py"
+vulnerable = '''
+from flask import request
+
+
+def find(connection):
+    name = request.args["name"]
+    return connection.search("dc=example,dc=com", f"(uid={name})")
+'''
+safe = '''
+from flask import request
+from ldap3.utils.conv import escape_filter_chars
+
+
+def find(connection):
+    name = escape_filter_chars(request.args["name"])
+    return connection.search("dc=example,dc=com", f"(uid={name})")
+'''
+
+[[case]]
+cwe = "CWE-643"
+name = "XPath expression built with input"
+path = "users.py"
+vulnerable = '''
+from flask import request
+from lxml import etree
+
+TREE = etree.parse("users.xml")
+
+
+def find():
+    name = request.args["name"]
+    return len(TREE.xpath(f"//user[@name='{name}']"))
+'''
+safe = '''
+from flask import request
+from lxml import etree
+
+TREE = etree.parse("users.xml")
+
+
+def find():
+    name = request.args["name"]
+    return len(TREE.xpath("//user[@name=$name]", name=name))
+'''
+
+[[case]]
+cwe = "CWE-1236"
+name = "CSV file with text of the request"
+path = "export.py"
+# ZTG-PY-050 reports it with medium severity, which is off by default
+gap = 213
+vulnerable = '''
+import csv
+
+from flask import request
+
+
+def export(out):
+    csv.writer(out).writerow([request.form["name"], request.form["comment"]])
+'''
+safe = '''
+import csv
+
+from flask import request
+
+
+def clean(value):
+    return "'" + value if value.startswith(("=", "+", "-", "@")) else value
+
+
+def export(out):
+    csv.writer(out).writerow([clean(request.form["name"]), clean(request.form["comment"])])
+'''

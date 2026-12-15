@@ -362,7 +362,7 @@ pairs of vulnerable and safe programs.
 | A02 Security Misconfiguration | Covered | [20 rules](docs/rules.md): ZTG-AGT ×1, ZTG-CTR ×6, ZTG-GHA ×1, ZTG-JS ×5, ZTG-PY ×6, ZTG-TF ×1 |
 | A03 Software Supply Chain Failures | Covered | [7 rules](docs/rules.md): ZTG-PKG ×6, ZTG-SB ×1 |
 | A04 Cryptographic Failures | Covered | [20 rules](docs/rules.md): ZTG-AGT ×1, ZTG-JS ×9, ZTG-PY ×9, ZTG-SEC ×1 |
-| A05 Injection | Covered | [18 rules](docs/rules.md): ZTG-GHA ×1, ZTG-JS ×7, ZTG-PY ×7, ZTG-SH ×1, ZTG-TPL ×2 |
+| A05 Injection | Covered | [22 rules](docs/rules.md): ZTG-GHA ×1, ZTG-JS ×8, ZTG-PY ×10, ZTG-SH ×1, ZTG-TPL ×2 |
 | A06 Insecure Design | Covered | [7 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×2 |
 | A07 Authentication Failures | Covered | [59 rules](docs/rules.md): ZTG-CTR ×1, ZTG-JS ×8, ZTG-PY ×5, ZTG-SEC ×44, ZTG-SH ×1 |
 | A08 Software or Data Integrity Failures | Covered | [27 rules](docs/rules.md): ZTG-AGT ×2, ZTG-CTR ×2, ZTG-GHA ×3, ZTG-JS ×4, ZTG-PKG ×4, ZTG-PY ×7, ZTG-SH ×2, ZTG-UNI ×3 |

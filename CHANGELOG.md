@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (203 rules)
+### Checks (207 rules)
 
 - **Secrets** (46 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
@@ -62,7 +62,7 @@ The first version people can install and use (`pip install zero-token-guard`).
   integrity hash, dependencies from Git without a full commit hash or from an archive
   without a hash, versions `*` and `latest`, and `--extra-index-url`, which lets a public
   package replace an internal one.
-- **Python** (47 rules, using `ast`), also in the code cells of Jupyter notebooks, reported
+- **Python** (50 rules, using `ast`), also in the code cells of Jupyter notebooks, reported
   with their cell: SQL injection, code injection, OS command injection,
   TLS verification turned off, unsafe deserialization, debug mode left on (Django settings
   and Flask `app.run(debug=True)`), secrets in logs, tracebacks sent to the client, path
@@ -80,14 +80,15 @@ The first version people can install and use (`pip install zero-token-guard`).
   (OpenAI, Anthropic, Google, LangChain) used as SQL, commands or code, the arguments that a
   model gives to a tool (MCP servers, LangChain, CrewAI, Pydantic AI) used as a path, an
   address, SQL or code, payment webhooks that do not check the signature, passwords sent
-  without encryption (`http://`, SMTP without `starttls()`, FTP, Telnet), input that a
+  without encryption (`http://`, SMTP without `starttls()`, FTP, Telnet), LDAP and XPath
+  searches built with input, input that a
   function of the file passes to another one (up to three calls deep) and, with medium
   severity, other webhooks that do not check who sends the message, other requests to
-  `http://` addresses,
+  `http://` addresses, spreadsheet formulas written by the user,
   session tokens without an expiry, Django sites that answer to any name, forms,
   serializers that accept every field, archives of the request read without a size limit and
   routes that change data without the login check that other routes of the file have.
-- **JavaScript and TypeScript** (49 rules), also in the scripts of `.vue`, `.svelte`,
+- **JavaScript and TypeScript** (50 rules), also in the scripts of `.vue`, `.svelte`,
   `.astro` and `.html` files, where `v-html`, `{@html}` and `set:html` count as HTML
   insertions: code injection, cross-site scripting, OS command
   injection, SQL injection (template strings and `+`), TLS verification turned off, secrets
@@ -109,7 +110,7 @@ The first version people can install and use (`pip install zero-token-guard`).
   handlers and pages (including server actions), Hono and Koa, AI SDKs that run in the
   browser with the key of the server (`dangerouslyAllowBrowser`), payment webhooks (Stripe,
   PayPal, Paddle, Razorpay, Lemon Squeezy) that do not check the signature, passwords and
-  tokens sent to an `http://` address and, with medium severity, webhooks of other services
+  tokens sent to an `http://` address, LDAP searches built with input and, with medium severity, webhooks of other services
   that do not check who sends the message, other requests to `http://` addresses,
   session tokens without an expiry, links to addresses written by users, session tokens kept
   in localStorage, Socket.IO open to every site with credentials, messages sent with
@@ -169,7 +170,7 @@ The first version people can install and use (`pip install zero-token-guard`).
   hidden text.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
-  measured with 152 pairs of programs in [docs/detection.md](docs/detection.md). Together they
+  measured with 156 pairs of programs in [docs/detection.md](docs/detection.md). Together they
   cover all 10 OWASP Top 10:2025 categories and 15 of the CWE Top 25 (2025).
 
 ### Commands
