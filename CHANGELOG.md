@@ -165,7 +165,8 @@ The first version people can install and use (`pip install zero-token-guard`).
 - `install --git-hook`: a pre-commit check for code you write yourself, plus a warning when
   a commit would publish a personal email address. A `pre-commit` framework hook is included.
 - `scan`: the same checks on demand or in CI (`--staged`, `--min-severity`), with exit codes
-  for CI.
+  for CI. `--agent-config` reads only the settings of coding agents, to review a project
+  before you open it with one.
 - `doctor`: checks the installation, the config file, the network checks and the commit
   email, with a one-line fix for each warning. It runs the installed hook on a file with a known
   problem, and says when hooks are turned off or a check failed in the last days.

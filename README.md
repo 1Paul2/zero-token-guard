@@ -258,6 +258,8 @@ zero-token-guard scan                        # the current folder
 zero-token-guard scan src app.py             # files and folders
 zero-token-guard scan --staged               # what `git commit` would record
 zero-token-guard scan --min-severity medium  # also report medium findings
+zero-token-guard scan --agent-config         # only agent settings: run it before opening
+                                             # a project you did not write with an agent
 ```
 
 A manual scan lists every finding with its severity, never hides a finding it already

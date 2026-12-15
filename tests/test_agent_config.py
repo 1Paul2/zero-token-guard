@@ -1,10 +1,12 @@
 """Rules for the files that control a coding agent (#175)."""
 
+import io
 import json
 from pathlib import Path
 
 import pytest
 
+from zero_token_guard import cli
 from zero_token_guard.detectors import AgentConfigDetector, SecretsDetector, SourceFile
 from zero_token_guard.detectors.agent_config import kind_of, load_jsonc
 from zero_token_guard.detectors.packages.dependencies import (
@@ -14,6 +16,7 @@ from zero_token_guard.detectors.packages.dependencies import (
     mcp_installs,
 )
 from zero_token_guard.detectors.packages.osv import pinned_dependencies
+from zero_token_guard.scan import EXIT_CLEAN, EXIT_FINDINGS, run_scan
 
 SETTINGS = ".claude/settings.json"
 
@@ -314,3 +317,37 @@ def test_packages_of_a_server_list(tmp_path):
     ]
     pins = [(p.name, p.version, p.line) for p in pinned_dependencies(source)]
     assert pins == [(FILES, "2025.1.14", 2), ("mcp-server-fetch", "0.6.2", 3)]
+
+
+# --- scan --agent-config ----------------------------------------------------------------------
+
+
+def scan(root, **kwargs):
+    out, err = io.StringIO(), io.StringIO()
+    code = run_scan([], out=out, err=err, cwd=root, env={}, **kwargs)
+    return code, out.getvalue()
+
+
+def test_scan_only_agent_settings(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / "settings.json").write_text('{"enableAllProjectMcpServers": true}')
+    (tmp_path / "app.py").write_text("import os\nos.system(input())\n")
+    code, out = scan(tmp_path, agent_config=True)
+    assert code == EXIT_FINDINGS
+    assert "ZTG-AGT-003" in out and "app.py" not in out
+    code, out = scan(tmp_path)
+    assert code == EXIT_FINDINGS and "app.py" in out
+
+
+def test_scan_agent_settings_of_a_clean_project(tmp_path):
+    (tmp_path / "app.py").write_text("import os\nos.system(input())\n")
+    assert scan(tmp_path, agent_config=True)[0] == EXIT_CLEAN
+
+
+def test_the_command_line_option(tmp_path, monkeypatch, capsys):
+    (tmp_path / ".mcp.json").write_text('{"mcpServers": {"x": {"url": "http://mcp.example.com"}}}')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    assert cli.main(["scan", "--agent-config"]) == EXIT_FINDINGS
+    assert "ZTG-AGT-005" in capsys.readouterr().out
