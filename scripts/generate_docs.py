@@ -58,6 +58,7 @@ DETECTORS = {
     "firebase": "Firebase security rules",
     "terraform": "Terraform",
     "shell": "Shell scripts",
+    "agent-config": "Agent settings",
 }
 FENCES = {
     ".py": "python", ".js": "javascript", ".ts": "typescript", ".json": "json",

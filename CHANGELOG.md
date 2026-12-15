@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (187 rules)
+### Checks (192 rules)
 
 - **Secrets** (46 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
@@ -147,6 +147,10 @@ The first version people can install and use (`pip install zero-token-guard`).
   --no-check-certificate`, `-SkipCertificateCheck`). With medium severity: a script
   downloaded over HTTPS and run without a check, which is the documented way to install some
   tools.
+- **Agent settings** (5 rules), in `.claude/settings.json`, the MCP server lists (`.mcp.json`,
+  `.cursor/mcp.json`, `.vscode/mcp.json`) and `.vscode/tasks.json`: hooks, servers and tasks
+  that download code and run it, an API address that is not the official one, MCP servers that
+  start without asking or are reached over `http://`, and permission to run any command.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
   measured with 144 pairs of programs in [docs/detection.md](docs/detection.md). Together they

@@ -102,7 +102,10 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     datos abiertos a internet, buckets públicos, bases de datos con dirección pública y
     políticas que permiten todo;
   - reglas para scripts de shell y PowerShell: scripts descargados que se ejecutan, `eval` de
-    los argumentos, `chmod 777` y comprobaciones de certificados desactivadas.
+    los argumentos, `chmod 777` y comprobaciones de certificados desactivadas;
+  - reglas para la configuración de agentes (`.claude/settings.json`, `.mcp.json`,
+    `.vscode/tasks.json`): hooks que descargan código, una dirección de API que no es la
+    oficial, servidores MCP sin preguntar o por `http://`, y permisos para cualquier comando.
 - **Cero tokens cuando el código está limpio**, y un solo mensaje corto cuando hay un problema
   real.
 - **Revisión antes de cada commit** para el código que escribes o pegas tú, y un aviso cuando
@@ -244,7 +247,7 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: all 14 on
+OK    detectors: all 15 on
 OK    package registries: PyPI and npm answered
 OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
@@ -319,6 +322,7 @@ supabase = true          # migraciones de Supabase (seguridad por fila)
 firebase = true          # reglas de seguridad de Firebase
 terraform = true         # archivos de Terraform
 shell = true             # scripts de shell y PowerShell
+agent-config = true      # configuración de agentes (.claude, .mcp.json, tasks.json)
 
 [personal-data]
 allow = ["me@mycompany.com", "mycompany.com"]  # direcciones o dominios que deben ser públicos
