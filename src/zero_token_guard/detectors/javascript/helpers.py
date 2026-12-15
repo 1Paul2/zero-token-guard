@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import itertools
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from functools import partial
 
 from zero_token_guard.detectors.common.views import (
     Views,
@@ -22,6 +23,7 @@ from zero_token_guard.detectors.common.views import (
     skip_space,
     split_values,
 )
+from zero_token_guard.detectors.javascript.follow import names_at
 from zero_token_guard.detectors.javascript.lexer import tokenize
 from zero_token_guard.detectors.javascript.request import (
     REQUEST_INPUT,
@@ -68,15 +70,16 @@ class Helper:
 
 
 # Correccion - Poll: tambien revisa las funciones que puede llamar un modelo de IA (#207)
+# Correccion - Poll: una segunda variable tambien lleva la entrada a una funcion (#260)
 def helpers(views: Views, line_of) -> Iterator[Helper]:
     """The functions of the file that a call or an AI model gives input to. `line_of` turns an
     offset of the file into its line."""
     names = input_names(views)
     imports = "\n".join(match.group(0) for match in IMPORT_LINE.finditer(views.text))
-    called_by_model: list[tuple[Tool, set[str]]] = []
+    called_by_model: list[tuple[Tool, Callable[[int], set[str]]]] = []
     for tool in itertools.islice(tools(views), MOST_TOOLS):
         copy = _copy(views, imports, tool.names, tool.start, tool.end, source=CHECKED_TYPE)
-        called_by_model.append((tool, input_names(copy.views)))
+        called_by_model.append((tool, partial(_names_in_copy, copy)))
         yield copy
     if not names and not called_by_model and not REQUEST_INPUT.search(views.code):
         return  # no input in the file: nothing to follow
@@ -92,15 +95,20 @@ def helpers(views: Views, line_of) -> Iterator[Helper]:
         if counts[name] > 1 or followed >= MOST_HELPERS:
             continue
         outside = [i for i in calls.get(name, []) if not body_start <= i < body_end]
-        call = _call_with_input(views, outside, parameters, names)
-        for tool, given_names in called_by_model if call is None else ():
+        call = _call_with_input(views, outside, parameters, partial(names_at, views, url=True))
+        for tool, names_of in called_by_model if call is None else ():
             inside = [i for i in outside if tool.start <= i < tool.end]
-            call = call or _call_with_input(views, inside, parameters, given_names)
+            call = call or _call_with_input(views, inside, parameters, names_of)
         if call is None:
             continue
         given, call_offset = call
         followed += 1
         yield _copy(views, imports, given, body_start, body_end, name, line_of(call_offset))
+
+
+def _names_in_copy(copy: Helper, offset: int) -> set[str]:
+    """The variables with input at an offset of the file that is inside of the copied body."""
+    return names_at(copy.views, offset - copy.file_start + copy.copy_start, url=True)
 
 
 def _copy(
@@ -144,16 +152,18 @@ def _functions(views: Views) -> Iterator[tuple[str, list[str], int, int]]:
 
 
 def _call_with_input(
-    views: Views, calls: list[int], parameters: list[str], names: set[str]
+    views: Views, calls: list[int], parameters: list[str], names_of: Callable[[int], set[str]]
 ) -> tuple[set[str], int] | None:
     """The parameters that a call of the function gives input to. `calls` are the offsets of the
-    calls of its name outside of its own body."""
+    calls of its name outside of its own body, and `names_of` gives the variables that carry
+    input at one of them."""
     for offset in calls:
         if _is_definition(views, offset):
             continue
         span = call_arguments(views, views.code.index("(", offset) + 1)
         if span is None:
             continue
+        names = names_of(offset)
         given = {
             parameter
             for parameter, (a, b) in zip(parameters, split_values(views, *span), strict=False)

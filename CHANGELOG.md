@@ -107,7 +107,8 @@ The first version people can install and use (`pip install zero-token-guard`).
   client's name, rate limits and protections that are never used, answers of AI models
   (OpenAI, Anthropic, Google, the Vercel AI SDK, LangChain) used as SQL, commands, code or
   HTML, the arguments that a model gives to a tool (MCP servers, the Vercel AI SDK,
-  LangChain), input that a function of the file passes to another one, input of Next.js route
+  LangChain), input kept in a second variable (`const full = path.join(folder, name)`, up to
+  three steps), input that a function of the file passes to another one, input of Next.js route
   handlers and pages (including server actions), Hono and Koa, AI SDKs that run in the
   browser with the key of the server (`dangerouslyAllowBrowser`), payment webhooks (Stripe,
   PayPal, Paddle, Razorpay, Lemon Squeezy) that do not check the signature, passwords and
@@ -173,7 +174,7 @@ The first version people can install and use (`pip install zero-token-guard`).
   hidden text.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
-  measured with 164 pairs of programs in [docs/detection.md](docs/detection.md). Together they
+  measured with 166 pairs of programs in [docs/detection.md](docs/detection.md). Together they
   cover all 10 OWASP Top 10:2025 categories and 15 of the CWE Top 25 (2025).
 
 ### Commands
