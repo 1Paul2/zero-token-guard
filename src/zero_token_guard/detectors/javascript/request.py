@@ -79,12 +79,17 @@ def _input_names(views: Views, source: re.Pattern[str]) -> set[str]:
             continue  # `https://api.example.com/users/${req.params.id}`: only the path changes
         if is_check(text):
             continue  # `ALLOWED.includes(req.query.url) ? req.query.url : HOME`
-        if match.group("name"):
-            names.add(match.group("name"))
-        for part in (match.group("names") or "").split(","):
-            local = part.split(":")[-1].split("=")[0].strip()
-            if re.fullmatch(r"[\w$]+", local):
-                names.add(local)
+        names |= declared_names(match)
+    return names
+
+
+def declared_names(match: re.Match[str]) -> set[str]:
+    """The variables of a `DECLARATION`: `const name`, `const { a, b: c = 1 }`."""
+    names = {match.group("name")} if match.group("name") else set()
+    for part in (match.group("names") or "").split(","):
+        local = part.split(":")[-1].split("=")[0].strip()
+        if re.fullmatch(r"[\w$]+", local):
+            names.add(local)
     return names
 
 
@@ -135,6 +140,12 @@ def _is_path_safe_allow_list(literal: str) -> bool:
 def checked_values(views: Views) -> set[str]:
     """Values tested against such an allow-list anywhere in the file, without spaces:
     `id` in `if (!ID_PATTERN.test(id)) return ...`, or `req.params.id`."""
+    if "checked" not in views.known:
+        views.known["checked"] = _checked_values(views)
+    return views.known["checked"]
+
+
+def _checked_values(views: Views) -> set[str]:
     regexes = {t.end: t for t in views.tokens if t.kind == "regex"}
     safe_names = set()
     for token in regexes.values():
@@ -201,12 +212,7 @@ def _direct_names(views: Views) -> set[str]:
             value = blank_brackets(match.group("value")).strip()
             if not _starts_with_input(value):
                 continue
-            if match.group("name"):
-                names.add(match.group("name"))
-            for part in (match.group("names") or "").split(","):
-                local = part.split(":")[-1].split("=")[0].strip()
-                if re.fullmatch(r"[\w$]+", local):
-                    names.add(local)
+            names |= declared_names(match)
         views.known[key] = names
     return views.known[key]
 

@@ -10,9 +10,13 @@ from zero_token_guard.detectors import PythonRulesDetector, SourceFile, default_
 from zero_token_guard.hook import main
 from zero_token_guard.rules import all_rules
 
+#: Rules of medium severity about options that many examples here have: test_small_settings.py.
+SMALL_SETTINGS = {"ZTG-PY-051", "ZTG-PY-052"}
+
 
 def ids(code, name="app.py"):
-    return [f.rule_id for f in PythonRulesDetector().scan(SourceFile(Path(name), code))]
+    found = PythonRulesDetector().scan(SourceFile(Path(name), code))
+    return [f.rule_id for f in found if f.rule_id not in SMALL_SETTINGS]
 
 
 def test_enabled_by_default_and_only_for_python():
@@ -23,7 +27,7 @@ def test_enabled_by_default_and_only_for_python():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "python"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 44)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-PY-{n:03d}" for n in range(1, 55)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1672,6 +1676,13 @@ def test_csrf_off_reported(code):
         ("WTF_CSRF_ENABLED = False\n", "settings/local.py"),
         ("WTF_CSRF_ENABLED = True\n", "config.py"),
         ("def hook(request):\n    return HttpResponse('csrf_exempt')\n", "views.py"),
+        # a webhook that checks who sends the message
+        ("@csrf_exempt\ndef hook(request):\n    check_signature(request)\n", "views.py"),
+        (
+            "@csrf_exempt\ndef hook(request):\n"
+            "    event = stripe.Webhook.construct_event(request.body, sent, KEY)\n",
+            "views.py",
+        ),
     ],
 )
 def test_csrf_off_not_reported(code, name):
@@ -1862,3 +1873,25 @@ def test_hook_end_to_end(tmp_path):
         "db.py:2  ZTG-PY-001 SQL injection (CWE-89)  "
         "use a parameterized query: execute(sql, params) with placeholders, never string building"
     )
+
+
+# --- fields of the input, and functions that receive it (#207) --------------------------------
+
+
+def test_fields_read_with_brackets_are_input():
+    code = (
+        "import requests\nfrom flask import request\ndef load():\n"
+        "    data = request.get_json()\n    return requests.get({0})\n"
+    )
+    assert ids(code.replace("{0}", "data['url']")) == ["ZTG-PY-010"]
+    assert ids(code.replace("{0}", "SITES[data['site']]")) == []
+
+
+def test_the_message_names_the_caller_when_it_is_written_first():
+    code = (
+        "from flask import request\ndef read():\n    return load(request.args['name'])\n"
+        "def load(path):\n    return open(path).read()\n"
+    )
+    (finding,) = PythonRulesDetector().scan(SourceFile(Path("app.py"), code))
+    assert finding.line == 5
+    assert "read() passes to load()" in finding.message

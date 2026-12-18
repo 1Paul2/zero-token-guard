@@ -6,6 +6,8 @@
   `sh -c`, `cmd /c` or `powershell -Command`; and raw text in `Bun.$`.
 - ZTG-JS-030 An XML parser that reads external entities: libxmljs with `noent: true`, so the XML
   can include `/etc/passwd` or call an internal address.
+- ZTG-JS-050 A filter of an LDAP search (ldapjs, ldapts) built with input: `*` or
+  `)(uid=admin` changes who is found (#213).
 """
 
 from __future__ import annotations
@@ -19,10 +21,19 @@ from zero_token_guard.detectors.common.views import (
     first_argument_end,
     split_values,
 )
+from zero_token_guard.detectors.javascript.checks import guarded_values
 from zero_token_guard.detectors.javascript.imports import module_calls
-from zero_token_guard.detectors.javascript.request import direct_input
+from zero_token_guard.detectors.javascript.request import (
+    carries_input,
+    direct_input,
+    input_names,
+)
 from zero_token_guard.detectors.javascript.rule import js_rule
-from zero_token_guard.detectors.javascript.values import built_string, is_constant_value
+from zero_token_guard.detectors.javascript.values import (
+    built_string,
+    is_constant_value,
+    top_level_code,
+)
 from zero_token_guard.rules import Rule
 
 EVAL_RULE = js_rule(
@@ -73,6 +84,19 @@ XML_RULE = js_rule(
     "remove noent: true; libxmljs does not read external entities by default",
     "XML_External_Entity_Prevention_Cheat_Sheet",
 )
+LDAP_RULE = js_rule(
+    "ZTG-JS-050",
+    "LDAP injection",
+    "CWE-90",
+    "A05",
+    "build the filter with the classes of ldapjs: new EqualityFilter({ attribute, value })",
+    "LDAP_Injection_Prevention_Cheat_Sheet",
+)
+LDAP_FILE = re.compile(r"""['"](?:ldapjs|ldapts|ldapjs-client|@ldapjs/[\w-]+)['"]""")
+#: `{ filter: `(uid=${name})` }` and `{ scope: 'sub', filter }`, the options of a search.
+LDAP_FILTER = re.compile(r"(?<![\w$.])filter\s*(?::\s*|(?=[,}]))")
+#: `const filter = new EqualityFilter({ ... })`, which escapes the value.
+FILTER_OBJECT = re.compile(r"\b(?:const|let|var)\s+([\w$]+)\s*=\s*new\s+[\w$.]*Filter\b")
 #: libxmljs and libxmljs2 read external entities only with `noent: true`.
 XML_PARSE = re.compile(r"\bparseXml(?:String|Async)?\s*\(|\bSaxParser\b|\bfromXml\b")
 NOENT = re.compile(r"(?<![\w$.])noent\s*:\s*true\b")
@@ -82,6 +106,8 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
     if XML_PARSE.search(views.code):
         for match in NOENT.finditer(views.code):
             yield XML_RULE, match.start()
+    if LDAP_FILE.search(views.text):
+        yield from _ldap_filters(views)
     for match in EVAL_CALL.finditer(views.code):
         if not is_constant_value(views, match.end(), ")"):
             yield EVAL_RULE, match.start()
@@ -101,6 +127,19 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
         if token.kind == "template" and views.code.endswith("$", 0, token.start):
             if BUN_RAW.search(views.text, token.start, token.end):
                 yield EXEC_RULE, token.start
+
+
+def _ldap_filters(views: Views) -> Iterator[tuple[Rule, int]]:
+    """A filter built with input. A value passed through a function (`escape(name)`) is taken to
+    be safe."""
+    names = input_names(views) - set(FILTER_OBJECT.findall(views.code))
+    for match in LDAP_FILTER.finditer(views.code):
+        end = match.end()
+        if ":" in match.group():
+            end = first_argument_end(views, end, len(views.code))
+        code = top_level_code(views, match.start(), end)
+        if carries_input(code, names, guarded_values(views)):
+            yield LDAP_RULE, match.start()
 
 
 def _runs_values_in_a_shell(views: Views, start: int, end: int) -> bool:

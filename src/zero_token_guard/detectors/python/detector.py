@@ -11,8 +11,10 @@ again with the parameter as input, up to `HELPER_STEPS` times (a helper that cal
 from __future__ import annotations
 
 import ast
+import dataclasses
 
 from zero_token_guard.detectors.base import PYTHON_EXTENSIONS, Detector, SourceFile
+from zero_token_guard.detectors.notebooks import NOTEBOOK_SUFFIX, is_notebook, python_of
 from zero_token_guard.detectors.python import (
     access,
     auth,
@@ -21,16 +23,40 @@ from zero_token_guard.detectors.python import (
     injection,
     leaks,
     models,
+    queries,
+    regexes,
+    settings,
     system,
+    transport,
     web,
+    webhooks,
 )
 from zero_token_guard.detectors.python.context import Context, Scope
 from zero_token_guard.detectors.python.nodes import imported_modules, name_of, owner_of
-from zero_token_guard.detectors.python.routes import request_parameters, safe_fields
+from zero_token_guard.detectors.python.routes import (
+    request_parameters,
+    safe_fields,
+    tool_parameters,
+)
 from zero_token_guard.detectors.python.rule import DETECTOR_NAME
 from zero_token_guard.findings import Finding
 
-FAMILIES = (injection, html, web, auth, access, crypto, leaks, models, system)
+FAMILIES = (
+    injection,
+    html,
+    web,
+    auth,
+    access,
+    crypto,
+    leaks,
+    models,
+    queries,
+    regexes,
+    settings,
+    system,
+    transport,
+    webhooks,
+)
 #: How many times input is followed into the functions of the file that receive it.
 HELPER_STEPS = 3
 Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -56,12 +82,17 @@ class _Visitor(ast.NodeVisitor):
         #: Functions of the file that got input in a call, to check again.
         self.pending: dict[int, Function] = {}
 
+    # Correccion - Poll: el mensaje nombra la funcion que pasa la entrada, aunque este antes (#207)
+    # Correccion - Poll: los argumentos de las herramientas de un modelo son entrada (#207)
     def _visit_function(self, node: ast.AST) -> None:
         scope = Scope(function=node)
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             classes = self.context.class_definitions
             scope.inputs = request_parameters(node, self.context.modules, classes)
-            scope.inputs |= self.context.helper_inputs.get(id(node), set())
+            scope.tool_inputs = tool_parameters(node, self.context.modules, classes)
+            scope.inputs |= scope.tool_inputs
+            if self.context.helper is not None:
+                scope.inputs |= self.context.helper_inputs.get(id(node), set())
             if scope.inputs:
                 scope.safe_fields = safe_fields(node, classes)
             for check in DEFINITION_CHECKS:
@@ -180,9 +211,12 @@ class _Visitor(ast.NodeVisitor):
 
 class PythonRulesDetector(Detector):
     name = DETECTOR_NAME
-    extensions = PYTHON_EXTENSIONS
+    extensions = PYTHON_EXTENSIONS | {NOTEBOOK_SUFFIX}
 
+    # Correccion - Poll: also reads the code cells of Jupyter notebooks (#156)
     def scan(self, source: SourceFile) -> list[Finding]:
+        if is_notebook(source.path):
+            return _scan_notebook(self, source)
         tree = source.python_ast
         if tree is None:
             return []  # not Python, or not readable: `source.broken_line` says it
@@ -197,3 +231,26 @@ class PythonRulesDetector(Detector):
                 visitor.visit(function)
             context.helper = None
         return sorted(context.findings, key=lambda f: (f.line, f.rule_id))
+
+
+def _scan_notebook(detector: PythonRulesDetector, source: SourceFile) -> list[Finding]:
+    """The findings of the code cells, at the line of the notebook and with their cell."""
+    code, origins = python_of(source.text)
+    if not origins:
+        return []
+    joined = SourceFile(source.path.with_name(source.path.name + ".py"), code)
+    found = []
+    for finding in detector.scan(joined):
+        if not 1 <= finding.line <= len(origins):
+            continue
+        origin = origins[finding.line - 1]
+        where = f"(cell {origin.cell}, line {origin.line})"
+        found.append(
+            dataclasses.replace(
+                finding,
+                file=source.path,
+                line=origin.file_line,
+                message=f"{finding.message} {where}",
+            )
+        )
+    return found

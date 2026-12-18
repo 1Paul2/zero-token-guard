@@ -1,0 +1,13 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          image: acme/api:1.0
+          env:
+            - name: DATABASE_PASSWORD
+              value: "pX7k29QmLz4w"

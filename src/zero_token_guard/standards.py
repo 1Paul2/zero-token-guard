@@ -5,7 +5,7 @@ The coverage table in the README is generated from this module and the rule regi
 
 An entry is covered when a rule reports that CWE, or a more specific one that MITRE lists as
 its child (for example eval injection, CWE-95, is a kind of code injection, CWE-94). Entries
-that cannot be found by reading Python or JavaScript code say why. Every other entry has at
+that cannot be found by reading code say why. Every other entry has at
 least one rule (#46, #47); a test keeps it that way.
 """
 
@@ -59,6 +59,8 @@ AUTHORIZATION = "Depends on who may do what in the app; the code alone does not 
 
 #: Why an entry cannot be found by reading the code. Everything not covered and not listed
 #: here is detectable, and is open work.
+# Correccion - Poll: CWE-862 is no longer out of scope, the Supabase rules cover it (#159)
+# Correccion - Poll: neither is CWE-284, which the Terraform rules cover (#161)
 OUT_OF_SCOPE: dict[str, str] = {
     "CWE-787": MEMORY_SAFETY,
     "CWE-416": MEMORY_SAFETY,
@@ -67,9 +69,7 @@ OUT_OF_SCOPE: dict[str, str] = {
     "CWE-476": MEMORY_SAFETY,
     "CWE-121": MEMORY_SAFETY,
     "CWE-122": MEMORY_SAFETY,
-    "CWE-862": AUTHORIZATION,
     "CWE-863": AUTHORIZATION,
-    "CWE-284": AUTHORIZATION,
     "CWE-639": AUTHORIZATION,
     "CWE-20": "A whole family of checks, not one line; its concrete cases (injection, path "
     "traversal, SSRF) have rules",

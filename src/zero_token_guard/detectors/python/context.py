@@ -3,7 +3,8 @@
 Input from the request is followed through variables of the same function, f-strings,
 `os.path.join` and `/`; any other call (`secure_filename`, `basename`) counts as a check, and
 so does a condition on the value (`checks.py`). The answer of an AI model counts as input too:
-whoever writes part of the prompt can choose it (#146).
+whoever writes part of the prompt can choose it (#146). So do the arguments of the functions that
+a model can call, such as the tools of an MCP server (#207).
 """
 
 from __future__ import annotations
@@ -133,6 +134,8 @@ class Scope:
             self.parameters = {a.arg: a.annotation for a in every}
         #: Parameters that come from the request, and fields of them that are safe (`routes.py`).
         self.inputs = inputs or set()
+        #: The ones among them that an AI model writes (`tool_parameters`).
+        self.tool_inputs: set[str] = set()
         self.safe_fields: set[str] = set()
 
     def add(self, name: str, value: ast.expr) -> None:
@@ -251,6 +254,7 @@ class Context:
         return bool(name) and (name in (scope.checked or ()) or name in scope.safe_fields)
 
     # Correccion - Poll: un valor que la funcion ya reviso no cuenta como entrada
+    # Correccion - Poll: los campos que se leen con corchetes tambien son entrada (#207)
     def from_request(self, node: ast.AST | None, depth: int = 0) -> bool:
         """True if `node` carries a value the client controls: part of the request
         (`request.args["f"]`, `request.files["doc"].filename`), a route parameter, or a
@@ -268,7 +272,8 @@ class Context:
                 return True
         if isinstance(node, ast.Await):  # `await client.messages.create(...)`
             return self.from_request(node.value, depth + 1)
-        if isinstance(node, ast.Attribute):  # `upload.filename`, where upload is input
+        # `upload.filename` and `arguments["path"]`, where the first name is input
+        if isinstance(node, ast.Attribute | ast.Subscript):
             return self.from_request(node.value, depth + 1)
         if isinstance(node, ast.Call):
             if name_of(node.func) not in KEEPING_CALLS:
@@ -294,6 +299,19 @@ class Context:
         if isinstance(node, ast.BoolOp):  # `request.args.get("next") or "/"`
             return any(self.from_request(value, depth + 1) for value in node.values)
         return False
+
+    def text_start(self, node: ast.AST, depth: int = 0) -> str:
+        """The text that a value starts with, also through a variable: `f"{API}/login"` ->
+        "http://api.example.com". Empty when it is not written in the code."""
+        if depth > MAX_DEPTH:
+            return ""
+        if isinstance(node, ast.Constant):
+            return node.value if isinstance(node.value, str) else ""
+        if isinstance(node, ast.Name):
+            values = self.values_of(node.id)
+            return self.text_start(values[0], depth + 1) if len(values) == 1 else ""
+        first = next((p for p in _pieces(node) if not is_constant(p, "")), node)
+        return "" if first is node else self.text_start(first, depth + 1)
 
     # Correccion - Poll: una direccion que empieza con un valor del programa tiene servidor fijo
     def fixed_url(self, node: ast.AST, depth: int = 0) -> bool:
@@ -370,13 +388,17 @@ class Context:
             else:
                 self.findings.append(rule.finding(self.path, line))
 
+    # Correccion - Poll: los argumentos de una herramienta tambien los escribe el modelo (#207)
     def from_model(self, node: ast.AST, depth: int = 0) -> bool:
-        """The node holds the answer of an AI model, directly or through a variable."""
+        """The node holds the answer of an AI model or an argument that a model gives to a tool,
+        directly or through a variable."""
         if depth > 2 * MAX_DEPTH or not self.scopes:
             return False
         if is_model_answer(node):
             return True
         if isinstance(node, ast.Name):
-            values = self.scopes[-1].assigned.get(node.id, [])
-            return any(self.from_model(value, depth + 1) for value in values)
+            scope = self.scopes[-1]
+            return node.id in scope.tool_inputs or any(
+                self.from_model(value, depth + 1) for value in scope.assigned.get(node.id, [])
+            )
         return any(self.from_model(child, depth + 1) for child in ast.iter_child_nodes(node))

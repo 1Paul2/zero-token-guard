@@ -74,18 +74,46 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
 - **Three built-in detectors**, with no external tools required:
   - secrets and personal data (API keys, tokens, passwords, personal emails...), always masked
     in the output;
-  - hallucinated packages in `requirements.txt`, `pyproject.toml` and `package.json`, and
+  - hallucinated packages in `requirements.txt`, `pyproject.toml`, `package.json`, `Pipfile`,
+    `setup.py`, `setup.cfg`, scripts with inline metadata, `Cargo.toml`, `go.mod`, `Gemfile`,
+    `composer.json`, the `!pip install` lines of notebooks and the packages that MCP server
+    lists start with `npx` and `uvx`, and
     pinned versions with known vulnerabilities (from the public [OSV](https://osv.dev)
-    database). `pip install`, `npm install` and similar commands are checked **before** they
-    run;
-  - vulnerability rules for Python and JavaScript/TypeScript, mapped to CWE and OWASP Top 10.
+    database), also the indirect ones listed in lockfiles, and install scripts that download
+    and run code. `pip install`, `npm install` and similar commands are checked **before**
+    they run;
+  - vulnerability rules for Python (also in Jupyter notebooks) and JavaScript/TypeScript (also
+    inside `.vue`, `.svelte`, `.astro` and `.html` files), mapped to CWE and OWASP Top 10, and values that HTML
+    templates (Jinja2, Django, EJS, Handlebars, Blade, ERB) insert without escaping. The
+    arguments that an AI model gives to the tools of an MCP server count as input too;
+  - vulnerability rules for PHP, with Laravel, Symfony and WordPress: SQL and command
+    injection, cross-site scripting, unsafe `unserialize`, files chosen by the user;
+  - rules for GitHub Actions workflows: script injection, code of a pull request run with
+    secrets, actions that can change, and secrets in logs and command lines;
+  - rules for Dockerfiles, Compose and Kubernetes: downloaded scripts, privileged
+    containers, the Docker socket, host namespaces and open database ports;
+  - rules for Supabase migrations: tables without row level security, policies open to
+    everyone, and functions that run with their owner's rights;
+  - rules for Firebase security rules (Firestore, Storage, Realtime Database): data open to
+    everyone, the "test mode" of the console, and writes allowed to any signed-in user;
+  - rules for Terraform (AWS, Google Cloud, Azure): administration and database ports open to
+    the internet, public buckets, databases with a public address and policies that allow
+    everything;
+  - rules for shell and PowerShell scripts: downloaded scripts that are run, `eval` of the
+    arguments, `chmod 777` and certificate checks turned off;
+  - rules for agent settings (`.claude/settings.json`, `.mcp.json`, `.vscode/tasks.json`):
+    hooks that download code, an API address that is not the official one, MCP servers that
+    start without asking or over `http://`, and permission to run any command;
+  - text that people cannot see and an AI model can, in any file (`CLAUDE.md`, skills, code),
+    and characters that make code look different from what it does.
 - **Zero tokens when clean**, and a single short message when there is a real problem.
 - **Pre-commit check** for code you write or paste yourself, plus a warning when your commits
   would publish a personal email address.
 - **One-command installer** (`zero-token-guard install`) that adds the hook without breaking
   your existing Claude Code settings, and a `doctor` command to check the setup.
 - **Private by design**: your code never leaves your machine; only package names (and pinned
-  versions) are sent to PyPI, npm and OSV.
+  versions) are sent to the public package registries (PyPI, npm, crates.io, RubyGems,
+  Packagist) and OSV.
 - Python standard library only, on Windows, macOS and Linux.
 
 ## Privacy
@@ -94,10 +122,13 @@ zero-token-guard is built so that it can never leak what it protects:
 
 - **Your code never leaves your machine.** Every check runs locally.
 - **The only network traffic** is the name (and, for known-vulnerability checks, the version)
-  of the packages listed in your dependency files, or in a command that installs them, sent to
-  the public PyPI and npm registries to check that they exist, and to the public
-  [OSV](https://osv.dev) database to look up known vulnerabilities. A command that uses a
-  private registry is not checked, so its names are not sent. No file content, no paths, no
+  of the packages listed in your dependency files, in your MCP server lists (`npx`, `uvx`), or
+  in a command that installs them, sent to
+  the public registries (PyPI, npm, crates.io, RubyGems and Packagist) to check that they
+  exist, and to the public [OSV](https://osv.dev) database to look up known vulnerabilities.
+  Go modules are only looked up in OSV. A command or a file that uses a private registry
+  (a private index in a `Pipfile`, a private `source` in a `Gemfile`, `repositories` in a
+  `composer.json`, a `git` or `path` dependency) is not checked, so its names are not sent. No file content, no paths, no
   telemetry. A test makes sure no other part of the code can use the network.
 - **Secrets are never printed in full.** The message sent to Claude contains only the location
   and the rule (`config.py:3  ZTG-SEC-001 AWS access key (CWE-798)  ...`), never the value.
@@ -210,7 +241,7 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: secrets, personal-data, packages, vulnerabilities, python, javascript
+OK    detectors: all 16 on
 OK    package registries: PyPI and npm answered
 OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
@@ -232,6 +263,8 @@ zero-token-guard scan                        # the current folder
 zero-token-guard scan src app.py             # files and folders
 zero-token-guard scan --staged               # what `git commit` would record
 zero-token-guard scan --min-severity medium  # also report medium findings
+zero-token-guard scan --agent-config         # only agent settings and instructions: run it
+                                             # before opening someone else's project with one
 ```
 
 A manual scan lists every finding with its severity, never hides a finding it already
@@ -274,8 +307,19 @@ secrets = true
 personal-data = true
 packages = true          # uses the network: package names only
 vulnerabilities = true   # uses the network: names and pinned versions only
+sources = true           # where the packages come from (offline)
 python = true
 javascript = true
+php = true
+templates = true         # HTML templates (Jinja2, Django, EJS, Handlebars...)
+workflows = true         # GitHub Actions workflows
+containers = true        # Dockerfile, Compose and Kubernetes files
+supabase = true          # Supabase migrations (row level security)
+firebase = true          # Firebase security rules
+terraform = true         # Terraform files
+shell = true             # shell and PowerShell scripts
+agent-config = true      # agent settings (.claude, .mcp.json, tasks.json)
+hidden-text = true       # invisible characters, also in CLAUDE.md and skills
 
 [personal-data]
 allow = ["me@mycompany.com", "mycompany.com"]  # addresses or domains meant to be public
@@ -317,44 +361,44 @@ pairs of vulnerable and safe programs.
 
 | Category | Status | Rules or reason |
 |---|---|---|
-| A01 Broken Access Control | Covered | [22 rules](docs/rules.md): ZTG-JS ×7, ZTG-PII ×7, ZTG-PY ×8 |
-| A02 Security Misconfiguration | Covered | [11 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×6 |
-| A03 Software Supply Chain Failures | Covered | [ZTG-PKG-001](docs/rules.md#ztg-pkg-001-package-does-not-exist), [ZTG-PKG-002](docs/rules.md#ztg-pkg-002-package-is-very-new), [ZTG-PKG-003](docs/rules.md#ztg-pkg-003-name-close-to-a-popular-package), [ZTG-PKG-004](docs/rules.md#ztg-pkg-004-dependency-version-has-known-vulnerabilities) |
-| A04 Cryptographic Failures | Covered | [15 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7, ZTG-SEC ×1 |
-| A05 Injection | Covered | [14 rules](docs/rules.md): ZTG-JS ×7, ZTG-PY ×7 |
-| A06 Insecure Design | Covered | [7 rules](docs/rules.md): ZTG-JS ×5, ZTG-PY ×2 |
-| A07 Authentication Failures | Covered | [36 rules](docs/rules.md): ZTG-JS ×8, ZTG-PY ×5, ZTG-SEC ×23 |
-| A08 Software or Data Integrity Failures | Covered | [7 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×5 |
-| A09 Security Logging and Alerting Failures | Covered | [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log) |
-| A10 Mishandling of Exceptional Conditions | Covered | [ZTG-JS-007](docs/rules.md#ztg-js-007-error-details-sent-to-the-client), [ZTG-JS-018](docs/rules.md#ztg-js-018-security-check-that-passes-when-it-fails), [ZTG-PY-008](docs/rules.md#ztg-py-008-error-details-sent-to-the-client), [ZTG-PY-022](docs/rules.md#ztg-py-022-security-check-that-passes-when-it-fails) |
+| A01 Broken Access Control | Covered | [43 rules](docs/rules.md): ZTG-AGT ×1, ZTG-FB ×3, ZTG-GHA ×1, ZTG-JS ×10, ZTG-PHP ×3, ZTG-PII ×7, ZTG-PY ×8, ZTG-SB ×4, ZTG-SEC ×1, ZTG-SH ×1, ZTG-TF ×4 |
+| A02 Security Misconfiguration | Covered | [22 rules](docs/rules.md): ZTG-AGT ×1, ZTG-CTR ×6, ZTG-GHA ×1, ZTG-JS ×5, ZTG-PHP ×1, ZTG-PY ×7, ZTG-TF ×1 |
+| A03 Software Supply Chain Failures | Covered | [7 rules](docs/rules.md): ZTG-PKG ×6, ZTG-SB ×1 |
+| A04 Cryptographic Failures | Covered | [22 rules](docs/rules.md): ZTG-AGT ×1, ZTG-JS ×9, ZTG-PHP ×2, ZTG-PY ×9, ZTG-SEC ×1 |
+| A05 Injection | Covered | [29 rules](docs/rules.md): ZTG-GHA ×1, ZTG-JS ×9, ZTG-PHP ×5, ZTG-PY ×11, ZTG-SH ×1, ZTG-TPL ×2 |
+| A06 Insecure Design | Covered | [8 rules](docs/rules.md): ZTG-JS ×5, ZTG-PHP ×1, ZTG-PY ×2 |
+| A07 Authentication Failures | Covered | [60 rules](docs/rules.md): ZTG-CTR ×1, ZTG-JS ×8, ZTG-PHP ×1, ZTG-PY ×5, ZTG-SEC ×44, ZTG-SH ×1 |
+| A08 Software or Data Integrity Failures | Covered | [29 rules](docs/rules.md): ZTG-AGT ×2, ZTG-CTR ×2, ZTG-GHA ×3, ZTG-JS ×4, ZTG-PHP ×2, ZTG-PKG ×4, ZTG-PY ×7, ZTG-SH ×2, ZTG-UNI ×3 |
+| A09 Security Logging and Alerting Failures | Covered | [ZTG-GHA-006](docs/rules.md#ztg-gha-006-secret-printed-in-a-workflow-log), [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log), [ZTG-PY-053](docs/rules.md#ztg-py-053-text-of-the-request-written-to-a-log-as-it-is) |
+| A10 Mishandling of Exceptional Conditions | Covered | [5 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×3 |
 
-**[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 13 of 25 covered; the other 12 cannot be found reliably by reading Python or JavaScript code (the reason is in the table).
+**[CWE Top 25 (2025)](https://cwe.mitre.org/top25/archive/2025/2025_cwe_top25.html)**: 15 of 25 covered; the other 10 cannot be found reliably by reading Python or JavaScript code (the reason is in the table).
 
 | # | Weakness | Status | Rules or reason |
 |---|---|---|---|
-| 1 | CWE-79 Cross-site scripting | Covered | [ZTG-JS-002](docs/rules.md#ztg-js-002-cross-site-scripting-html-from-variables), [ZTG-JS-010](docs/rules.md#ztg-js-010-link-to-an-address-written-by-a-user), [ZTG-PY-012](docs/rules.md#ztg-py-012-cross-site-scripting-html-with-request-data) |
-| 2 | CWE-89 SQL injection | Covered | [ZTG-JS-004](docs/rules.md#ztg-js-004-sql-injection), [ZTG-PY-001](docs/rules.md#ztg-py-001-sql-injection) |
+| 1 | CWE-79 Cross-site scripting | Covered | [6 rules](docs/rules.md): ZTG-JS ×2, ZTG-PHP ×1, ZTG-PY ×1, ZTG-TPL ×2 |
+| 2 | CWE-89 SQL injection | Covered | [ZTG-JS-004](docs/rules.md#ztg-js-004-sql-injection), [ZTG-PHP-001](docs/rules.md#ztg-php-001-sql-injection), [ZTG-PY-001](docs/rules.md#ztg-py-001-sql-injection) |
 | 3 | CWE-352 Cross-site request forgery | Covered | [ZTG-JS-033](docs/rules.md#ztg-js-033-oauth-login-without-state), [ZTG-PY-011](docs/rules.md#ztg-py-011-csrf-protection-turned-off), [ZTG-PY-039](docs/rules.md#ztg-py-039-oauth-login-without-state) |
-| 4 | CWE-862 Missing authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
+| 4 | CWE-862 Missing authorization | Covered | [6 rules](docs/rules.md): ZTG-FB ×3, ZTG-SB ×3 |
 | 5 | CWE-787 Out-of-bounds write | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
-| 6 | CWE-22 Path traversal | Covered | [ZTG-JS-008](docs/rules.md#ztg-js-008-path-traversal), [ZTG-JS-015](docs/rules.md#ztg-js-015-archive-extracted-without-checking-its-paths), [ZTG-PY-009](docs/rules.md#ztg-py-009-path-traversal), [ZTG-PY-018](docs/rules.md#ztg-py-018-archive-extracted-without-checking-its-paths) |
+| 6 | CWE-22 Path traversal | Covered | [5 rules](docs/rules.md): ZTG-JS ×2, ZTG-PHP ×1, ZTG-PY ×2 |
 | 7 | CWE-416 Use after free | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 8 | CWE-125 Out-of-bounds read | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
-| 9 | CWE-78 OS command injection | Covered | [ZTG-JS-003](docs/rules.md#ztg-js-003-os-command-injection), [ZTG-PY-003](docs/rules.md#ztg-py-003-os-command-injection) |
-| 10 | CWE-94 Code injection | Covered | [ZTG-JS-001](docs/rules.md#ztg-js-001-code-injection-with-evalfunction), [ZTG-PY-002](docs/rules.md#ztg-py-002-code-injection-with-evalexec) |
+| 9 | CWE-78 OS command injection | Covered | [ZTG-GHA-001](docs/rules.md#ztg-gha-001-untrusted-text-in-a-workflow-script), [ZTG-JS-003](docs/rules.md#ztg-js-003-os-command-injection), [ZTG-PHP-003](docs/rules.md#ztg-php-003-os-command-injection), [ZTG-PY-003](docs/rules.md#ztg-py-003-os-command-injection) |
+| 10 | CWE-94 Code injection | Covered | [ZTG-JS-001](docs/rules.md#ztg-js-001-code-injection-with-evalfunction), [ZTG-PHP-008](docs/rules.md#ztg-php-008-code-injection), [ZTG-PY-002](docs/rules.md#ztg-py-002-code-injection-with-evalexec), [ZTG-SH-003](docs/rules.md#ztg-sh-003-arguments-of-the-script-run-as-code) |
 | 11 | CWE-120 Classic buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
-| 12 | CWE-434 Unrestricted upload of dangerous files | Covered | [ZTG-JS-039](docs/rules.md#ztg-js-039-upload-saved-in-a-public-folder-with-the-clients-name), [ZTG-JS-040](docs/rules.md#ztg-js-040-upload-saved-with-the-clients-file-name), [ZTG-JS-041](docs/rules.md#ztg-js-041-upload-without-limits-of-size-or-type) |
+| 12 | CWE-434 Unrestricted upload of dangerous files | Covered | [ZTG-JS-039](docs/rules.md#ztg-js-039-upload-saved-in-a-public-folder-with-the-clients-name), [ZTG-JS-040](docs/rules.md#ztg-js-040-upload-saved-with-the-clients-file-name), [ZTG-JS-041](docs/rules.md#ztg-js-041-upload-without-limits-of-size-or-type), [ZTG-PHP-013](docs/rules.md#ztg-php-013-upload-saved-with-the-name-of-the-client) |
 | 13 | CWE-476 NULL pointer dereference | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 14 | CWE-121 Stack-based buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
-| 15 | CWE-502 Deserialization of untrusted data | Covered | [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization), [ZTG-PY-019](docs/rules.md#ztg-py-019-ai-model-that-can-run-code-when-it-is-loaded) |
+| 15 | CWE-502 Deserialization of untrusted data | Covered | [ZTG-PHP-004](docs/rules.md#ztg-php-004-unsafe-deserialization), [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization), [ZTG-PY-019](docs/rules.md#ztg-py-019-ai-model-that-can-run-code-when-it-is-loaded) |
 | 16 | CWE-122 Heap-based buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 17 | CWE-863 Incorrect authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 18 | CWE-20 Improper input validation | Out of scope | A whole family of checks, not one line; its concrete cases (injection, path traversal, SSRF) have rules |
-| 19 | CWE-284 Improper access control | Out of scope | Depends on who may do what in the app; the code alone does not show it |
-| 20 | CWE-200 Exposure of sensitive information | Covered | [7 rules](docs/rules.md): ZTG-PII ×7 |
+| 19 | CWE-284 Improper access control | Covered | [ZTG-TF-001](docs/rules.md#ztg-tf-001-administration-or-database-port-open-to-the-internet), [ZTG-TF-004](docs/rules.md#ztg-tf-004-database-reachable-from-the-internet) |
+| 20 | CWE-200 Exposure of sensitive information | Covered | [11 rules](docs/rules.md): ZTG-AGT ×1, ZTG-JS ×2, ZTG-PII ×7, ZTG-SEC ×1 |
 | 21 | CWE-306 Missing authentication for a critical function | Covered | [ZTG-JS-034](docs/rules.md#ztg-js-034-websocket-without-login), [ZTG-JS-044](docs/rules.md#ztg-js-044-route-that-changes-data-without-a-login-check), [ZTG-PY-040](docs/rules.md#ztg-py-040-websocket-without-login), [ZTG-PY-043](docs/rules.md#ztg-py-043-route-that-changes-data-without-a-login-check) |
-| 22 | CWE-918 Server-side request forgery | Covered | [ZTG-JS-009](docs/rules.md#ztg-js-009-server-side-request-forgery), [ZTG-PY-010](docs/rules.md#ztg-py-010-server-side-request-forgery) |
-| 23 | CWE-77 Command injection | Covered | [ZTG-JS-003](docs/rules.md#ztg-js-003-os-command-injection), [ZTG-PY-003](docs/rules.md#ztg-py-003-os-command-injection) |
+| 22 | CWE-918 Server-side request forgery | Covered | [ZTG-JS-009](docs/rules.md#ztg-js-009-server-side-request-forgery), [ZTG-PHP-007](docs/rules.md#ztg-php-007-server-side-request-forgery), [ZTG-PY-010](docs/rules.md#ztg-py-010-server-side-request-forgery) |
+| 23 | CWE-77 Command injection | Covered | [ZTG-GHA-001](docs/rules.md#ztg-gha-001-untrusted-text-in-a-workflow-script), [ZTG-JS-003](docs/rules.md#ztg-js-003-os-command-injection), [ZTG-PHP-003](docs/rules.md#ztg-php-003-os-command-injection), [ZTG-PY-003](docs/rules.md#ztg-py-003-os-command-injection) |
 | 24 | CWE-639 Authorization bypass through a user-controlled key | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 25 | CWE-770 Resources allocated without limits | Covered | [ZTG-JS-042](docs/rules.md#ztg-js-042-rate-limit-defined-but-never-used), [ZTG-PY-042](docs/rules.md#ztg-py-042-rate-limit-defined-but-never-used) |
 

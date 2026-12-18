@@ -56,8 +56,19 @@ def test_defaults_without_a_file(tmp_path):
         "personal-data",
         "packages",
         "vulnerabilities",
+        "sources",
         "python",
         "javascript",
+        "php",
+        "templates",
+        "workflows",
+        "containers",
+        "supabase",
+        "firebase",
+        "terraform",
+        "shell",
+        "agent-config",
+        "hidden-text",
     ]
     assert (config.min_severity, config.max_findings, config.time_budget) == (Severity.HIGH, 5, 5.0)
     assert (config.repeat_limit, config.max_file_size, config.commit_email_mode) == (
@@ -79,7 +90,18 @@ def test_a_valid_file(tmp_path):
         "secrets",
         "personal-data",
         "vulnerabilities",
+        "sources",
         "python",
+        "php",
+        "templates",
+        "workflows",
+        "containers",
+        "supabase",
+        "firebase",
+        "terraform",
+        "shell",
+        "agent-config",
+        "hidden-text",
     ]
     assert config.personal_data_allow == ("me@company.com", "company.com")
     assert (config.commit_email_mode, config.commit_email_allow) == ("block", ("me@company.com",))
@@ -166,7 +188,9 @@ def test_good_settings_survive_a_bad_neighbour():
 
 
 def test_disabling_every_detector():
-    names = ["secrets", "personal-data", "packages", "vulnerabilities", "python", "javascript"]
+    names = ["secrets", "personal-data", "packages", "vulnerabilities", "sources", "python"]
+    names += ["javascript", "php", "templates", "workflows", "containers", "supabase", "firebase"]
+    names += ["terraform", "shell", "agent-config", "hidden-text"]
     assert parse_config({"detectors": dict.fromkeys(names, False)}).detectors() == []
 
 

@@ -76,12 +76,42 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
 - **Tres detectores incluidos**, sin herramientas externas:
   - secretos y datos personales (claves de API, tokens, contraseñas, correos personales...),
     siempre enmascarados en la salida;
-  - paquetes inventados en `requirements.txt`, `pyproject.toml` y `package.json`, y versiones
+  - paquetes inventados en `requirements.txt`, `pyproject.toml`, `package.json`, `Pipfile`,
+    `setup.py`, `setup.cfg`, scripts con metadatos en línea, `Cargo.toml`, `go.mod`, `Gemfile`,
+    `composer.json`, las líneas `!pip install` de los notebooks y los paquetes que las listas de
+    servidores MCP arrancan con `npx` y `uvx`, y versiones
     fijadas con vulnerabilidades conocidas (de la base de datos pública
-    [OSV](https://osv.dev)). Los comandos como `pip install` y `npm install` se revisan
-    **antes** de ejecutarse;
-  - reglas de vulnerabilidades para Python y JavaScript/TypeScript, relacionadas con CWE y el
-    OWASP Top 10.
+    [OSV](https://osv.dev)), también las indirectas de los lockfiles, y scripts de
+    instalación que descargan y ejecutan código. Los comandos como `pip install` y
+    `npm install` se revisan **antes** de ejecutarse;
+  - reglas de vulnerabilidades para Python (también en notebooks de Jupyter) y
+    JavaScript/TypeScript (también dentro de archivos `.vue`, `.svelte`, `.astro` y `.html`), relacionadas con CWE y el OWASP Top 10,
+    y valores que las plantillas HTML (Jinja2, Django, EJS, Handlebars, Blade, ERB) insertan
+    sin escapar. Los argumentos que un modelo de IA le pasa a las herramientas de un servidor
+    MCP también cuentan como entrada;
+  - reglas de vulnerabilidades para PHP, con Laravel, Symfony y WordPress: inyección SQL y de
+    comandos, cross-site scripting, `unserialize` inseguro y archivos elegidos por el usuario;
+  - reglas para workflows de GitHub Actions: inyección en scripts, código de un pull request
+    ejecutado con secretos, acciones que pueden cambiar y secretos en logs y líneas de
+    comandos;
+  - reglas para Dockerfile, Compose y Kubernetes: scripts descargados, contenedores
+    privilegiados, el socket de Docker, espacios de nombres del host y puertos de bases de
+    datos abiertos;
+  - reglas para migraciones de Supabase: tablas sin seguridad a nivel de fila, políticas
+    abiertas a cualquiera y funciones que corren con los permisos de su dueño;
+  - reglas para las reglas de seguridad de Firebase (Firestore, Storage, Realtime Database):
+    datos abiertos a cualquiera, el "modo de prueba" de la consola y escrituras permitidas a
+    cualquier usuario con sesión;
+  - reglas para Terraform (AWS, Google Cloud, Azure): puertos de administración y de bases de
+    datos abiertos a internet, buckets públicos, bases de datos con dirección pública y
+    políticas que permiten todo;
+  - reglas para scripts de shell y PowerShell: scripts descargados que se ejecutan, `eval` de
+    los argumentos, `chmod 777` y comprobaciones de certificados desactivadas;
+  - reglas para la configuración de agentes (`.claude/settings.json`, `.mcp.json`,
+    `.vscode/tasks.json`): hooks que descargan código, una dirección de API que no es la
+    oficial, servidores MCP sin preguntar o por `http://`, y permisos para cualquier comando;
+  - texto que las personas no ven y un modelo de IA sí, en cualquier archivo (`CLAUDE.md`,
+    skills, código), y caracteres que hacen que el código se vea distinto de lo que hace.
 - **Cero tokens cuando el código está limpio**, y un solo mensaje corto cuando hay un problema
   real.
 - **Revisión antes de cada commit** para el código que escribes o pegas tú, y un aviso cuando
@@ -89,7 +119,8 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
 - **Instalador de un comando** (`zero-token-guard install`) que agrega el hook sin dañar tu
   configuración de Claude Code, y un comando `doctor` para revisar la instalación.
 - **Privado por diseño**: tu código nunca sale de tu máquina; solo se envían nombres de
-  paquetes (y versiones fijadas) a PyPI, npm y OSV.
+  paquetes (y versiones fijadas) a los registros públicos de paquetes (PyPI, npm,
+  crates.io, RubyGems, Packagist) y a OSV.
 - Solo la biblioteca estándar de Python, en Windows, macOS y Linux.
 
 ## Privacidad
@@ -98,10 +129,14 @@ zero-token-guard está hecho para que nunca pueda filtrar lo que protege:
 
 - **Tu código nunca sale de tu máquina.** Todas las revisiones se ejecutan localmente.
 - **El único tráfico de red** es el nombre (y, para las vulnerabilidades conocidas, la
-  versión) de los paquetes de tus archivos de dependencias, o de un comando que los instala,
-  enviado a los registros públicos de PyPI y npm para comprobar que existen, y a la base de
-  datos pública [OSV](https://osv.dev) para buscar vulnerabilidades conocidas. Un comando que
-  usa un registro privado no se revisa, así que sus nombres no se envían. Ni contenido de
+  versión) de los paquetes de tus archivos de dependencias, de tus listas de servidores MCP
+  (`npx`, `uvx`) o de un comando que los instala,
+  enviado a los registros públicos (PyPI, npm, crates.io, RubyGems y Packagist) para
+  comprobar que existen, y a la base de datos pública [OSV](https://osv.dev) para buscar
+  vulnerabilidades conocidas. Los módulos de Go solo se consultan en OSV. Un comando o un
+  archivo que usa un registro privado (un índice privado en un `Pipfile`, un `source` privado
+  en un `Gemfile`, `repositories` en un `composer.json`, una dependencia `git` o `path`) no se
+  revisa, así que sus nombres no se envían. Ni contenido de
   archivos, ni rutas, ni telemetría. Un test asegura que ninguna otra parte del código puede usar la red.
 - **Los secretos nunca se muestran completos.** El mensaje que recibe Claude contiene solo la
   ubicación y la regla (`config.py:3  ZTG-SEC-001 AWS access key (CWE-798)  ...`), nunca el
@@ -219,7 +254,7 @@ OK    Claude Code hook: installed (this project: .claude/settings.json)
 --    pre-commit check: not installed (optional)
       fix: zero-token-guard install --git-hook
 OK    config: no .zero-token-guard.toml found, defaults used
-OK    detectors: secrets, personal-data, packages, vulnerabilities, python, javascript
+OK    detectors: all 16 on
 OK    package registries: PyPI and npm answered
 OK    vulnerability database: OSV answered
 OK    commit email: noreply or allowed address
@@ -241,6 +276,8 @@ zero-token-guard scan                        # la carpeta actual
 zero-token-guard scan src app.py             # archivos y carpetas
 zero-token-guard scan --staged               # lo que `git commit` guardaría
 zero-token-guard scan --min-severity medium  # reporta también los hallazgos medios
+zero-token-guard scan --agent-config         # solo la configuración e instrucciones de agentes:
+                                             # úsalo antes de abrir un proyecto ajeno
 ```
 
 Una revisión manual lista todos los hallazgos con su severidad, nunca oculta un hallazgo que ya
@@ -284,8 +321,19 @@ secrets = true
 personal-data = true
 packages = true          # usa la red: solo nombres de paquetes
 vulnerabilities = true   # usa la red: solo nombres y versiones fijadas
+sources = true           # de dónde vienen los paquetes (sin red)
 python = true
 javascript = true
+php = true
+templates = true         # plantillas HTML (Jinja2, Django, EJS, Handlebars...)
+workflows = true         # workflows de GitHub Actions
+containers = true        # archivos Dockerfile, Compose y Kubernetes
+supabase = true          # migraciones de Supabase (seguridad por fila)
+firebase = true          # reglas de seguridad de Firebase
+terraform = true         # archivos de Terraform
+shell = true             # scripts de shell y PowerShell
+agent-config = true      # configuración de agentes (.claude, .mcp.json, tasks.json)
+hidden-text = true       # caracteres invisibles, también en CLAUDE.md y skills
 
 [personal-data]
 allow = ["me@mycompany.com", "mycompany.com"]  # direcciones o dominios que deben ser públicos

@@ -39,6 +39,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--staged", action="store_true", help="scan the content staged in git instead"
     )
     scan.add_argument(
+        "--agent-config",
+        action="store_true",
+        help="only the files that control a coding agent (.claude/settings.json, .mcp.json, "
+        "CLAUDE.md, skills...): review a project before you open it with an agent",
+    )
+    scan.add_argument(
         "--min-severity",
         choices=SEVERITIES,
         help="lowest severity to report (default: the config file's, else high)",
@@ -119,7 +125,9 @@ def run_scan(args: argparse.Namespace) -> int:
     from zero_token_guard.scan import run_scan as scan
 
     severity = Severity.parse(args.min_severity) if args.min_severity else None
-    return scan(args.paths, staged=args.staged, min_severity=severity)
+    return scan(
+        args.paths, staged=args.staged, min_severity=severity, agent_config=args.agent_config
+    )
 
 
 def add_scope_options(command: argparse.ArgumentParser) -> None:

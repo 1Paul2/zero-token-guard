@@ -26,7 +26,7 @@ def test_enabled_by_default_for_js_and_ts():
 
 def test_every_rule_has_full_metadata():
     rules = [rule for rule in all_rules() if rule.detector == "javascript"]
-    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 45)]
+    assert [rule.rule_id for rule in rules] == [f"ZTG-JS-{n:03d}" for n in range(1, 54)]
     assert all(rule.problems() == [] for rule in rules)
 
 
@@ -1716,6 +1716,37 @@ def test_input_chooses_the_server_of_a_template():
     ]
 
 
+# --- ZTG-JS-045 AI key sent to the browser (#168) ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "new OpenAI({ apiKey: import.meta.env.VITE_AI_KEY, dangerouslyAllowBrowser: true });",
+        "new OpenAI({ apiKey: process.env.OPENAI_API_KEY, dangerouslyAllowBrowser: true });",
+        "new Anthropic({ dangerouslyAllowBrowser: true });",
+        "new OpenAI({\n  apiKey: 'sk-proj-abc',\n  dangerouslyAllowBrowser: true,\n});",
+    ],
+)
+def test_ai_key_sent_to_the_browser(code):
+    assert "ZTG-JS-045" in ids(code + "\n", "chat.ts")
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        ("new OpenAI({ apiKey: userKey, dangerouslyAllowBrowser: true });", "chat.ts"),
+        ("new OpenAI({ apiKey, dangerouslyAllowBrowser: true });", "chat.ts"),
+        ("new Anthropic({ apiKey: settings.key, dangerouslyAllowBrowser: true });", "chat.ts"),
+        ("new OpenAI({ apiKey: process.env.OPENAI_API_KEY });", "chat.ts"),
+        ("new OpenAI({ dangerouslyAllowBrowser: false });", "chat.ts"),
+        ("new OpenAI({ dangerouslyAllowBrowser: true });", "tests/chat.test.ts"),
+    ],
+)
+def test_ai_key_of_the_user_or_on_the_server(code, name):
+    assert "ZTG-JS-045" not in ids(code + "\n", name)
+
+
 def test_hook_end_to_end(tmp_path):
     path = tmp_path / "api.ts"
     path.write_text("db.query(`SELECT * FROM t WHERE id = ${req.params.id}`);\n", encoding="utf-8")
@@ -1733,3 +1764,34 @@ def test_hook_end_to_end(tmp_path):
         .splitlines()[1]
         .startswith("api.ts:1  ZTG-JS-004 SQL injection (CWE-89)  use placeholders")
     )
+
+
+# --- functions of "fs" imported by their name ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        'import { readFile } from "node:fs/promises";',
+        'import { existsSync, readFile } from "fs";',
+        "const { readFile } = require('fs/promises');",
+        'import { readFile as load } from "fs/promises";',
+        'import files from "node:fs/promises";',
+    ],
+)
+def test_js_file_functions_imported_by_name(start):
+    call = "load" if " as load" in start else "files.readFile" if "files" in start else "readFile"
+    code = f"{start}\napp.get('/f', (req, res) => {call}(req.query.name));"
+    assert ids(code) == ["ZTG-JS-008"]
+    assert ids(code.replace("req.query.name", "NOTES[req.query.name]")) == []
+
+
+def test_js_another_function_with_that_name_is_not_a_file_function():
+    code = 'import { readFile } from "./notes";\napp.get("/", (req) => readFile(req.query.name));'
+    assert ids(code) == []
+
+
+def test_a_call_written_inside_a_string_is_not_a_call():
+    call = "require('fs').writeFileSync(req.query.name)"
+    assert ids(f"app.get('/', (req) => {call});") == ["ZTG-JS-008"]
+    assert ids(f"app.get('/', (req) => show(`{call}`));") == []

@@ -4,13 +4,18 @@ AI agents sometimes add dependencies that do not exist. That is a security probl
 just a broken install: attackers register those invented names with malware
 ("slopsquatting"), and misspelled names of popular packages ("typosquatting").
 
-When `requirements*.txt`, `pyproject.toml` or `package.json` is edited, every dependency is
-checked:
-- ZTG-PKG-001: the registry (PyPI or npm) does not know the package;
+When a file that declares dependencies is edited (`requirements*.txt`, `pyproject.toml`,
+`package.json`, and since #172 `Pipfile`, `setup.py`, `setup.cfg`, scripts with `# /// script`,
+`Cargo.toml`, `Gemfile` and `composer.json`), every dependency is checked:
+- ZTG-PKG-001: the registry (PyPI, npm, crates.io, RubyGems or Packagist) does not know the
+  package;
 - ZTG-PKG-002: the package exists but is very new (first release in the last 30 days, or a
   single release in the last 6 months), as an invented name registered by an attacker is;
 - ZTG-PKG-003: the name is one typo away from a popular package, and the package is not
   well established.
+
+Modules of `go.mod` are not looked up: the Go proxy also answers "not found" for the private
+modules of a company, which are common. Their versions are still checked by `osv.py`.
 
 Privacy (#14): only package names leave the machine, sent to the public registries. This is
 one of the two modules allowed to use the network (`privacy.NETWORK_MODULES`).
@@ -38,11 +43,15 @@ from typing import Protocol
 from zero_token_guard import __version__
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.detectors.packages.dependencies import (
+    CARGO,
+    GO,
     NPM,
+    PACKAGIST,
     PYPI,
+    RUBYGEMS,
     Dependency,
     dependencies,
-    is_requirements_file,
+    reads_dependencies,
 )
 from zero_token_guard.findings import Finding, Severity
 from zero_token_guard.limits import NETWORK_TIMEOUT
@@ -133,6 +142,38 @@ POPULAR = {
         typescript underscore uuid validator vite vue webpack webpack-cli winston ws yargs zod
         """.split()
     ),
+    CARGO: frozenset(
+        """
+        anyhow async-trait axum base64 bitflags byteorder bytes cfg-if chrono clap crossbeam
+        futures getrandom hashbrown hyper indexmap itertools lazy_static libc log memchr
+        num-traits once_cell parking_lot proc-macro2 quote rand rayon regex reqwest rustls
+        serde serde_json sha2 smallvec syn thiserror tokio toml tracing url uuid
+        """.split()
+    ),
+    GO: frozenset(),
+    RUBYGEMS: frozenset(
+        """
+        activerecord activesupport aws-sdk-core bootsnap bundler capybara devise faraday
+        jbuilder json minitest nokogiri pg puma rack rails rake redis rspec rspec-rails rubocop
+        sidekiq sinatra sprockets sqlite3 thor tzinfo zeitwerk
+        """.split()
+    ),
+    PACKAGIST: frozenset(
+        """
+        doctrine/orm guzzlehttp/guzzle laravel/framework laravel/sanctum laravel/tinker
+        monolog/monolog nesbot/carbon phpstan/phpstan phpunit/phpunit psr/log symfony/console
+        symfony/framework-bundle symfony/http-foundation twig/twig vlucas/phpdotenv
+        """.split()
+    ),
+}
+#: The address that answers for a package, by ecosystem. Each answers 404 for a name that it
+#: does not know, and the time of every release otherwise.
+REGISTRY_URLS = {
+    PYPI: "https://pypi.org/pypi/{name}/json",
+    NPM: "https://registry.npmjs.org/{name}",
+    CARGO: "https://crates.io/api/v1/crates/{name}",
+    RUBYGEMS: "https://rubygems.org/api/v1/versions/{name}.json",
+    PACKAGIST: "https://repo.packagist.org/p2/{name}.json",
 }
 
 
@@ -151,18 +192,20 @@ class Registry(Protocol):
 
 
 class HttpRegistry:
-    """Asks PyPI and npm over HTTPS with the standard library. Sends only the name."""
+    """Asks the public registries over HTTPS with the standard library. Sends only the name."""
 
     def __init__(self, timeout: float = NETWORK_TIMEOUT) -> None:
         self.timeout = timeout
 
+    # Correccion - Poll: also asks crates.io, RubyGems and Packagist (#172)
     def lookup(self, ecosystem: str, name: str) -> PackageInfo | None:
-        quoted = urllib.parse.quote(name, safe="@")
-        url = (
-            f"https://pypi.org/pypi/{quoted}/json"
-            if ecosystem == PYPI
-            else f"https://registry.npmjs.org/{quoted.replace('/', '%2F')}"
-        )
+        if ecosystem not in REGISTRY_URLS:
+            return None
+        # Packagist names are vendor/name, a path; an npm scope is one segment.
+        quoted = urllib.parse.quote(name, safe="@/" if ecosystem == PACKAGIST else "@")
+        if ecosystem == NPM:
+            quoted = quoted.replace("/", "%2F")
+        url = REGISTRY_URLS[ecosystem].format(name=quoted)
         request = urllib.request.Request(
             url, headers={"User-Agent": f"zero-token-guard/{__version__}"}
         )
@@ -179,7 +222,14 @@ class HttpRegistry:
             data = json.loads(body)
         except ValueError:
             return None
-        return _parse_pypi(data) if ecosystem == PYPI else _parse_npm(data)
+        parsers = {
+            PYPI: _parse_pypi,
+            NPM: _parse_npm,
+            CARGO: _parse_crates,
+            RUBYGEMS: _parse_rubygems,
+            PACKAGIST: _parse_packagist,
+        }
+        return parsers[ecosystem](data)
 
 
 def _timestamp(value: object) -> float | None:
@@ -212,6 +262,33 @@ def _parse_npm(data: object) -> PackageInfo | None:
     times = data.get("time") if isinstance(data.get("time"), dict) else {}
     versions = data.get("versions") if isinstance(data.get("versions"), dict) else {}
     return PackageInfo(True, _timestamp(times.get("created")), len(versions))
+
+
+def _parse_crates(data: object) -> PackageInfo | None:
+    crate = data.get("crate") if isinstance(data, dict) else None
+    if not isinstance(crate, dict):
+        return None
+    versions = data.get("versions")
+    count = len(versions) if isinstance(versions, list) else 0
+    return PackageInfo(True, _timestamp(crate.get("created_at")), count)
+
+
+def _parse_rubygems(data: object) -> PackageInfo | None:
+    if not isinstance(data, list):
+        return None
+    times = [t for v in data if isinstance(v, dict) and (t := _timestamp(v.get("created_at")))]
+    return PackageInfo(True, min(times) if times else None, len(data))
+
+
+def _parse_packagist(data: object) -> PackageInfo | None:
+    packages = data.get("packages") if isinstance(data, dict) else None
+    if not isinstance(packages, dict) or not packages:
+        return None
+    releases = next(iter(packages.values()))
+    if not isinstance(releases, list):
+        return None
+    times = [t for v in releases if isinstance(v, dict) and (t := _timestamp(v.get("time")))]
+    return PackageInfo(True, min(times) if times else None, len(releases))
 
 
 class PackageCache:
@@ -330,13 +407,13 @@ class PackagesDetector(Detector):
         self.network = network
 
     def handles(self, path: Path) -> bool:
-        name = path.name.casefold()
-        return name in {"package.json", "pyproject.toml"} or is_requirements_file(path)
+        return reads_dependencies(path)
 
     def scan(self, source: SourceFile) -> list[Finding]:
         return self.check(dependencies(source), source.path)
 
     # Correccion - Poll: se puede revisar una lista de paquetes, sin un archivo de por medio
+    # Correccion - Poll: los modulos de Go no se buscan en un registro (#172)
     def check(self, deps: list[Dependency], path: Path) -> list[Finding]:
         """The findings for `deps`, written in the file at `path`."""
         if not deps:
@@ -349,7 +426,7 @@ class PackagesDetector(Detector):
         to_ask = []
         for dep in deps:
             key = (dep.ecosystem, dep.name)
-            if key in infos or dep.name in POPULAR[dep.ecosystem]:
+            if key in infos or dep.name in POPULAR[dep.ecosystem] or dep.ecosystem == GO:
                 continue
             infos[key] = cache.get(dep.ecosystem, dep.name, now)
             if infos[key] is None and len(to_ask) < MAX_LOOKUPS:

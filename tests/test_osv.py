@@ -46,7 +46,8 @@ def scan(det, text, name="requirements.txt"):
 def test_enabled_by_default():
     assert any(isinstance(d, VulnerabilitiesDetector) for d in default_detectors())
     assert VulnerabilitiesDetector().handles(Path("requirements-dev.txt"))
-    assert not VulnerabilitiesDetector().handles(Path("app.py"))
+    assert VulnerabilitiesDetector().handles(Path("app.py"))  # # /// script (#172)
+    assert not VulnerabilitiesDetector().handles(Path("app.js"))
 
 
 # --- which versions are looked up -------------------------------------------------------------

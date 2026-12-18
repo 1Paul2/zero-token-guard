@@ -1,0 +1,12 @@
+name: Deploy
+on:
+  push:
+    branches: [main]
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: someone/deploy-action@8f3c2a1b9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a # v2.1.0
+        with:
+          target: production

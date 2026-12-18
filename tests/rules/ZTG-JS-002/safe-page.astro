@@ -1,0 +1,5 @@
+---
+const query = Astro.url.searchParams.get('q') ?? '';
+---
+<h1>Results</h1>
+<p set:text={query} />

@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+  <article class="comment">
+    <h3>{{ comment.author }}</h3>
+    <p>{{ comment.text | safe }}</p>
+  </article>
+{% endblock %}

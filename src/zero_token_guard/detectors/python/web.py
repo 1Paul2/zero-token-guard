@@ -8,7 +8,8 @@
 - ZTG-PY-010 A URL taken from the request fetched by the server (`requests.get(url)`,
   `httpx`, `urlopen`), unless the scheme and host are written in the code.
 - ZTG-PY-011 CSRF protection turned off: Django's `@csrf_exempt`, Flask-WTF's
-  `WTF_CSRF_ENABLED = False`. Test and development settings are not reported.
+  `WTF_CSRF_ENABLED = False`. Test and development settings are not reported, and neither is a
+  webhook that checks the signature of the message.
 - ZTG-PY-017 A redirect to an address taken from the request
   (`redirect(request.args.get("next"))`), unless it is a path of the site or it is checked.
 - ZTG-PY-018 A tar archive extracted without `filter="data"`: a file called `../../.bashrc`
@@ -36,6 +37,7 @@ import re
 from pathlib import Path
 
 from zero_token_guard.detectors.common.files import for_development, inside_project
+from zero_token_guard.detectors.python.checks import checks_sender
 from zero_token_guard.detectors.python.context import Context
 from zero_token_guard.detectors.python.nodes import (
     is_constant,
@@ -226,7 +228,7 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
     if any(k.arg in CSRF_SETTINGS and is_constant(k.value, False) for k in node.keywords):
         _report_csrf_off(node, context)
 
-    url = _url_argument(node, name, owner, context)
+    url = url_argument(node, name, owner, context)
     if url is not None and not context.fixed_url(url) and context.from_request(url):
         context.report(SSRF_RULE, node)
 
@@ -260,6 +262,7 @@ def check_call(node: ast.Call, name: str, owner: str, context: Context) -> None:
             context.report(DEBUG_RULE, node)
 
 
+# Correccion - Poll: un webhook que comprueba la firma necesita `csrf_exempt` (#208)
 def check_definition(
     node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef, context: Context
 ) -> None:
@@ -268,6 +271,8 @@ def check_definition(
         if isinstance(decorator, ast.Call):  # `@method_decorator(csrf_exempt, ...)`
             names = [decorator.func, *decorator.args]
         if any(name_of(name) == "csrf_exempt" for name in names):
+            if checks_sender(ast.walk(node)):
+                continue  # a webhook: the provider has no token of the site, and signs instead
             _report_csrf_off(decorator, context)
 
 
@@ -413,7 +418,7 @@ def _names_csrf_setting(target: ast.AST) -> bool:
 
 
 # Correccion - Poll: tambien los clientes guardados en una variable o abiertos con `with`
-def _url_argument(node: ast.Call, name: str, owner: str, context: Context) -> ast.expr | None:
+def url_argument(node: ast.Call, name: str, owner: str, context: Context) -> ast.expr | None:
     """The URL fetched by `requests.get(url)`, `httpx.request("GET", url)`, `client.get(url)` or
     `urllib.request.urlopen(url)`; None for any other call."""
     if name == "urlopen":

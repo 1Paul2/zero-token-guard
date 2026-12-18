@@ -20,7 +20,7 @@ DECLARATION = re.compile(r"\b(?:const|let|var)\s+(?P<name>[\w$]+)[^=;\n]*=(?!=)(
 #: A condition that says if the value is accepted: a list, a function that validates, or the
 #: server of an address. `url.startsWith('https://')` does not say anything about the server.
 CHECK = re.compile(
-    r"allow|valid|safe|trust|permit|whitelist|check|verif|block|deny"
+    r"allow|valid|safe|trust|permit|authoriz|whitelist|check|verif|block|deny|inside|within"
     r"|\.\s*(?:includes|has|hostname|host|origin)\b"
     r"|\.\s*startsWith\s*\((?!\s*['\"`]https?(?::/{0,2})?['\"`])",
     re.IGNORECASE,

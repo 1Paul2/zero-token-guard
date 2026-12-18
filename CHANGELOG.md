@@ -36,17 +36,34 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (122 rules)
+### Checks (229 rules)
 
-- **Secrets** (24 rules): cloud, Git hosting, payment, AI and messaging API keys, private
-  keys, passwords in code and connection URLs, JSON Web Tokens, `.env` files, secrets with a
-  default value in the code and simple passwords such as `letmein`. Values are always masked.
+- **Secrets** (46 rules): cloud, Git hosting, payment, AI and messaging API keys, private
+  keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
+  (Supabase, OpenRouter, Groq, xAI, Perplexity, Replicate, DigitalOcean, Vercel, Cloudflare,
+  Docker Hub, Databricks, Shopify, Linear, Notion, Sentry, Google OAuth client secrets,
+  Discord webhooks and Stripe webhook secrets), `.env` files, secrets with a
+  default value in the code, simple passwords such as `letmein`, server secrets in variables
+  that the browser receives (`NEXT_PUBLIC_`, `VITE_`...) and Supabase `service_role` keys.
+  Values are always masked.
 - **Personal data** (7 rules): personal email addresses, credit card numbers (Luhn-checked),
   and national ID numbers of several countries.
-- **Dependencies** (4 rules): packages that do not exist (hallucinated), very new packages,
+- **Dependencies** (10 rules), in `requirements.txt`, `pyproject.toml` (also `[tool.uv]`),
+  `package.json`, `Pipfile`, `setup.py`, `setup.cfg`, scripts with inline metadata
+  (PEP 723), `Cargo.toml`, `go.mod`, `Gemfile`, `composer.json` and the `!pip install` lines
+  of Jupyter notebooks: packages that do not
+  exist (hallucinated), very new packages,
   names one typo away from a popular package, and pinned versions with known
-  vulnerabilities from the public OSV database.
-- **Python** (43 rules, using `ast`): SQL injection, code injection, OS command injection,
+  vulnerabilities from the public OSV database, also the indirect ones of lockfiles
+  (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `poetry.lock`, `uv.lock` and
+  `Pipfile.lock`), with the dependency that brings them. Packages downloaded over
+  `http://` are reported too, and install scripts of `package.json` (`postinstall`...) that
+  download code and run it. With medium severity: packages of a lockfile without an
+  integrity hash, dependencies from Git without a full commit hash or from an archive
+  without a hash, versions `*` and `latest`, and `--extra-index-url`, which lets a public
+  package replace an internal one.
+- **Python** (54 rules, using `ast`), also in the code cells of Jupyter notebooks, reported
+  with their cell: SQL injection, code injection, OS command injection,
   TLS verification turned off, unsafe deserialization, debug mode left on (Django settings
   and Flask `app.run(debug=True)`), secrets in logs, tracebacks sent to the client, path
   traversal, server-side request forgery, open redirects, CSRF protection turned off, HTML
@@ -60,12 +77,21 @@ The first version people can install and use (`pip install zero-token-guard`).
   the code, signatures and secrets compared with ==, XML parsers that read external
   entities, NoSQL injection, whole requests saved to the database, OAuth logins without
   state, WebSockets without login, rate limits that are never used, answers of AI models
-  (OpenAI, Anthropic, Google, LangChain) used as SQL, commands or code, input that a
+  (OpenAI, Anthropic, Google, LangChain) used as SQL, commands or code, the arguments that a
+  model gives to a tool (MCP servers, LangChain, CrewAI, Pydantic AI) used as a path, an
+  address, SQL or code, payment webhooks that do not check the signature, passwords sent
+  without encryption (`http://`, SMTP without `starttls()`, FTP, Telnet), LDAP and XPath
+  searches built with input, slow regular expressions (`(a+)+`) used on input, input that a
   function of the file passes to another one (up to three calls deep) and, with medium
-  severity, session tokens without an expiry, Django sites that answer to any name, forms,
+  severity, other webhooks that do not check who sends the message, other requests to
+  `http://` addresses, spreadsheet formulas written by the user, development servers open to the
+  network, requests without a `timeout`, text of the request that can add false lines to a log,
+  session tokens without an expiry, Django sites that answer to any name, forms,
   serializers that accept every field, archives of the request read without a size limit and
   routes that change data without the login check that other routes of the file have.
-- **JavaScript and TypeScript** (44 rules): code injection, cross-site scripting, OS command
+- **JavaScript and TypeScript** (53 rules), also in the scripts of `.vue`, `.svelte`,
+  `.astro` and `.html` files, where `v-html`, `{@html}` and `set:html` count as HTML
+  insertions: code injection, cross-site scripting, OS command
   injection, SQL injection (template strings and `+`), TLS verification turned off, secrets
   in logs, error stacks sent to the client, path traversal, server-side request forgery,
   open redirects, passwords stored with a fast hash, session tokens (JWT) without a checked
@@ -80,16 +106,83 @@ The first version people can install and use (`pip install zero-token-guard`).
   secrets sent with postMessage to any site, uploads saved in a public folder with the
   client's name, rate limits and protections that are never used, answers of AI models
   (OpenAI, Anthropic, Google, the Vercel AI SDK, LangChain) used as SQL, commands, code or
-  HTML, input that a function of the file passes to another one, input of Next.js route
-  handlers and pages (including server actions), Hono and Koa and, with medium severity,
+  HTML, the arguments that a model gives to a tool (MCP servers, the Vercel AI SDK,
+  LangChain), input kept in a second variable (`const full = path.join(folder, name)`, up to
+  three steps), input that a function of the file passes to another one, input of Next.js route
+  handlers and pages (including server actions), Hono and Koa, AI SDKs that run in the
+  browser with the key of the server (`dangerouslyAllowBrowser`), payment webhooks (Stripe,
+  PayPal, Paddle, Razorpay, Lemon Squeezy) that do not check the signature, passwords and
+  tokens sent to an `http://` address, LDAP searches built with input, slow
+  regular expressions (`(a+)+`) used on input and, with medium severity, webhooks of other services
+  that do not check who sends the message, other requests to `http://` addresses, GraphQL servers that
+  describe their whole API, Next.js sites that publish their original code,
   session tokens without an expiry, links to addresses written by users, session tokens kept
   in localStorage, Socket.IO open to every site with credentials, messages sent with
   postMessage to any site, uploads saved with the client's name, uploads without limits and
   routes that change data without the login check that other routes of the file have.
+- **PHP** (15 rules), with Laravel, Symfony and WordPress: SQL injection (also in `whereRaw`,
+  `DB::raw` and `$wpdb`), cross-site scripting, OS command injection, unsafe `unserialize`,
+  files of the program chosen by the user, path traversal, server-side request forgery, code
+  injection, TLS verification turned off, passwords stored with a fast hash, open redirects,
+  uploads saved with the client's name, XML parsers that read external entities, tokens made
+  with a predictable generator and, with medium severity, Laravel models that accept every
+  field. The input is followed through the variables of each function.
+- **HTML templates** (2 rules): values inserted without escaping in Jinja2, Django,
+  Nunjucks and Twig (`|safe`, `|raw`, `{% autoescape off %}`), Handlebars and Mustache
+  (`{{{ }}}`), EJS (`<%- %>`), Blade (`{!! !!}`) and ERB (`raw`, `html_safe`). HTML prepared by
+  the application (`body_html`, `help_text`, Markdown output, the body of a layout) has
+  medium severity.
+- **GitHub Actions workflows** (7 rules, with a small YAML reader written for the project):
+  titles, bodies, branch names and comments put with `${{ }}` into `run:` or
+  `github-script`, `pull_request_target` and `workflow_run` that check out the code of the
+  pull request, third-party actions used from a branch, and secrets printed in the log. With
+  medium severity: `permissions: write-all`, actions used from a tag, and secrets put on a
+  command line.
+- **Containers** (9 rules): Dockerfiles that run a downloaded script or `ADD` a file
+  over `http://`, privileged containers, the Docker socket mounted in a container,
+  containers that share the network or processes of the host, and secrets written as plain
+  `env` values of Kubernetes. With medium severity: a last stage that runs as root,
+  `allowPrivilegeEscalation: true` and database ports published on every address. Secrets
+  in `ENV` and `ARG` lines of a Dockerfile are reported by the secrets detector.
+- **Supabase migrations** (5 rules), in the `.sql` files of a `supabase/` folder: tables of
+  the `public` schema created without row level security (also checking the other
+  migrations of the folder), row level security turned off, and policies that let anyone
+  insert, update or delete any row. With medium severity: every right given to `anon`, and
+  `security definer` functions without a fixed `search_path`.
+- **Firebase security rules** (3 rules), in `firestore.rules`, `storage.rules` and
+  `database.rules.json`: data that anyone can change (`allow write: if true`, `".write":
+  true`) or the whole database readable by anyone, and the "test mode" of the console, which
+  opens everything until a date. With medium severity: any signed-in user can change the
+  whole database. Public reads of Cloud Storage files are not reported.
+- **Terraform** (5 rules, with a small HCL reader written for the project), for AWS, Google
+  Cloud and Azure: administration and database ports (SSH, RDP, MySQL, Redis...) open to
+  `0.0.0.0/0`, also every port or the API of a GKE cluster, storage where anyone can write,
+  databases with a public address, and IAM policies or Azure roles that allow every action.
+  With medium severity: storage that anyone can read. Ports 80 and 443 are not reported.
+  Secrets written as the default of a Terraform variable are reported by the secrets
+  detector.
+- **Shell scripts** (5 rules), in `.sh`, `.bash`, `.zsh`, PowerShell `.ps1` and files with a
+  shell `#!` line: scripts downloaded over `http://` and run, `eval` of the arguments of the
+  script or `Invoke-Expression` of a variable, files that every user can change
+  (`chmod 777`), and certificate checks turned off (`curl -k`, `wget
+  --no-check-certificate`, `-SkipCertificateCheck`). With medium severity: a script
+  downloaded over HTTPS and run without a check, which is the documented way to install some
+  tools.
+- **Agent settings** (5 rules), in `.claude/settings.json`, the MCP server lists (`.mcp.json`,
+  `.cursor/mcp.json`, `.vscode/mcp.json`) and `.vscode/tasks.json`: hooks, servers and tasks
+  that download code and run it, an API address that is not the official one, MCP servers that
+  start without asking or are reached over `http://`, and permission to run any command. The
+  packages that those lists start with `npx -y` and `uvx` go through the package checks.
+- **Hidden text** (3 rules), in every text file: runs of invisible characters, which can hide an
+  instruction for the agent in `CLAUDE.md`, a skill or a README, direction controls that make
+  code look different from what it does ("Trojan Source"), and Cyrillic or Greek letters
+  inside a Latin word of the code. Emoji, flags and text in Arabic, Hebrew, Persian or the
+  languages of India are not reported. The message has the code of the characters, never the
+  hidden text.
 - Every rule has a CWE, an OWASP Top 10:2025 category, a severity and a fix hint, and is
   documented with an example in [docs/rules.md](docs/rules.md). What the rules find and miss is
-  measured with 144 pairs of programs in [docs/detection.md](docs/detection.md). Together they
-  cover all 10 OWASP Top 10:2025 categories and 13 of the CWE Top 25 (2025).
+  measured with 166 pairs of programs in [docs/detection.md](docs/detection.md). Together they
+  cover all 10 OWASP Top 10:2025 categories and 15 of the CWE Top 25 (2025).
 
 ### Commands
 
@@ -99,7 +192,8 @@ The first version people can install and use (`pip install zero-token-guard`).
 - `install --git-hook`: a pre-commit check for code you write yourself, plus a warning when
   a commit would publish a personal email address. A `pre-commit` framework hook is included.
 - `scan`: the same checks on demand or in CI (`--staged`, `--min-severity`), with exit codes
-  for CI.
+  for CI. `--agent-config` reads only the settings and the instructions of coding agents, to review a project
+  before you open it with one.
 - `doctor`: checks the installation, the config file, the network checks and the commit
   email, with a one-line fix for each warning. It runs the installed hook on a file with a known
   problem, and says when hooks are turned off or a check failed in the last days.
@@ -111,7 +205,8 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The message for Claude never has your code. File names are shown in one line, with line
   breaks and invisible characters escaped, so a name cannot add instructions of its own.
 - Your code never leaves your machine. The only network traffic is package names (and pinned
-  versions) sent to PyPI, npm and OSV; both detectors that use the network can be turned off.
+  versions) sent to the public registries (PyPI, npm, crates.io, RubyGems, Packagist) and
+  OSV; both detectors that use the network can be turned off.
 - Only small caches are written, in the user cache folder: hashes of findings already
   reported, the paths (inside the project) of the files changed in the session, registry and
   OSV answers, and for 5 minutes after a failed lookup, the time until

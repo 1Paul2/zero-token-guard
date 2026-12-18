@@ -6,6 +6,7 @@ For people, CI and the pre-commit check (#28):
     zero-token-guard scan src app.py      # files and folders
     zero-token-guard scan --staged        # what `git commit` would record
     zero-token-guard scan --min-severity medium
+    zero-token-guard scan --agent-config  # only settings and instructions of agents
 
 Unlike the hook, a manual scan lists every finding (no "+N more"), never stays silent about a
 finding it already reported (no session memory), shows the severity of each finding, and has
@@ -33,6 +34,7 @@ from typing import TextIO
 from zero_token_guard.commit_email import BLOCK, check_commit_email
 from zero_token_guard.config import Config, load_config
 from zero_token_guard.detectors import Detector, SourceFile
+from zero_token_guard.detectors.agent_config import controls_agent
 from zero_token_guard.filters import SKIP_DIRS, FileFilter
 from zero_token_guard.findings import Finding, Severity, at_least
 from zero_token_guard.formatter import display_path, format_findings
@@ -103,6 +105,8 @@ def staged_sources(root: Path, file_filter: FileFilter) -> list[SourceFile]:
 
 
 # Correccion - Poll: ya no se dice "no problems found" de un archivo que no se pudo leer
+# Correccion - Poll: --agent-config scans only the files that control a coding agent (#175),
+# also the ones with its instructions (#176)
 def run_scan(
     paths: Sequence[str],
     staged: bool = False,
@@ -113,6 +117,7 @@ def run_scan(
     env: Mapping[str, str] | None = None,
     config: Config | None = None,
     detectors: Sequence[Detector] | None = None,
+    agent_config: bool = False,
 ) -> int:
     out = out or sys.stdout
     err = err or sys.stderr
@@ -130,12 +135,14 @@ def run_scan(
             if paths:
                 raise ScanError("--staged scans what is staged; do not give paths too")
             for source in staged_sources(root, file_filter):
-                _add(result, scan_source(source, active))
+                if not agent_config or controls_agent(source.path):
+                    _add(result, scan_source(source, active))
             email = check_commit_email(root, config)
         else:
             targets = [cwd / p for p in paths] if paths else [cwd]
             for path in iter_files(targets, file_filter):
-                _add(result, scan_file(path, active))
+                if not agent_config or controls_agent(path):
+                    _add(result, scan_file(path, active))
     except ScanError as error:
         err.write(f"zero-token-guard: {error}\n")
         return EXIT_ERROR

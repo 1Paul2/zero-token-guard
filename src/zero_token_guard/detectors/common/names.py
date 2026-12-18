@@ -29,6 +29,21 @@ def is_secret_name(name: str) -> bool:
     return words[-1] in SECRET_WORDS or tuple(words[-2:]) in SECRET_PAIRS
 
 
+#: Tokens that are not a secret of the user: the next page of a list, a request to cancel.
+OTHER_TOKENS = frozenset(
+    {"page", "next", "previous", "prev", "continuation", "sync", "cancel", "csrf", "xsrf", "public"}
+)
+
+
+def is_sent_secret(name: str) -> bool:
+    """A field or a header that nobody else may read: `password`, `access_token`, `X-API-Key`,
+    `Authorization`. Not `page_token`."""
+    words = {word.casefold() for word in WORD.findall(name)}
+    if words & OTHER_TOKENS:
+        return False
+    return name.casefold() == "authorization" or is_secret_name(name)
+
+
 def is_password_name(name: str) -> bool:
     """`password`, `user_password`, `passwordBytes`: yes. `password_hash`, `token`: no."""
     words = [w.casefold() for w in WORD.findall(name)]

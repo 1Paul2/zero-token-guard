@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Iterable
 
-from zero_token_guard.detectors.python.nodes import name_of
+from zero_token_guard.detectors.common.webhooks import CHECK
+from zero_token_guard.detectors.python.nodes import name_chain, name_of
 
 #: Names of functions and of lists that decide if a value is accepted.
 CHECK_WORDS = re.compile(
@@ -105,3 +107,23 @@ def _mentioned(*nodes: ast.AST) -> set[str]:
         else:
             pending += ast.iter_child_nodes(node)
     return found
+
+
+def checks_sender(nodes: Iterable[ast.AST]) -> bool:
+    """A name or a short text in this code shows that it checks who sends a webhook: the
+    signature of the message, or a secret shared with the provider."""
+    for node in nodes:
+        text = ""
+        if isinstance(node, ast.Attribute):
+            text = ".".join(name_chain(node)[-2:]) or node.attr
+        elif isinstance(node, ast.Name):
+            text = node.id
+        elif isinstance(node, ast.arg | ast.keyword):
+            text = node.arg or ""
+        elif isinstance(node, ast.alias | ast.FunctionDef | ast.AsyncFunctionDef):
+            text = node.name
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            text = node.value if " " not in node.value.strip() else ""
+        if text and CHECK.search(text):
+            return True
+    return False

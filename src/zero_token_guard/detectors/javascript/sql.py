@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
+from zero_token_guard.detectors.common.sql import SQL_VERB, looks_like_sql
 from zero_token_guard.detectors.common.views import (
     Views,
     call_arguments,
@@ -68,16 +69,6 @@ SCHEMA = re.compile(
     r"|\bcelebrate\b|\bnew\s+Ajv\b|\bsanitizeFilter\b|mongo-sanitize|\bmongoSanitize\b"
 )
 
-SQL_START = re.compile(
-    r"^\s*(?:SELECT\b[\s\S]*\bFROM\b|INSERT\s+INTO\b|UPDATE\b[\s\S]*\bSET\b|DELETE\s+FROM\b"
-    r"|REPLACE\s+INTO\b|MERGE\s+INTO\b|DROP\s+(?:TABLE|DATABASE)\b|ALTER\s+TABLE\b"
-    r"|CREATE\s+TABLE\b|WITH\s+\w+\s+AS\s*\()",
-    re.IGNORECASE,
-)
-#: A string that starts like a query; the rest of the query may come after the first `+`.
-SQL_VERB = re.compile(
-    r"^\s*(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|MERGE|DROP|ALTER|CREATE|WITH)\b", re.IGNORECASE
-)
 #: `sql = ` (or `let sql: string = `) right before the string that starts a query.
 QUERY_NAME = re.compile(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?::\s*string\s*)?=\s*$")
 #: Text for people, not a query: `new Error("DELETE FROM users failed: " + reason)`.
@@ -93,10 +84,6 @@ SAFE_PART = re.compile(
     r"|(['\"`])\s*[?$]\s*\1",
     re.IGNORECASE,
 )
-#: Extra evidence required when the SQL keyword is not written in capitals, so prose such as
-#: `Select an option from ${list}` is not taken for a query.
-SQL_EVIDENCE = re.compile(r"\bwhere\b|=|\*|\bvalues\s*\(", re.IGNORECASE)
-
 
 #: A query that is the input itself: `db.query(req.body.sql)`, `knex.raw(answer)`.
 QUERY_CALL = re.compile(
@@ -116,7 +103,7 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
         tagged = token.start > 0 and (
             text[token.start - 1].isalnum() or text[token.start - 1] in "_$)]."
         )
-        if _has_value(body) and not tagged and _looks_like_sql(body):
+        if _has_value(body) and not tagged and looks_like_sql(body):
             yield SQL_RULE, token.start
     for offset in _concatenated_queries(views):
         yield SQL_RULE, offset
@@ -210,7 +197,7 @@ def _concatenated_queries(views: Views) -> list[int]:
         if MESSAGE_CALL.search(before) or LOG_CALL.search(before.rstrip()[-60:] + " "):
             continue
         words, has_value = _concatenation(views, token.start)
-        if not _looks_like_sql(words):
+        if not looks_like_sql(words):
             continue
         joined = views.text[skip_space(views.text, token.end) :][:1] == "+"
         if has_value and joined:
@@ -229,14 +216,6 @@ def _concatenated_queries(views: Views) -> list[int]:
             if views.literal_at(start) and _concatenation(views, start)[1]:
                 found.append(match.start())
     return found
-
-
-def _looks_like_sql(body: str) -> bool:
-    match = SQL_START.match(body)
-    if match is None:
-        return False
-    verb = match.group(0).split()[0]
-    return verb.isupper() or bool(SQL_EVIDENCE.search(body))
 
 
 def _nosql(views: Views) -> Iterator[tuple[Rule, int]]:

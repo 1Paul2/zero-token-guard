@@ -6,8 +6,10 @@ public OSV database (https://osv.dev), which gathers the advisories of GitHub, P
 others. A version with known vulnerabilities is reported as ZTG-PKG-004.
 
 Version ranges (`>=2.0`, `^4.17.0`) are not checked: which version gets installed depends on
-the day, so a warning would often be wrong. The check is our own code, written with the
-standard library: no external scanner is needed.
+the day, so a warning would often be wrong. Lockfiles (`package-lock.json`, `uv.lock`...)
+are checked too (#171): they hold the exact version of every package, also the indirect ones,
+and the finding says which dependency of the project brings it when the file shows it. The
+check is our own code, written with the standard library: no external scanner is needed.
 
 Privacy (#14): only the ecosystem, name and version of each package leave the machine, in
 one request to OSV. This is one of the two modules allowed to use the network
@@ -34,13 +36,25 @@ from typing import Protocol
 from zero_token_guard import __version__
 from zero_token_guard.detectors.base import Detector, SourceFile
 from zero_token_guard.detectors.packages.dependencies import (
+    CARGO,
+    DECLARING_FILES,
+    GO,
     NPM,
     NPM_NAME,
+    PACKAGIST,
     PYPI,
+    RUBYGEMS,
+    Declared,
+    declared,
+    is_mcp_config,
     is_requirements_file,
     line_of,
+    mcp_installs,
     normalize_pypi,
+    notebook_installs,
+    reads_dependencies,
 )
+from zero_token_guard.detectors.packages.lockfiles import is_lockfile, locked_packages
 from zero_token_guard.findings import Finding, Severity
 from zero_token_guard.limits import NETWORK_TIMEOUT
 from zero_token_guard.offline import NetworkMemory
@@ -50,7 +64,14 @@ from zero_token_guard.session import cache_dir
 DETECTOR_NAME = "vulnerabilities"
 OSV_URL = "https://api.osv.dev/v1/querybatch"
 #: Ecosystem names as OSV writes them.
-OSV_ECOSYSTEMS = {PYPI: "PyPI", NPM: "npm"}
+OSV_ECOSYSTEMS = {
+    PYPI: "PyPI",
+    NPM: "npm",
+    CARGO: "crates.io",
+    GO: "Go",
+    RUBYGEMS: "RubyGems",
+    PACKAGIST: "Packagist",
+}
 
 VULNERABLE_RULE = register(
     Rule(
@@ -69,6 +90,12 @@ VULNERABLE_RULE = register(
 CACHE_TTL = 24 * 3600
 #: At most this many versions per request; the rest are checked on the next edits.
 MAX_QUERIES = 100
+#: A lockfile has hundreds of versions: one check asks for up to this many. The cache spares
+#: the versions checked in the last day, so the rest are asked on the next check.
+MAX_LOCKFILE_QUERIES = 1000
+#: Versions per request. The requests go out at the same time: one request of 1,000 versions
+#: took up to 2.5 seconds, more than the time limit, and four of 250 came back in 1 to 2.
+BATCH_SIZE = 250
 #: OSV answers larger than this are not read.
 MAX_RESPONSE_BYTES = 2_000_000
 #: Advisory IDs named in a finding; the rest are counted.
@@ -89,6 +116,8 @@ class Pin:
     name: str
     version: str
     line: int
+    #: The dependency of the project that brings it, when it is an indirect one.
+    via: str = ""
 
     @property
     def key(self) -> Key:
@@ -106,20 +135,64 @@ POETRY_EXACT = re.compile(r"^\s*(?:==?)?\s*(\d[A-Za-z0-9._+!\-]*)\s*$")
 NPM_EXACT = re.compile(r"^[=v]?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.\-+]*)?)$")
 
 
+# Correccion - Poll: also reads the exact versions of lockfiles (#171)
+# Correccion - Poll: also the exact versions installed by a notebook (#156)
+# Correccion - Poll: also the packages started by MCP server lists (#175)
 def pinned_dependencies(source: SourceFile) -> list[Pin]:
     name = source.path.name.casefold()
-    if name == "package.json":
+    if is_lockfile(name):
+        found = [
+            Pin(p.ecosystem, p.name, p.version, p.line, p.via) for p in locked_packages(source)
+        ]
+    elif name == "package.json":
         found = _from_package_json(source)
     elif name == "pyproject.toml":
         found = _from_pyproject(source)
     elif is_requirements_file(source.path):
         found = _from_requirements(source)
+    elif name in DECLARING_FILES or source.path.suffix.casefold() in {".py", ".pyw"}:
+        found = [pin for item in declared(source) if (pin := _exact(item))]
+    elif source.path.suffix.casefold() == ".ipynb":
+        found = [
+            Pin(w.ecosystem, w.name, w.version, line)
+            for w, line in notebook_installs(source)
+            if w.version
+        ]
+    elif is_mcp_config(source.path):
+        found = [
+            Pin(w.ecosystem, w.name, w.version, line)
+            for w, line in mcp_installs(source)
+            if w.version
+        ]
     else:
         return []
     unique: dict[Key, Pin] = {}
     for pin in found:
         unique.setdefault(pin.key, pin)  # the first line that pins it
     return list(unique.values())
+
+
+#: `1.2.3`, `v1.2.3` and pre-releases: one version, not a range.
+EXACT_VERSION = re.compile(r"^v?(\d+(?:\.\d+)*(?:[-+.][0-9A-Za-z.\-+]*)?)$")
+
+
+def _exact(item: Declared) -> Pin | None:
+    """A pin when the package of a file of #172 asks for one exact version."""
+    spec = item.spec.strip()
+    if item.ecosystem == PYPI:
+        match = PEP508_PIN.match(f"{item.name}{spec}")
+        version = match.group(2) if match else None
+    elif item.ecosystem == GO:
+        version = spec  # go.mod always names one version
+    elif item.ecosystem == CARGO:
+        version = spec[1:].strip() if spec.startswith("=") else None  # "1.2" means "^1.2"
+    elif item.ecosystem == RUBYGEMS:
+        version = spec.lstrip("= ") if re.fullmatch(r"=?\s*[\w.\-]+", spec) else None
+    else:  # Packagist
+        version = spec.lstrip("=v") if EXACT_VERSION.match(spec.lstrip("=")) else None
+    if version is None or not EXACT_VERSION.match(version):
+        return None
+    return Pin(item.ecosystem, item.name, version, item.line)
 
 
 def _from_requirements(source: SourceFile) -> list[Pin]:
@@ -152,8 +225,11 @@ def _from_pyproject(source: SourceFile) -> list[Pin]:
     if isinstance(groups, dict):
         for group in groups.values():
             specs += _strings(group)
-    pairs = [m.groups() for spec in specs if (m := PEP508_PIN.match(spec))]
     tool = data.get("tool")
+    uv = tool.get("uv") if isinstance(tool, dict) else None
+    if isinstance(uv, dict):
+        specs += _strings(uv.get("dev-dependencies"))  # #172
+    pairs = [m.groups() for spec in specs if (m := PEP508_PIN.match(spec))]
     poetry = tool.get("poetry", {}) if isinstance(tool, dict) else {}
     if isinstance(poetry, dict):
         for table in ("dependencies", "dev-dependencies"):
@@ -318,6 +394,7 @@ class VulnerabilityCache:
 
 class VulnerabilitiesDetector(Detector):
     name = DETECTOR_NAME
+    reads_large_lockfiles = True
 
     def __init__(
         self,
@@ -334,8 +411,7 @@ class VulnerabilitiesDetector(Detector):
         self.network = network
 
     def handles(self, path: Path) -> bool:
-        name = path.name.casefold()
-        return name in {"package.json", "pyproject.toml"} or is_requirements_file(path)
+        return reads_dependencies(path) or is_lockfile(path.name)
 
     def scan(self, source: SourceFile) -> list[Finding]:
         return self.check(pinned_dependencies(source), source.path)
@@ -347,17 +423,19 @@ class VulnerabilitiesDetector(Detector):
             return []
         cache = self.cache or VulnerabilityCache.default()
         now = self.clock()
+        most = MAX_LOCKFILE_QUERIES if is_lockfile(path.name) else MAX_QUERIES
 
         known: dict[Key, tuple[str, ...] | None] = {}
         to_ask: list[Key] = []
         for pin in pins:
             known[pin.key] = cache.get(pin.key, now)
-            if known[pin.key] is None and len(to_ask) < MAX_QUERIES:
+            if known[pin.key] is None and len(to_ask) < most:
                 to_ask.append(pin.key)
 
         network = self.network or NetworkMemory.default()
         if to_ask and not network.is_offline(now):
-            answers = self._ask(self.database or default_database(), to_ask)
+            batches = [to_ask[i : i + BATCH_SIZE] for i in range(0, len(to_ask), BATCH_SIZE)]
+            answers = self._ask(self.database or default_database(), batches)
             if answers is None:
                 network.remember_offline(now)  # spare the next checks the wait
             for key, ids in (answers or {}).items():
@@ -368,32 +446,51 @@ class VulnerabilitiesDetector(Detector):
 
         return [self._finding(pin, ids, path) for pin in pins if (ids := known.get(pin.key))]
 
-    def _ask(self, database: VulnerabilityDatabase, keys: list[Key]):
-        """One request, abandoned if it is not back in time (DNS has no timeout of its own)."""
-        answer: list = [None]
+    # Correccion - Poll: several batches at the same time, so that the hundreds of versions of a
+    # lockfile come back within the time limit; one late batch does not lose the others (#171)
+    def _ask(self, database: VulnerabilityDatabase, batches: list[list[Key]]):
+        """One request per batch, all at the same time, abandoned if they are not back in time
+        (DNS has no timeout of its own). None when no batch was answered."""
+        answers: list = [None] * len(batches)
 
-        def worker() -> None:
+        def worker(index: int) -> None:
             try:
-                answer[0] = database.query(keys)
+                answers[index] = database.query(batches[index])
             except Exception:
-                answer[0] = None
+                answers[index] = None
 
-        thread = threading.Thread(target=worker, daemon=True, name="ztg-osv")
-        thread.start()
-        thread.join(self.timeout + 0.5)
-        return answer[0]
+        threads = [
+            threading.Thread(target=worker, args=(index,), daemon=True, name="ztg-osv")
+            for index in range(len(batches))
+        ]
+        for thread in threads:
+            thread.start()
+        deadline = time.monotonic() + self.timeout + 0.5
+        for thread in threads:
+            thread.join(max(0.0, deadline - time.monotonic()))
+        answered = [answer for answer in answers if answer is not None]
+        if not answered:
+            return None
+        return {key: ids for answer in answered for key, ids in answer.items()}
 
+    # Correccion - Poll: names the dependency that brings an indirect one (#171)
     @staticmethod
     def _finding(pin: Pin, ids: tuple[str, ...], path: Path) -> Finding:
         shown = ", ".join(ids[:SHOWN_IDS])
         more = f", +{len(ids) - SHOWN_IDS} more" if len(ids) > SHOWN_IDS else ""
+        brought = f", brought by {pin.via}" if pin.via else ""
+        upgrade = (
+            f"update {pin.via}, or {pin.name} alone in the lockfile,"
+            if pin.via
+            else f"upgrade {pin.name}"
+        )
         return VULNERABLE_RULE.finding(
             path,
             pin.line,
-            f"{VULNERABLE_RULE.title}: {pin.ecosystem} package {pin.name} {pin.version} "
-            f"({shown}{more})",
+            f"{VULNERABLE_RULE.title}: {pin.ecosystem} package {pin.name} {pin.version}"
+            f"{brought} ({shown}{more})",
             fix_hint=(
-                f"upgrade {pin.name} to a version without known vulnerabilities; "
+                f"{upgrade} to a version without known vulnerabilities; "
                 f"see https://osv.dev/vulnerability/{ids[0]}"
             ),
         )

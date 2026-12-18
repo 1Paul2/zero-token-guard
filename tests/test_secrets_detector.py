@@ -7,7 +7,17 @@ from pathlib import Path
 
 import pytest
 
-from fakes import ANTHROPIC, AWS_ID, GITHUB, PASSWORD, rnd
+import fakes
+from fakes import (
+    ANTHROPIC,
+    AWS_ID,
+    GITHUB,
+    JWT,
+    PASSWORD,
+    SUPABASE_ANON,
+    SUPABASE_SERVICE_ROLE,
+    rnd,
+)
 from zero_token_guard.detectors import SecretsDetector, SourceFile, default_detectors
 from zero_token_guard.detectors.secrets import RULES, shannon_entropy
 from zero_token_guard.findings import Severity
@@ -289,3 +299,128 @@ def test_simple_password(code, name):
 )
 def test_other_values_are_not_passwords(code, name):
     assert weak(code + "\n", name) == []
+
+
+# --- ZTG-SEC-025 and ZTG-SEC-026 secrets that reach the browser (#168) ----------------------
+
+
+def browser(text, name):
+    return [
+        (f.rule_id, f.line) for f in scan(text, name) if f.rule_id in {"ZTG-SEC-025", "ZTG-SEC-026"}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY=abc", ".env.local"),
+        ("VITE_OPENAI_API_KEY=abc", ".env"),
+        ("export REACT_APP_STRIPE_SECRET_KEY=abc", ".env.production"),
+        ("EXPO_PUBLIC_ANTHROPIC_API_KEY=", ".env.example"),
+        ("PUBLIC_DATABASE_URL=postgres://db/app", "prod.env"),
+        ("const key = import.meta.env.VITE_OPENAI_API_KEY;", "chat.ts"),
+        ("const key = process.env.NEXT_PUBLIC_RESEND_API_KEY;", "mail.js"),
+        ("const key = process.env.GATSBY_ADMIN_PASSWORD;", "login.jsx"),
+        ("<script>const s = import.meta.env.PUBLIC_JWT_SECRET;</script>", "Login.svelte"),
+        ("'use client';\nconst s = process.env.STRIPE_SECRET_KEY;", "pay.tsx"),
+        ('// note\n"use client"\nconst k = process.env.OPENAI_API_KEY;', "chat.tsx"),
+    ],
+)
+def test_server_secret_reaching_the_browser(text, name):
+    assert [rule for rule, _ in browser(text + "\n", name)] == ["ZTG-SEC-025"]
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("NEXT_PUBLIC_SUPABASE_ANON_KEY=abc", ".env.local"),
+        ("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_live_abc", ".env"),
+        ("NEXT_PUBLIC_FIREBASE_API_KEY=", ".env.example"),
+        ("VITE_GOOGLE_MAPS_API_KEY=", ".env"),
+        ("NEXT_PUBLIC_RECAPTCHA_SITE_KEY=abc", ".env"),
+        ("NEXT_PUBLIC_GOOGLE_CLIENT_ID=abc", ".env"),
+        ("NEXT_PUBLIC_PASSWORD_MIN_LENGTH=8", ".env"),
+        ("NEXT_PUBLIC_POSTHOG_KEY=phc_abc", ".env"),
+        ("STRIPE_SECRET_KEY=", ".env.example"),  # no public prefix: it stays on the server
+        ("const s = process.env.STRIPE_SECRET_KEY;", "route.ts"),  # not a "use client" file
+        ("const k = process.env.NEXT_PUBLIC_OPENAI_API_KEY;", "chat.py"),  # not browser code
+        ("const k = process.env.NEXT_PUBLIC_OPENAI_API_KEY;", "tests/chat.test.ts"),
+        ("'use client';\nconst u = process.env.NEXT_PUBLIC_SITE_URL;", "page.tsx"),
+    ],
+)
+def test_values_that_may_reach_the_browser(text, name):
+    assert browser(text + "\n", name) == []
+
+
+def test_public_secret_is_reported_once_per_file():
+    code = "const a = import.meta.env.VITE_OPENAI_API_KEY;\n" * 2
+    found = [f for f in scan(code, "chat.ts") if f.rule_id == "ZTG-SEC-025"]
+    assert [f.line for f in found] == [1]
+    assert found[0].message == "Server secret in a public variable: VITE_OPENAI_API_KEY"
+
+
+def test_supabase_key_is_judged_by_its_role():
+    service = scan(f'const key = "{SUPABASE_SERVICE_ROLE}";\n', "db.ts")
+    assert [f.rule_id for f in service] == ["ZTG-SEC-026"]
+    assert service[0].severity is Severity.CRITICAL
+    assert SUPABASE_SERVICE_ROLE not in service[0].message
+    assert scan(f'const key = "{SUPABASE_ANON}";\n', "db.ts") == []
+    assert [f.rule_id for f in scan(f'const t = "{JWT}";\n', "db.ts")] == ["ZTG-SEC-021"]
+
+
+# --- ZTG-SEC-027 to ZTG-SEC-044 tokens of newer services (#167) -----------------------------
+
+NEWER_TOKENS = {
+    "ZTG-SEC-027": fakes.SUPABASE_SECRET,
+    "ZTG-SEC-028": fakes.OPENROUTER,
+    "ZTG-SEC-029": fakes.GROQ,
+    "ZTG-SEC-030": fakes.XAI,
+    "ZTG-SEC-031": fakes.PERPLEXITY,
+    "ZTG-SEC-032": fakes.REPLICATE,
+    "ZTG-SEC-033": fakes.DIGITALOCEAN,
+    "ZTG-SEC-034": fakes.VERCEL,
+    "ZTG-SEC-035": fakes.CLOUDFLARE,
+    "ZTG-SEC-036": fakes.DOCKER_HUB,
+    "ZTG-SEC-037": fakes.DATABRICKS,
+    "ZTG-SEC-038": fakes.SHOPIFY,
+    "ZTG-SEC-039": fakes.LINEAR,
+    "ZTG-SEC-040": fakes.NOTION,
+    "ZTG-SEC-041": fakes.SENTRY,
+    "ZTG-SEC-042": fakes.GOOGLE_OAUTH,
+    "ZTG-SEC-043": fakes.DISCORD_HOOK,
+    "ZTG-SEC-044": fakes.STRIPE_WEBHOOK,
+}
+PLACES = [
+    ("# key: {}\n", "seed.py"),
+    ('Run `curl -H "Authorization: Bearer {}"`\n', "README.md"),
+    ('{{"token": "{}"}}\n', "config.json"),
+    ("TOKEN={}\n", ".env"),
+]
+
+
+@pytest.mark.parametrize("rule_id", sorted(NEWER_TOKENS))
+@pytest.mark.parametrize(("place", "name"), PLACES)
+def test_token_of_a_newer_service(rule_id, place, name):
+    token = NEWER_TOKENS[rule_id]
+    found = scan(place.format(token), name)
+    assert [f.rule_id for f in found] == [rule_id]
+    assert token not in found[0].message
+    assert "and " in found[0].fix_hint  # says how to revoke it in that service
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "GROQ_API_KEY=gsk_your_key_here",
+        "token = 'sb_secret_xxxxxxxxxxxxxxxxxxxxxxxx'",
+        "key: sk-or-v1-<your key>",
+        "REPLICATE_API_TOKEN=r8_...",
+        "# Personal tokens start with dop_v1_",
+        "export DATABRICKS_TOKEN=dapi<token>",
+        "linear: lin_api_****************",
+        "secret: whsec_test_secret",
+        "https://discord.com/api/webhooks/{id}/{token}",
+    ],
+)
+def test_templates_of_newer_tokens(text):
+    assert scan(text + "\n", "README.md") == []

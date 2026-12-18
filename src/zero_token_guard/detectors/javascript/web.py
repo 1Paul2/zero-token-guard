@@ -7,7 +7,8 @@
   (`DOMPurify.sanitize(...)`, `escapeHtml(...)`) are not reported.
 - ZTG-JS-008 A file sent, read, written or deleted at a path taken from the request
   (`res.sendFile(req.query.file)`, `fs.readFile(path.join(dir, req.params.name))`), also
-  through a variable declared from it. `{ root: folder }` and `path.basename` count as checks.
+  through the variables declared from it (`follow.py`). `{ root: folder }`, `path.basename`,
+  `startsWith(folder)` and a list of allowed names count as checks.
 - ZTG-JS-009 A URL taken from the request fetched by the server (`fetch`, `axios`, `got`,
   `http.get`), unless the scheme and host are written in the code.
 - ZTG-JS-010 A link to an address that a user wrote (`<a href={user.website}>`), where
@@ -46,9 +47,12 @@ from zero_token_guard.detectors.common.views import (
     argument_after_comma,
     call_arguments,
     first_argument_end,
+    skip_space,
     split_values,
 )
 from zero_token_guard.detectors.javascript.checks import guarded_values
+from zero_token_guard.detectors.javascript.follow import OWN_SITE, names_at
+from zero_token_guard.detectors.javascript.imports import module_calls
 from zero_token_guard.detectors.javascript.leaks import RESPONSE_CALL
 from zero_token_guard.detectors.javascript.request import (
     FIXED_HOST,
@@ -143,6 +147,14 @@ FILE_CALL = re.compile(
     r"|writeFile|writeFileSync|createWriteStream|appendFile|appendFileSync|unlink|unlinkSync"
     r"|rm|rmSync|readdir|readdirSync))\s*\("
 )
+#: The same functions imported by their name: `import { readFile } from "node:fs/promises"`.
+FILE_FUNCTIONS = frozenset(
+    {
+        "readFile", "readFileSync", "createReadStream", "writeFile", "writeFileSync",
+        "createWriteStream", "appendFile", "appendFileSync", "unlink", "unlinkSync", "rm",
+        "rmSync", "readdir", "readdirSync",
+    }
+)  # fmt: skip
 #: `{ root: folder }`: Express then refuses paths that leave the folder.
 ROOT_OPTION = re.compile(r"\broot\s*:")
 #: A file that reads archives, and the name of each entry.
@@ -158,6 +170,10 @@ FETCH_CALL = re.compile(
     r"(?<![\w$.])(?:fetch|axios(?:\s*\.\s*(?:get|post|put|patch|delete|head|request))?"
     r"|got(?:\s*\.\s*(?:get|post|put|patch|delete|head))?|https?\s*\.\s*(?:get|request))\s*\("
 )
+
+
+#: The address in the options of a request: `{ url: target }` or `{ url }`.
+URL_FIELD = re.compile(r"(?<![\w$.])(?:url|uri)\b(?:\s*:(?!:)|(?=\s*[,}]))")
 
 
 # Correccion - Poll: se agregan jQuery, srcdoc, las respuestas con HTML y los enlaces
@@ -280,6 +296,8 @@ MIDDLEWARE = re.compile(
 
 # Correccion - Poll: una URL cuyo servidor sale de variables del programa, y no de la entrada,
 # solo deja cambiar la ruta y no se reporta como SSRF
+# Correccion - Poll: tambien ve las funciones de archivos importadas por su nombre (#207)
+# Correccion - Poll: sigue la entrada a una segunda variable y acepta mas validaciones (#260)
 def find(views: Views) -> Iterator[tuple[Rule, int]]:
     yield from _open_cors(views)
     if not for_development(views.path):
@@ -321,23 +339,21 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
     for match in LINK.finditer(code):
         yield LINK_RULE, match.start()
 
-    inputs: set[str] | None = None
-    checked: set[str] | None = None
-    for match in FILE_CALL.finditer(code):
+    file_calls = _file_calls(views)
+    for match in file_calls:
         span = call_arguments(views, match.end())
         if span is None:
             continue
         arguments = with_templates(views, *span)
         if ROOT_OPTION.search(arguments) or PATH_CHECK.search(arguments):
             continue
-        inputs = input_names(views) if inputs is None else inputs
-        checked = checked_values(views) if checked is None else checked
-        if carries_input(arguments, inputs, checked):
+        checked = checked_values(views) | guarded_values(views)
+        if carries_input(arguments, names_at(views, match.start()), checked):
             yield PATH_RULE, match.start()
 
     if ARCHIVE.search(text):
         entries = input_names(views, ENTRY_NAME)
-        for match in FILE_CALL.finditer(code):
+        for match in file_calls:
             span = call_arguments(views, match.end())
             path = with_templates(views, span[0], first_argument_end(views, *span)) if span else ""
             if not PATH_CHECK.search(path):
@@ -348,14 +364,34 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
         span = call_arguments(views, match.end())
         if span is None:
             continue
-        start, end = span[0], first_argument_end(views, *span)
-        if FIXED_HOST.match(text[start:end]):
+        start, end = _address(views, span[0], first_argument_end(views, *span))
+        if FIXED_HOST.match(text[start:end]) or OWN_SITE.match(text[start:end]):
             continue
-        inputs = input_names(views) if inputs is None else inputs
+        inputs = names_at(views, match.start(), url=True)
         if host_is_fixed(text[start:end], inputs):
             continue
         if carries_input(with_templates(views, start, end), inputs, guarded_values(views)):
             yield SSRF_RULE, match.start()
+
+
+def _address(views: Views, start: int, end: int) -> tuple[int, int]:
+    """The address in the first argument: all of it, or the field `url` of
+    `axios({ url: target, data: form })`. Other objects are read whole."""
+    if not views.code.startswith("{", skip_space(views.code, start)):
+        return start, end
+    field = URL_FIELD.search(views.code, start, end)
+    if field is None:
+        return start, end
+    if field.group().rstrip().endswith(":"):
+        return field.end(), first_argument_end(views, field.end(), end)
+    return field.start(), field.end()
+
+
+def _file_calls(views: Views) -> list[re.Match[str]]:
+    calls = list(FILE_CALL.finditer(views.code))
+    for module in ("fs", "fs/promises"):
+        calls += module_calls(views, module, FILE_FUNCTIONS)
+    return list({call.start(): call for call in calls}.values())
 
 
 def _sanitized(text: str, i: int) -> bool:

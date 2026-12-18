@@ -41,13 +41,24 @@ from pathlib import Path
 from typing import Any
 
 from zero_token_guard.detectors import (
+    AgentConfigDetector,
+    ContainersDetector,
     Detector,
+    FirebaseDetector,
+    HiddenTextDetector,
     JavaScriptRulesDetector,
     PackagesDetector,
     PersonalDataDetector,
+    PhpRulesDetector,
     PythonRulesDetector,
     SecretsDetector,
+    ShellDetector,
+    SourcesDetector,
+    SupabaseDetector,
+    TemplatesDetector,
+    TerraformDetector,
     VulnerabilitiesDetector,
+    WorkflowsDetector,
 )
 from zero_token_guard.filters import DEFAULT_MAX_BYTES
 from zero_token_guard.findings import DEFAULT_MIN_SEVERITY, Severity
@@ -59,7 +70,9 @@ CONFIG_NAME = ".zero-token-guard.toml"
 
 #: Detector names, as written in the `[detectors]` table, in the order they run.
 DETECTOR_NAMES = (
-    "secrets", "personal-data", "packages", "vulnerabilities", "python", "javascript",
+    "secrets", "personal-data", "packages", "vulnerabilities", "sources", "python",
+    "javascript", "php", "templates", "workflows", "containers", "supabase", "firebase",
+    "terraform", "shell", "agent-config", "hidden-text",
 )  # fmt: skip
 
 COMMIT_EMAIL_MODES = ("warn", "block", "off")
@@ -104,8 +117,19 @@ class Config:
             "personal-data": lambda: PersonalDataDetector(self.personal_data_allow),
             "packages": PackagesDetector,
             "vulnerabilities": VulnerabilitiesDetector,
+            "sources": SourcesDetector,
             "python": PythonRulesDetector,
             "javascript": JavaScriptRulesDetector,
+            "php": PhpRulesDetector,
+            "templates": TemplatesDetector,
+            "workflows": WorkflowsDetector,
+            "containers": ContainersDetector,
+            "supabase": SupabaseDetector,
+            "firebase": FirebaseDetector,
+            "terraform": TerraformDetector,
+            "shell": ShellDetector,
+            "agent-config": AgentConfigDetector,
+            "hidden-text": HiddenTextDetector,
         }
         return [factories[name]() for name in DETECTOR_NAMES if name not in self.disabled]
 

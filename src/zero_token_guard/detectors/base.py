@@ -73,6 +73,10 @@ class Detector(ABC):
     #: Extensions this detector handles (lowercase, with the dot). None means every file.
     extensions: ClassVar[frozenset[str] | None] = None
 
+    #: Lockfiles larger than the limit for code are only given to detectors that read the
+    #: versions in them (#171); the others would spend the time budget on generated text.
+    reads_large_lockfiles: ClassVar[bool] = False
+
     def handles(self, path: Path) -> bool:
         return self.extensions is None or path.suffix.casefold() in self.extensions
 

@@ -324,6 +324,52 @@ app.get('/files/:name', (req, res) => {
 
 [[case]]
 cwe = "CWE-22"
+name = "path kept in a second variable"
+vulnerable = '''
+const fs = require("fs");
+const path = require("path");
+
+app.get("/file", (req, res) => {
+  const { name } = req.query;
+  const full = path.join(FOLDER, name);
+  res.send(fs.readFileSync(full));
+});
+'''
+safe = '''
+const fs = require("fs");
+const path = require("path");
+
+app.get("/file", (req, res) => {
+  const { name } = req.query;
+  const full = path.resolve(FOLDER, name);
+  if (!full.startsWith(FOLDER + path.sep)) return res.sendStatus(400);
+  res.send(fs.readFileSync(full));
+});
+'''
+
+[[case]]
+cwe = "CWE-918"
+name = "address kept in a second variable"
+vulnerable = '''
+app.get('/preview', async (req, res) => {
+  const { site } = req.query;
+  const target = new URL(site);
+  const answer = await fetch(target);
+  res.send(await answer.text());
+});
+'''
+safe = '''
+app.get('/preview', async (req, res) => {
+  const { site } = req.query;
+  const target = new URL(site);
+  if (!ALLOWED_HOSTS.has(target.hostname)) return res.sendStatus(400);
+  const answer = await fetch(target);
+  res.send(await answer.text());
+});
+'''
+
+[[case]]
+cwe = "CWE-22"
 name = "Next.js route handler"
 path = "app/api/files/route.ts"
 vulnerable = '''
@@ -474,7 +520,6 @@ app.use(session({
 [[case]]
 cwe = "CWE-200"
 name = "AI key used from the browser"
-gap = 168
 vulnerable = '''
 const client = new OpenAI({ apiKey: import.meta.env.VITE_OPENAI_API_KEY, dangerouslyAllowBrowser: true });
 '''
@@ -784,4 +829,172 @@ const storage = multer.diskStorage({
 const images = (req, file, cb) => cb(null, ["image/png", "image/jpeg"].includes(file.mimetype));
 const upload = multer({ storage, fileFilter: images, limits: { fileSize: 1000000 } });
 app.post("/upload", upload.single("file"), (req, res) => res.sendStatus(201));
+'''
+
+[[case]]
+cwe = "CWE-22"
+name = "file read with the argument of an MCP tool"
+path = "server.ts"
+vulnerable = '''
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { readFile } from "node:fs/promises";
+import { z } from "zod";
+
+const server = new McpServer({ name: "files", version: "1.0.0" });
+server.tool("read_note", { name: z.string() }, async ({ name }) => ({
+  content: [{ type: "text", text: await readFile(`notes/${name}`, "utf8") }],
+}));
+'''
+safe = '''
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { readFile } from "node:fs/promises";
+import { z } from "zod";
+
+const server = new McpServer({ name: "files", version: "1.0.0" });
+const notes = { help: "notes/help.md", terms: "notes/terms.md" };
+server.tool("read_note", { name: z.enum(["help", "terms"]) }, async ({ name }) => ({
+  content: [{ type: "text", text: await readFile(notes[name], "utf8") }],
+}));
+'''
+
+[[case]]
+cwe = "CWE-345"
+name = "payment webhook without a signature check"
+path = "app/api/stripe/route.ts"
+vulnerable = '''
+export async function POST(request: Request) {
+  const event = JSON.parse(await request.text());
+  if (event.type === "checkout.session.completed") {
+    await activatePlan(event.data.object.client_reference_id);
+  }
+  return Response.json({ received: true });
+}
+'''
+safe = '''
+export async function POST(request: Request) {
+  const signature = request.headers.get("stripe-signature")!;
+  const event = stripe.webhooks.constructEvent(await request.text(), signature, SECRET);
+  if (event.type === "checkout.session.completed") {
+    await activatePlan(event.data.object.client_reference_id);
+  }
+  return Response.json({ received: true });
+}
+'''
+
+[[case]]
+cwe = "CWE-319"
+name = "password sent to an http:// address"
+path = "client.js"
+vulnerable = '''
+export async function login(user, password) {
+  return fetch("http://api.example.com/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user, password }),
+  });
+}
+'''
+safe = '''
+export async function login(user, password) {
+  return fetch("https://api.example.com/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user, password }),
+  });
+}
+'''
+
+[[case]]
+cwe = "CWE-90"
+name = "LDAP filter built with input"
+path = "directory.js"
+vulnerable = '''
+const ldap = require("ldapjs");
+
+const client = ldap.createClient({ url: "ldaps://directory.example.com" });
+
+app.get("/people", (req, res) => {
+  const options = { scope: "sub", filter: `(uid=${req.query.name})` };
+  client.search("dc=example,dc=com", options, (error, found) => send(res, error, found));
+});
+'''
+safe = '''
+const ldap = require("ldapjs");
+
+const client = ldap.createClient({ url: "ldaps://directory.example.com" });
+
+app.get("/people", (req, res) => {
+  const filter = new ldap.EqualityFilter({ attribute: "uid", value: req.query.name });
+  client.search("dc=example,dc=com", { scope: "sub", filter }, (error, found) =>
+    send(res, error, found),
+  );
+});
+'''
+
+[[case]]
+cwe = "CWE-200"
+name = "GraphQL server that describes its API"
+path = "server.js"
+# ZTG-JS-051 reports it with medium severity, which is off by default
+gap = 214
+vulnerable = '''
+const server = new ApolloServer({ typeDefs, resolvers, introspection: true });
+'''
+safe = '''
+const server = new ApolloServer({
+  typeDefs,
+  resolvers,
+  introspection: process.env.NODE_ENV !== "production",
+});
+'''
+
+[[case]]
+cwe = "CWE-540"
+name = "original code published with the site"
+path = "next.config.js"
+# ZTG-JS-052 reports it with medium severity, which is off by default
+gap = 214
+vulnerable = '''
+module.exports = { productionBrowserSourceMaps: true };
+'''
+safe = '''
+module.exports = { productionBrowserSourceMaps: false };
+'''
+
+[[case]]
+cwe = "CWE-532"
+name = "headers of the request in a log"
+path = "log.js"
+vulnerable = '''
+app.use((req, res, next) => {
+  console.log("request", req.headers);
+  next();
+});
+'''
+safe = '''
+app.use((req, res, next) => {
+  console.log("request", req.method, req.path);
+  next();
+});
+'''
+
+[[case]]
+cwe = "CWE-1333"
+name = "slow expression used on the request"
+path = "names.js"
+vulnerable = '''
+app.post("/name", (req, res) => {
+  if (!/^(\w+\s?)*$/.test(req.body.name)) {
+    return res.sendStatus(400);
+  }
+  res.json(save(req.body.name));
+});
+'''
+safe = '''
+app.post("/name", (req, res) => {
+  if (!/^\w+(\s\w+)*$/.test(req.body.name)) {
+    return res.sendStatus(400);
+  }
+  res.json(save(req.body.name));
+});
 '''

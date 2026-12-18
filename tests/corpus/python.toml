@@ -1068,3 +1068,320 @@ def imported():
             raise ValueError("too large")
         return [archive.read(name) for name in archive.namelist()]
 '''
+
+[[case]]
+cwe = "CWE-22"
+name = "file read with the argument of an MCP tool"
+path = "server.py"
+vulnerable = '''
+from pathlib import Path
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("files")
+
+@mcp.tool()
+def read_note(name: str) -> str:
+    return Path("notes", name).read_text()
+'''
+safe = '''
+from pathlib import Path
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("files")
+BASE = Path("notes").resolve()
+
+@mcp.tool()
+def read_note(name: str) -> str:
+    path = (BASE / name).resolve()
+    if not path.is_relative_to(BASE):
+        raise ValueError("outside the notes folder")
+    return path.read_text()
+'''
+
+[[case]]
+cwe = "CWE-918"
+name = "address given by the argument of an MCP tool"
+path = "server.py"
+vulnerable = '''
+import httpx
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("web")
+
+@mcp.tool()
+def fetch(url: str) -> str:
+    return httpx.get(url).text
+'''
+safe = '''
+import httpx
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("web")
+
+@mcp.tool()
+def weather(city: str) -> str:
+    return httpx.get("https://api.example.com/weather", params={"city": city}).text
+'''
+
+[[case]]
+cwe = "CWE-345"
+name = "payment webhook without a signature check"
+path = "app.py"
+vulnerable = '''
+from flask import Flask, request
+
+app = Flask(__name__)
+
+
+@app.post("/stripe/webhook")
+def stripe_webhook():
+    event = request.get_json()
+    if event["type"] == "checkout.session.completed":
+        activate_plan(event["data"]["object"]["client_reference_id"])
+    return "", 204
+'''
+safe = '''
+import os
+
+import stripe
+from flask import Flask, request
+
+app = Flask(__name__)
+
+
+@app.post("/stripe/webhook")
+def stripe_webhook():
+    signature = request.headers["Stripe-Signature"]
+    event = stripe.Webhook.construct_event(
+        request.data, signature, os.environ["STRIPE_WEBHOOK_SECRET"]
+    )
+    if event["type"] == "checkout.session.completed":
+        activate_plan(event["data"]["object"]["client_reference_id"])
+    return "", 204
+'''
+
+[[case]]
+cwe = "CWE-319"
+name = "password sent to an http:// address"
+path = "client.py"
+vulnerable = '''
+import requests
+
+
+def login(user, password):
+    data = {"user": user, "password": password}
+    return requests.post("http://api.example.com/login", json=data, timeout=10)
+'''
+safe = '''
+import requests
+
+
+def login(user, password):
+    data = {"user": user, "password": password}
+    return requests.post("https://api.example.com/login", json=data, timeout=10)
+'''
+
+[[case]]
+cwe = "CWE-319"
+name = "email password sent without starttls"
+path = "mail.py"
+vulnerable = '''
+import smtplib
+
+
+def send(message, user, password):
+    with smtplib.SMTP("smtp.example.com", 587) as server:
+        server.login(user, password)
+        server.send_message(message)
+'''
+safe = '''
+import smtplib
+import ssl
+
+
+def send(message, user, password):
+    with smtplib.SMTP("smtp.example.com", 587) as server:
+        server.starttls(context=ssl.create_default_context())
+        server.login(user, password)
+        server.send_message(message)
+'''
+
+[[case]]
+cwe = "CWE-90"
+name = "LDAP filter built with input"
+path = "directory.py"
+vulnerable = '''
+from flask import request
+
+
+def find(connection):
+    name = request.args["name"]
+    return connection.search("dc=example,dc=com", f"(uid={name})")
+'''
+safe = '''
+from flask import request
+from ldap3.utils.conv import escape_filter_chars
+
+
+def find(connection):
+    name = escape_filter_chars(request.args["name"])
+    return connection.search("dc=example,dc=com", f"(uid={name})")
+'''
+
+[[case]]
+cwe = "CWE-643"
+name = "XPath expression built with input"
+path = "users.py"
+vulnerable = '''
+from flask import request
+from lxml import etree
+
+TREE = etree.parse("users.xml")
+
+
+def find():
+    name = request.args["name"]
+    return len(TREE.xpath(f"//user[@name='{name}']"))
+'''
+safe = '''
+from flask import request
+from lxml import etree
+
+TREE = etree.parse("users.xml")
+
+
+def find():
+    name = request.args["name"]
+    return len(TREE.xpath("//user[@name=$name]", name=name))
+'''
+
+[[case]]
+cwe = "CWE-1236"
+name = "CSV file with text of the request"
+path = "export.py"
+# ZTG-PY-050 reports it with medium severity, which is off by default
+gap = 213
+vulnerable = '''
+import csv
+
+from flask import request
+
+
+def export(out):
+    csv.writer(out).writerow([request.form["name"], request.form["comment"]])
+'''
+safe = '''
+import csv
+
+from flask import request
+
+
+def clean(value):
+    return "'" + value if value.startswith(("=", "+", "-", "@")) else value
+
+
+def export(out):
+    csv.writer(out).writerow([clean(request.form["name"]), clean(request.form["comment"])])
+'''
+
+[[case]]
+cwe = "CWE-1327"
+name = "Flask development server open to the network"
+path = "main.py"
+# ZTG-PY-051 reports it with medium severity, which is off by default
+gap = 214
+vulnerable = '''
+from flask import Flask
+
+app = Flask(__name__)
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=8000)
+'''
+safe = '''
+from flask import Flask
+
+app = Flask(__name__)
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=8000)
+'''
+
+[[case]]
+cwe = "CWE-400"
+name = "request without a time limit"
+path = "rates.py"
+# ZTG-PY-052 reports it with medium severity, which is off by default
+gap = 214
+vulnerable = '''
+import requests
+
+
+def rate():
+    return requests.get("https://api.example.com/rate").json()
+'''
+safe = '''
+import requests
+
+
+def rate():
+    return requests.get("https://api.example.com/rate", timeout=10).json()
+'''
+
+[[case]]
+cwe = "CWE-117"
+name = "text of the request in the message of a log"
+path = "audit.py"
+# ZTG-PY-053 reports it with medium severity, which is off by default
+gap = 214
+vulnerable = '''
+import logging
+
+from flask import request
+
+
+def login():
+    logging.info("login failed for " + request.form["user"])
+'''
+safe = '''
+import logging
+
+from flask import request
+
+
+def login():
+    logging.info("login failed for %r", request.form["user"])
+'''
+
+[[case]]
+cwe = "CWE-1333"
+name = "slow expression used on the request"
+path = "names.py"
+vulnerable = '''
+import re
+
+from flask import abort, request
+
+NAME = re.compile(r"^(\w+\s?)*$")
+
+
+def rename():
+    name = request.form["name"]
+    if not NAME.match(name):
+        abort(400)
+    return save(name)
+'''
+safe = '''
+import re
+
+from flask import abort, request
+
+NAME = re.compile(r"^\w+(\s\w+)*$")
+
+
+def rename():
+    name = request.form["name"]
+    if not NAME.match(name):
+        abort(400)
+    return save(name)
+'''
