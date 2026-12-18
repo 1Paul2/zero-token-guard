@@ -13,6 +13,7 @@ from zero_token_guard.detectors.common.files import for_development
 from zero_token_guard.detectors.common.sql import SQL_VERB, looks_like_sql
 from zero_token_guard.detectors.languages.flow import (
     INPUT,
+    LATER_INPUT,
     NOTHING,
     TEXT,
     Flow,
@@ -20,6 +21,7 @@ from zero_token_guard.detectors.languages.flow import (
     Value,
     matching,
     split,
+    starts_with,
     value_end,
 )
 from zero_token_guard.detectors.languages.lexer import Code, read
@@ -98,8 +100,6 @@ PART_OF_QUERY = re.compile(
 #: `%s` and the other places of a text with a format.
 PLACE = re.compile(r"%(?:%|(?:\d+\$)?[-+ 0#']*[\d.*]*(?P<type>[a-zA-Z]))")
 NUMBER_PLACE = frozenset("diufFeEgGxXobc")
-#: Before the start of an address: nothing, or only `https://`.
-NO_SERVER_YET = re.compile(r"[\s'\"]*(?:location\s*:\s*)?(?:[a-z]+://)?[^/?#\s]*\s*", re.IGNORECASE)
 
 
 class LanguageDetector(Detector):
@@ -225,7 +225,7 @@ class LanguageDetector(Detector):
 
 
 def _is_data(code: Code, value: Value, before: str) -> bool:
-    if value.kind == INPUT:
+    if value.kind in {INPUT, LATER_INPUT}:
         return True
     if for_development(code.path):  # the functions of the tests get their own values
         return False
@@ -279,7 +279,9 @@ def _is_hit(flow: Flow, sink: Sink, match: re.Match[str]) -> bool:
                     continue
                 if not _text_before(code, a, value.offset).strip():
                     continue
-            elif sink.where == AT_START and not _at_start(code, a, value.offset):
+            elif sink.where == AT_START and (
+                value.kind == LATER_INPUT or not starts_with(code, a, value.offset)
+            ):
                 continue
             elif sink.where == AFTER_TEXT and not code.words(a, value.offset).strip():
                 continue
@@ -291,10 +293,3 @@ def _is_hit(flow: Flow, sink: Sink, match: re.Match[str]) -> bool:
 PART_OF_COMMAND = re.compile(
     r"cmd|command|bin|exec|script|program|option|flag|arg|param|path$|tool", re.IGNORECASE
 )
-
-
-def _at_start(code: Code, start: int, offset: int) -> bool:
-    """No server is written before the value: `$_GET['url']`, `"https://" . $_GET['host']`."""
-    if re.search(r"[A-Za-z_]\w*", code.live[start:offset].replace("new", "")):
-        return False  # a value of the program comes first, such as its own address
-    return NO_SERVER_YET.fullmatch(code.words(start, offset)) is not None

@@ -91,6 +91,8 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     MCP también cuentan como entrada;
   - reglas de vulnerabilidades para PHP, con Laravel, Symfony y WordPress: inyección SQL y de
     comandos, cross-site scripting, `unserialize` inseguro y archivos elegidos por el usuario;
+  - reglas de vulnerabilidades para Go (net/http, gin, echo, fiber, GORM): inyección SQL y de
+    comandos, HTML con entrada, rutas y direcciones del usuario, e `InsecureSkipVerify`;
   - reglas para workflows de GitHub Actions: inyección en scripts, código de un pull request
     ejecutado con secretos, acciones que pueden cambiar y secretos en logs y líneas de
     comandos;
@@ -325,6 +327,7 @@ sources = true           # de dónde vienen los paquetes (sin red)
 python = true
 javascript = true
 php = true
+go = true
 templates = true         # plantillas HTML (Jinja2, Django, EJS, Handlebars...)
 workflows = true         # workflows de GitHub Actions
 containers = true        # archivos Dockerfile, Compose y Kubernetes
