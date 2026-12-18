@@ -1795,3 +1795,27 @@ def test_a_call_written_inside_a_string_is_not_a_call():
     call = "require('fs').writeFileSync(req.query.name)"
     assert ids(f"app.get('/', (req) => {call});") == ["ZTG-JS-008"]
     assert ids(f"app.get('/', (req) => show(`{call}`));") == []
+
+
+@pytest.mark.parametrize(
+    ("code", "found"),
+    [
+        ('const table = "t1";\ndb.query(`SELECT * FROM ${table}`);\n', []),
+        ("db.query(`SELECT * FROM ${USERS_TABLE} WHERE id = ?`, [id]);\n", []),
+        ("db.query(`SELECT * FROM ${tables.USERS}`);\n", []),
+        ("db.query(`SELECT * FROM t WHERE id = $${n}`);\n", []),
+        (
+            'const table = "t1";\nconst f = (table) => db.query(`SELECT * FROM ${table}`);\n',
+            ["ZTG-JS-004"],
+        ),
+        ('let table = "t1";\ndb.query(`SELECT * FROM ${table}`);\n', ["ZTG-JS-004"]),
+        ("const q = `a${x}`;\ndb.query(`SELECT * FROM t WHERE n = ${q}`);\n", ["ZTG-JS-004"]),
+        (
+            'const t = "t1";\ndb.query(`SELECT * FROM ${t} WHERE n = ${req.query.n}`);\n',
+            ["ZTG-JS-004"],
+        ),
+    ],
+)
+def test_constants_in_sql_templates(code, found):
+    """#279: a constant of the module is not a value, but a name that can change still is."""
+    assert ids(code, "a.ts") == found

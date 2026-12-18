@@ -16,6 +16,7 @@ from collections.abc import Iterator
 
 from zero_token_guard.detectors.common.sql import SQL_VERB, looks_like_sql
 from zero_token_guard.detectors.common.views import (
+    Token,
     Views,
     call_arguments,
     first_argument_end,
@@ -75,6 +76,20 @@ QUERY_NAME = re.compile(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?::\s*string\s*)?=\s*
 MESSAGE_CALL = re.compile(
     r"(?:Error|Exception|[wW]arn(?:ing)?|assert\w*|describe|it|test)\s*\(\s*$"
 )
+#: `const table = 'users';`, `export const LIMIT = 50`: a top-level name with a fixed value.
+MODULE_CONSTANT = re.compile(
+    r"^(?:export[ \t]+)?const[ \t]+([A-Za-z_$][\w$]*)[ \t]*(?::[ \t]*[\w.]+[ \t]*)?=[ \t]*"
+    r"""(?:'[^'\\\n]*'|"[^"\\\n]*"|`[^`$\\]*`|-?\d[\d_.]*)[ \t]*;?[ \t]*$""",
+    re.MULTILINE,
+)
+#: Every `const`, `let` or `var` of a name.
+DECLARATION = r"(?<![\w$.])(?:const|let|var)\s+{name}(?![\w$])"
+#: The name in the parameters of a function: `(table) => {`, `function f(a, table) {`.
+PARAMETER = (
+    r"\([^()]*(?<![\w$.]){name}(?![\w$])[^()]*\)\s*(?::\s*[\w<>\[\]|. ]+)?\s*(?:=>|\{{)"
+    r"|(?<![\w$.]){name}\s*=>"
+)
+KNOWN_CONSTANTS = "sql: module constants"
 #: Constants written in capitals (`USERS_TABLE`, `tables.USERS`) and numbers.
 CONSTANT_PART = re.compile(r"(?:[\w$]+\s*\.\s*)*[A-Z][A-Z0-9_]*|\d+")
 #: Numbers, values escaped by the driver (`mysql.escapeId(column)`), and lists of placeholders
@@ -103,7 +118,7 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
         tagged = token.start > 0 and (
             text[token.start - 1].isalnum() or text[token.start - 1] in "_$)]."
         )
-        if _has_value(body) and not tagged and looks_like_sql(body):
+        if _has_value(views, token) and not tagged and looks_like_sql(body):
             yield SQL_RULE, token.start
     for offset in _concatenated_queries(views):
         yield SQL_RULE, offset
@@ -117,10 +132,32 @@ def find(views: Views) -> Iterator[tuple[Rule, int]]:
         yield from _nosql(views)
 
 
-def _has_value(body: str) -> bool:
+# Correccion - Poll: the values of a template are judged like the parts joined with `+`:
+# `${USERS_TABLE}` and a constant of the module do not count (#279)
+def _has_value(views: Views, token: Token) -> bool:
     """True if a template puts a value in its text. `$${n}` only writes the number of a
-    placeholder (`$1`), so it does not count."""
-    return "${" in body.replace("$${", "")
+    placeholder (`$1`), so it does not count, and neither do constants."""
+    text = views.text
+    i = token.start + 1
+    while (hole := text.find("${", i, token.end - 1)) != -1:
+        end = _hole_end(text, hole + 2, token.end - 1)
+        if end is None or not _is_safe_part(views, hole + 2, end, text[token.start + 1 : hole]):
+            return True
+        i = end + 1
+    return False
+
+
+def _hole_end(text: str, start: int, stop: int) -> int | None:
+    """Where the `}` that closes a `${` of a template is."""
+    depth = 0
+    for j in range(start, stop):
+        if text[j] == "{":
+            depth += 1
+        elif text[j] == "}":
+            if depth == 0:
+                return j
+            depth -= 1
+    return None
 
 
 def _part_end(code: str, i: int) -> int:
@@ -142,6 +179,7 @@ def _part_end(code: str, i: int) -> int:
     return len(code)
 
 
+# Correccion - Poll: a constant of the module written in lowercase is not a value (#279)
 def _is_safe_part(views: Views, start: int, end: int, before: str) -> bool:
     """True if this operand cannot carry an injection. `before` is the text it follows."""
     text = views.text[start:end].strip()
@@ -149,12 +187,29 @@ def _is_safe_part(views: Views, start: int, end: int, before: str) -> bool:
         return True  # `' WHERE id = $' + values.length`: the number of a placeholder
     if CONSTANT_PART.fullmatch(text) or SAFE_PART.search(text):
         return True
+    if text in _module_constants(views):
+        return True
     # `(descending ? 'DESC' : 'ASC')`: one of two texts written in the code.
     code = views.code[start:end].strip()
     if not (code.startswith("(") and code.endswith(")") and "?" in code) or "${" in text:
         return False
     branches = re.split(r"[?:]", code[1:-1])[1:]
     return all(re.fullmatch(r"\s*(['\"`])\s*\1\s*", branch) for branch in branches)
+
+
+def _module_constants(views: Views) -> set[str]:
+    """`const table = 'users';` at the top of the file: a name that only holds that text. A name
+    declared again, or that a function gets as a parameter, is left out."""
+    if KNOWN_CONSTANTS not in views.known:
+        text = views.text
+        names = {match.group(1) for match in MODULE_CONSTANT.finditer(text)}
+        views.known[KNOWN_CONSTANTS] = {
+            name
+            for name in names
+            if len(re.findall(DECLARATION.format(name=re.escape(name)), text)) == 1
+            and not re.search(PARAMETER.format(name=re.escape(name)), text)
+        }
+    return views.known[KNOWN_CONSTANTS]
 
 
 def _concatenation(views: Views, i: int) -> tuple[str, bool]:
@@ -167,7 +222,7 @@ def _concatenation(views: Views, i: int) -> tuple[str, bool]:
         token = views.literal_at(i)
         if token is not None:
             body = views.text[token.start + 1 : token.end - 1]
-            has_value |= token.kind == "template" and _has_value(body)
+            has_value |= token.kind == "template" and _has_value(views, token)
             words += body
             # `'?, '.repeat(n)`: a call on a constant text.
             after = skip_space(views.code, token.end)
