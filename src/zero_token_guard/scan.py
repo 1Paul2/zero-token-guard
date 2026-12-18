@@ -7,6 +7,7 @@ For people, CI and the pre-commit check (#28):
     zero-token-guard scan --staged        # what `git commit` would record
     zero-token-guard scan --min-severity medium
     zero-token-guard scan --agent-config  # only settings and instructions of agents
+    zero-token-guard scan --format sarif --output results.sarif   # for GitHub (#123)
 
 Unlike the hook, a manual scan lists every finding (no "+N more"), never stays silent about a
 finding it already reported (no session memory), shows the severity of each finding, and has
@@ -38,6 +39,7 @@ from zero_token_guard.detectors.agent_config import controls_agent
 from zero_token_guard.filters import SKIP_DIRS, FileFilter
 from zero_token_guard.findings import Finding, Severity, at_least
 from zero_token_guard.formatter import display_path, format_findings
+from zero_token_guard.report import to_json, to_sarif
 from zero_token_guard.runner import ScanResult, decode_source, scan_file, scan_source
 
 EXIT_CLEAN = 0
@@ -107,6 +109,7 @@ def staged_sources(root: Path, file_filter: FileFilter) -> list[SourceFile]:
 # Correccion - Poll: ya no se dice "no problems found" de un archivo que no se pudo leer
 # Correccion - Poll: --agent-config scans only the files that control a coding agent (#175),
 # also the ones with its instructions (#176)
+# Correccion - Poll: writes the report as text, JSON or SARIF, to stdout or to a file (#123)
 def run_scan(
     paths: Sequence[str],
     staged: bool = False,
@@ -118,6 +121,8 @@ def run_scan(
     config: Config | None = None,
     detectors: Sequence[Detector] | None = None,
     agent_config: bool = False,
+    output_format: str = "text",
+    output: Path | None = None,
 ) -> int:
     out = out or sys.stdout
     err = err or sys.stderr
@@ -158,15 +163,27 @@ def run_scan(
     # A warning never stops the commit; only mode = "block" in the config file does.
     blocked = email is not None and email.status == BLOCK
     findings: list[Finding] = at_least(result.findings, min_severity or config.min_severity)
-    if not findings:
-        if blocked:
-            return EXIT_FINDINGS
+    if output_format == "json":
+        report = to_json(findings, root)
+    elif output_format == "sarif":
+        report = to_sarif(findings, root)
+    elif findings:
+        report = format_findings(findings, root=root, limit=None, show_severity=True)
+    elif blocked:
+        report = ""
+    else:
         complete = not (result.errors or result.broken)
         where = "" if complete else " in the code that was checked"
-        out.write(f"zero-token-guard: no problems found{where}\n")
-        return EXIT_CLEAN
-    out.write(format_findings(findings, root=root, limit=None, show_severity=True))
-    return EXIT_FINDINGS
+        report = f"zero-token-guard: no problems found{where}\n"
+    if output is None:
+        out.write(report)
+    else:
+        try:
+            (cwd / output).write_text(report, encoding="utf-8", newline="\n")
+        except OSError as error:
+            err.write(f"zero-token-guard: {output}: cannot write the report ({error.strerror})\n")
+            return EXIT_ERROR
+    return EXIT_FINDINGS if findings or blocked else EXIT_CLEAN
 
 
 def _broken_files(broken: Sequence[tuple[Path, int]], root: Path) -> str:
