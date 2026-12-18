@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+from pathlib import Path
 
 from zero_token_guard.detectors.base import PYTHON_EXTENSIONS, Detector, SourceFile
 from zero_token_guard.detectors.notebooks import NOTEBOOK_SUFFIX, is_notebook, python_of
@@ -212,6 +213,10 @@ class _Visitor(ast.NodeVisitor):
 class PythonRulesDetector(Detector):
     name = DETECTOR_NAME
     extensions = PYTHON_EXTENSIONS | {NOTEBOOK_SUFFIX}
+
+    # Correccion - Poll: also reads Python scripts without an extension, such as bin/deploy (#199)
+    def handles(self, path: Path) -> bool:
+        return super().handles(path) or not path.suffix
 
     # Correccion - Poll: also reads the code cells of Jupyter notebooks (#156)
     def scan(self, source: SourceFile) -> list[Finding]:

@@ -85,7 +85,8 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     instalación que descargan y ejecutan código. Los comandos como `pip install` y
     `npm install` se revisan **antes** de ejecutarse;
   - reglas de vulnerabilidades para Python (también en notebooks de Jupyter) y
-    JavaScript/TypeScript (también dentro de archivos `.vue`, `.svelte`, `.astro` y `.html`), relacionadas con CWE y el OWASP Top 10,
+    JavaScript/TypeScript (también dentro de archivos `.vue`, `.svelte`, `.astro` y `.html`, y
+    en scripts sin extensión que empiezan con `#!/usr/bin/env python3` o `node`), relacionadas con CWE y el OWASP Top 10,
     y valores que las plantillas HTML (Jinja2, Django, EJS, Handlebars, Blade, ERB) insertan
     sin escapar. Los argumentos que un modelo de IA le pasa a las herramientas de un servidor
     MCP también cuentan como entrada;
