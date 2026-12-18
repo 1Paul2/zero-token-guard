@@ -41,6 +41,7 @@ ISSUES = "https://github.com/1Paul2/zero-token-guard/issues"
 OTHER_CWES = {
     "CWE-90": "LDAP injection",
     "CWE-95": "Code run with eval",
+    "CWE-98": "File of the program chosen by the user",
     "CWE-117": "False lines in a log",
     "CWE-200": "Information shown to anyone",
     "CWE-208": "Signature compared in variable time",

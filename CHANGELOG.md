@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (214 rules)
+### Checks (229 rules)
 
 - **Secrets** (46 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
@@ -120,6 +120,13 @@ The first version people can install and use (`pip install zero-token-guard`).
   in localStorage, Socket.IO open to every site with credentials, messages sent with
   postMessage to any site, uploads saved with the client's name, uploads without limits and
   routes that change data without the login check that other routes of the file have.
+- **PHP** (15 rules), with Laravel, Symfony and WordPress: SQL injection (also in `whereRaw`,
+  `DB::raw` and `$wpdb`), cross-site scripting, OS command injection, unsafe `unserialize`,
+  files of the program chosen by the user, path traversal, server-side request forgery, code
+  injection, TLS verification turned off, passwords stored with a fast hash, open redirects,
+  uploads saved with the client's name, XML parsers that read external entities, tokens made
+  with a predictable generator and, with medium severity, Laravel models that accept every
+  field. The input is followed through the variables of each function.
 - **HTML templates** (2 rules): values inserted without escaping in Jinja2, Django,
   Nunjucks and Twig (`|safe`, `|raw`, `{% autoescape off %}`), Handlebars and Mustache
   (`{{{ }}}`), EJS (`<%- %>`), Blade (`{!! !!}`) and ERB (`raw`, `html_safe`). HTML prepared by
