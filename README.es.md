@@ -89,6 +89,8 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     y valores que las plantillas HTML (Jinja2, Django, EJS, Handlebars, Blade, ERB) insertan
     sin escapar. Los argumentos que un modelo de IA le pasa a las herramientas de un servidor
     MCP también cuentan como entrada;
+  - reglas de vulnerabilidades para PHP, con Laravel, Symfony y WordPress: inyección SQL y de
+    comandos, cross-site scripting, `unserialize` inseguro y archivos elegidos por el usuario;
   - reglas para workflows de GitHub Actions: inyección en scripts, código de un pull request
     ejecutado con secretos, acciones que pueden cambiar y secretos en logs y líneas de
     comandos;
@@ -322,6 +324,7 @@ vulnerabilities = true   # usa la red: solo nombres y versiones fijadas
 sources = true           # de dónde vienen los paquetes (sin red)
 python = true
 javascript = true
+php = true
 templates = true         # plantillas HTML (Jinja2, Django, EJS, Handlebars...)
 workflows = true         # workflows de GitHub Actions
 containers = true        # archivos Dockerfile, Compose y Kubernetes

@@ -5,7 +5,7 @@ The coverage table in the README is generated from this module and the rule regi
 
 An entry is covered when a rule reports that CWE, or a more specific one that MITRE lists as
 its child (for example eval injection, CWE-95, is a kind of code injection, CWE-94). Entries
-that cannot be found by reading Python or JavaScript code say why. Every other entry has at
+that cannot be found by reading code say why. Every other entry has at
 least one rule (#46, #47); a test keeps it that way.
 """
 
