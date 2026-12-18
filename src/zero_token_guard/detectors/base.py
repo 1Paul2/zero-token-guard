@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 import warnings
 from abc import ABC, abstractmethod
 from functools import cached_property
@@ -12,6 +13,14 @@ from typing import ClassVar
 from zero_token_guard.findings import Finding
 
 PYTHON_EXTENSIONS = frozenset({".py", ".pyw"})
+#: The first line of a script without an extension, such as `bin/deploy`, says how it runs.
+PYTHON_SCRIPT = re.compile(r"#![^\n]*\bpython[\d.]*\b")
+NODE_SCRIPT = re.compile(r"#![^\n]*\b(?:node|nodejs|deno|bun|tsx|ts-node)\b")
+
+
+def is_script_of(path: Path, text: str, first_line: re.Pattern[str]) -> bool:
+    """A file without an extension whose `#!` line runs it with this program."""
+    return not path.suffix and first_line.match(text) is not None
 
 
 class SourceFile:
@@ -34,13 +43,16 @@ class SourceFile:
         return self.text.splitlines()
 
     # Correccion - Poll: un error de sintaxis ya no deja sin revisar el resto del archivo
+    # Correccion - Poll: also reads Python scripts without an extension (#199)
     @cached_property
     def python_ast(self) -> ast.Module | None:
         """The parsed Python module, or None if this is not Python or cannot be read at all.
 
         With a syntax error it is the module without the statements that fail, and `broken_line`
         says where the first one is (python/partial.py)."""
-        if self.path.suffix.casefold() not in PYTHON_EXTENSIONS:
+        if self.path.suffix.casefold() not in PYTHON_EXTENSIONS and not is_script_of(
+            self.path, self.text, PYTHON_SCRIPT
+        ):
             return None
         try:
             # Warnings such as "invalid escape sequence" would be printed on stderr, which

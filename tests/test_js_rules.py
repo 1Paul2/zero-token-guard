@@ -19,7 +19,7 @@ def ids(code, name="app.js"):
 
 def test_enabled_by_default_for_js_and_ts():
     assert any(isinstance(d, JavaScriptRulesDetector) for d in default_detectors())
-    for name in ["a.js", "a.jsx", "a.ts", "a.tsx", "a.mjs", "a.cjs", "A.JS"]:
+    for name in ["a.js", "a.jsx", "a.ts", "a.tsx", "a.mjs", "a.cjs", "a.mts", "a.cts", "A.JS"]:
         assert JavaScriptRulesDetector().handles(Path(name))
     assert not JavaScriptRulesDetector().handles(Path("a.py"))
 

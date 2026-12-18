@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import bisect
 import re
+from pathlib import Path
 
-from zero_token_guard.detectors.base import Detector, SourceFile
+from zero_token_guard.detectors.base import NODE_SCRIPT, Detector, SourceFile, is_script_of
 from zero_token_guard.detectors.common.views import Views
 from zero_token_guard.detectors.javascript import (
     access,
@@ -35,7 +36,7 @@ from zero_token_guard.detectors.javascript.rule import DETECTOR_NAME
 from zero_token_guard.detectors.javascript.values import with_templates
 from zero_token_guard.findings import Finding
 
-JS_EXTENSIONS = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"})
+JS_EXTENSIONS = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"})
 FAMILIES = (
     injection, sql, objects, web, redirects, auth, access, crypto, leaks, regexes, settings,
     system, transport, webhooks,
@@ -46,9 +47,15 @@ class JavaScriptRulesDetector(Detector):
     name = DETECTOR_NAME
     extensions = JS_EXTENSIONS | EMBEDDED_EXTENSIONS
 
+    # Correccion - Poll: also reads Node scripts without an extension, such as bin/deploy (#199)
+    def handles(self, path: Path) -> bool:
+        return super().handles(path) or not path.suffix
+
     # Correccion - Poll: also reads the scripts of .vue, .svelte, .astro and .html files (#154)
     # Correccion - Poll: dice cuando el valor es un argumento que escribe un modelo de IA (#207)
     def scan(self, source: SourceFile) -> list[Finding]:
+        if not source.path.suffix and not is_script_of(source.path, source.text, NODE_SCRIPT):
+            return []
         text = source.text
         suffix = source.path.suffix.casefold()
         if suffix in EMBEDDED_EXTENSIONS:

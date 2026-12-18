@@ -83,7 +83,8 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
     and run code. `pip install`, `npm install` and similar commands are checked **before**
     they run;
   - vulnerability rules for Python (also in Jupyter notebooks) and JavaScript/TypeScript (also
-    inside `.vue`, `.svelte`, `.astro` and `.html` files), mapped to CWE and OWASP Top 10, and values that HTML
+    inside `.vue`, `.svelte`, `.astro` and `.html` files, and in scripts without an extension
+    that start with `#!/usr/bin/env python3` or `node`), mapped to CWE and OWASP Top 10, and values that HTML
     templates (Jinja2, Django, EJS, Handlebars, Blade, ERB) insert without escaping. The
     arguments that an AI model gives to the tools of an MCP server count as input too;
   - vulnerability rules for PHP, with Laravel, Symfony and WordPress: SQL and command
