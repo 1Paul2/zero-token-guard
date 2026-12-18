@@ -20,6 +20,9 @@ from dataclasses import dataclass, field
 from zero_token_guard.detectors.languages.lexer import Code, Syntax
 
 INPUT, TEXT = "input", "text"
+#: Input that comes after a value of the program: `BASE + "/users/" + id`. The client does not
+#: choose the server of such an address.
+LATER_INPUT = "later input"
 #: Marks a place where the request is read, while a value is analyzed.
 MARK = "\x01"
 NOTHING = re.compile(r"(?!)")
@@ -52,7 +55,8 @@ class Language:
     condition: re.Pattern[str] = re.compile(r"\b(?:if|while|switch)\s*\(")
     #: What a condition says when it decides if a value is accepted.
     check: re.Pattern[str] = NOTHING
-    #: `Decode(&order)`: a call that fills the variable of the group `names` with input.
+    #: `Decode(&order)`: a call that fills a variable with input, in a group whose name starts
+    #: with `names`.
     fill: re.Pattern[str] = NOTHING
     #: A line end finishes a statement.
     line_ends: bool = False
@@ -125,11 +129,20 @@ class Flow:
             end = value_end(self.code, match.end(), language.line_ends)
             yield end, lambda m=match, e=end: self._assign(m, e)
         for match in language.fill.finditer(live):
-            yield match.end(), lambda m=match: self.state.names.update({m.group("names"): INPUT})
+            yield match.end(), lambda m=match: self._fill(m)
         for match in language.condition.finditer(live):
             end = condition_end(self.code, match, language.line_ends)
             if language.check.search(self.code.text, match.start(), end):
                 yield end, lambda m=match, e=end: self._check(m.end(), e)
+
+    def _fill(self, match: re.Match[str]) -> None:
+        """`Decode(&order)`: the variable of a group `names...` is input now. With a group
+        `source`, only if that value carries input."""
+        if match.groupdict().get("source") and not self.values(*match.span("source")):
+            return
+        for key, name in match.groupdict().items():
+            if key.startswith("names") and name:
+                self.state.names[name] = INPUT
 
     def _enter(self, function: Function) -> None:
         self._stack.append((function.end, self.state))
@@ -141,7 +154,10 @@ class Flow:
     def _assign(self, match: re.Match[str], end: int) -> None:
         values = self.values(match.end(), end)
         kinds = {value.kind for value in values}
-        kind = INPUT if INPUT in kinds else TEXT if kinds else None
+        kind = INPUT if INPUT in kinds else LATER_INPUT if LATER_INPUT in kinds else None
+        kind = kind or (TEXT if kinds else None)
+        if kind == INPUT and not starts_with(self.code, match.end(), values[0].offset):
+            kind = LATER_INPUT
         names = self.language.word.findall(match.group("names"))
         if self.state.names or kind:
             sources = self._parts(match.end(), end) - set(names)
@@ -202,6 +218,17 @@ class Flow:
                 if kind:
                     found.append(Value(start + match.start(), kind, match.group()))
         return sorted(found, key=lambda value: value.offset)
+
+
+#: Before the start of an address: nothing, or only `https://`.
+NO_SERVER_YET = re.compile(r"[\s'\"]*(?:location\s*:\s*)?(?:[a-z]+://)?[^/?#\s]*\s*", re.IGNORECASE)
+
+
+def starts_with(code: Code, start: int, offset: int) -> bool:
+    """The value at `offset` is the start of the text, or comes right after `https://`."""
+    if re.search(r"[A-Za-z_]\w*", code.live[start:offset].replace("new", "")):
+        return False  # a value of the program comes first, such as its own address
+    return NO_SERVER_YET.fullmatch(code.words(start, offset)) is not None
 
 
 def functions(code: Code, language: Language) -> Iterator[Function]:

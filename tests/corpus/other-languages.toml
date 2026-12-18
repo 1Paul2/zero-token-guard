@@ -33,7 +33,6 @@ echo "Hi " . htmlspecialchars($_GET['name'], ENT_QUOTES);
 cwe = "CWE-89"
 name = "Go, SQL by concatenation"
 path = "main.go"
-gap = 164
 vulnerable = '''
 package main
 
@@ -53,7 +52,6 @@ func find(w http.ResponseWriter, r *http.Request) {
 cwe = "CWE-295"
 name = "Go, InsecureSkipVerify"
 path = "main.go"
-gap = 164
 vulnerable = '''
 package main
 
