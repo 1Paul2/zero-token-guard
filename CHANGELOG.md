@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (229 rules)
+### Checks (239 rules)
 
 - **Secrets** (46 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
@@ -127,6 +127,11 @@ The first version people can install and use (`pip install zero-token-guard`).
   uploads saved with the client's name, XML parsers that read external entities, tokens made
   with a predictable generator and, with medium severity, Laravel models that accept every
   field. The input is followed through the variables of each function.
+- **Go** (10 rules), with net/http, gin, echo, fiber, chi, gorilla/mux and GORM: SQL
+  injection (`+` and `fmt.Sprintf`, also in `Where` and `Order` of GORM), HTML answers with
+  input and `template.HTML`, shells that run a command built with a value, path traversal,
+  server-side request forgery, `InsecureSkipVerify: true`, open redirects, HTML pages made
+  with `text/template`, tokens made with `math/rand` and passwords stored with a fast hash.
 - **HTML templates** (2 rules): values inserted without escaping in Jinja2, Django,
   Nunjucks and Twig (`|safe`, `|raw`, `{% autoescape off %}`), Handlebars and Mustache
   (`{{{ }}}`), EJS (`<%- %>`), Blade (`{!! !!}`) and ERB (`raw`, `html_safe`). HTML prepared by

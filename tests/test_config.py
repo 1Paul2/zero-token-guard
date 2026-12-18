@@ -60,6 +60,7 @@ def test_defaults_without_a_file(tmp_path):
         "python",
         "javascript",
         "php",
+        "go",
         "templates",
         "workflows",
         "containers",
@@ -93,6 +94,7 @@ def test_a_valid_file(tmp_path):
         "sources",
         "python",
         "php",
+        "go",
         "templates",
         "workflows",
         "containers",
@@ -189,7 +191,16 @@ def test_good_settings_survive_a_bad_neighbour():
 
 def test_disabling_every_detector():
     names = ["secrets", "personal-data", "packages", "vulnerabilities", "sources", "python"]
-    names += ["javascript", "php", "templates", "workflows", "containers", "supabase", "firebase"]
+    names += [
+        "javascript",
+        "php",
+        "go",
+        "templates",
+        "workflows",
+        "containers",
+        "supabase",
+        "firebase",
+    ]
     names += ["terraform", "shell", "agent-config", "hidden-text"]
     assert parse_config({"detectors": dict.fromkeys(names, False)}).detectors() == []
 

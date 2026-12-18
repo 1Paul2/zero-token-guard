@@ -45,6 +45,7 @@ from zero_token_guard.detectors import (
     ContainersDetector,
     Detector,
     FirebaseDetector,
+    GoRulesDetector,
     HiddenTextDetector,
     JavaScriptRulesDetector,
     PackagesDetector,
@@ -71,7 +72,7 @@ CONFIG_NAME = ".zero-token-guard.toml"
 #: Detector names, as written in the `[detectors]` table, in the order they run.
 DETECTOR_NAMES = (
     "secrets", "personal-data", "packages", "vulnerabilities", "sources", "python",
-    "javascript", "php", "templates", "workflows", "containers", "supabase", "firebase",
+    "javascript", "php", "go", "templates", "workflows", "containers", "supabase", "firebase",
     "terraform", "shell", "agent-config", "hidden-text",
 )  # fmt: skip
 
@@ -121,6 +122,7 @@ class Config:
             "python": PythonRulesDetector,
             "javascript": JavaScriptRulesDetector,
             "php": PhpRulesDetector,
+            "go": GoRulesDetector,
             "templates": TemplatesDetector,
             "workflows": WorkflowsDetector,
             "containers": ContainersDetector,
