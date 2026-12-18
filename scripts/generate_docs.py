@@ -53,6 +53,8 @@ DETECTORS = {
     "javascript": "JavaScript and TypeScript code",
     "php": "PHP code",
     "go": "Go code",
+    "java": "Java and Kotlin code",
+    "csharp": "C# code",
     "templates": "HTML templates",
     "workflows": "GitHub Actions workflows",
     "containers": "Dockerfile, Compose and Kubernetes",
@@ -66,7 +68,8 @@ DETECTORS = {
 FENCES = {
     ".py": "python", ".js": "javascript", ".ts": "typescript", ".json": "json",
     ".yml": "yaml", ".yaml": "yaml", ".tf": "hcl", ".sql": "sql",
-    ".php": "php", ".go": "go", ".sh": "bash", ".ps1": "powershell",
+    ".php": "php", ".go": "go", ".java": "java", ".kt": "kotlin", ".cs": "csharp",
+    ".sh": "bash", ".ps1": "powershell",
 }  # fmt: skip
 PLACEHOLDER = re.compile(r"@@([A-Z0-9_]+)@@")
 

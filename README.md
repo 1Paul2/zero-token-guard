@@ -90,6 +90,9 @@ comes from the `CLAUDE.md` rules, which make Claude write more careful code; `in
     injection, cross-site scripting, unsafe `unserialize`, files chosen by the user;
   - vulnerability rules for Go (net/http, gin, echo, fiber, GORM): SQL and command injection,
     HTML with input, paths and addresses of the user, and `InsecureSkipVerify`;
+  - vulnerability rules for Java and Kotlin (Spring, servlets, JDBC, JPA) and C# (ASP.NET Core,
+    Entity Framework, Dapper): SQL and command injection, unsafe deserialization, XML
+    parsers that read external entities, and certificate checks that accept every server;
   - rules for GitHub Actions workflows: script injection, code of a pull request run with
     secrets, actions that can change, and secrets in logs and command lines;
   - rules for Dockerfiles, Compose and Kubernetes: downloaded scripts, privileged
@@ -314,6 +317,8 @@ python = true
 javascript = true
 php = true
 go = true
+java = true              # Java and Kotlin
+csharp = true
 templates = true         # HTML templates (Jinja2, Django, EJS, Handlebars...)
 workflows = true         # GitHub Actions workflows
 containers = true        # Dockerfile, Compose and Kubernetes files
@@ -364,14 +369,14 @@ pairs of vulnerable and safe programs.
 
 | Category | Status | Rules or reason |
 |---|---|---|
-| A01 Broken Access Control | Covered | [46 rules](docs/rules.md): ZTG-AGT ×1, ZTG-FB ×3, ZTG-GHA ×1, ZTG-GO ×3, ZTG-JS ×10, ZTG-PHP ×3, ZTG-PII ×7, ZTG-PY ×8, ZTG-SB ×4, ZTG-SEC ×1, ZTG-SH ×1, ZTG-TF ×4 |
-| A02 Security Misconfiguration | Covered | [22 rules](docs/rules.md): ZTG-AGT ×1, ZTG-CTR ×6, ZTG-GHA ×1, ZTG-JS ×5, ZTG-PHP ×1, ZTG-PY ×7, ZTG-TF ×1 |
+| A01 Broken Access Control | Covered | [54 rules](docs/rules.md): ZTG-AGT ×1, ZTG-CS ×3, ZTG-FB ×3, ZTG-GHA ×1, ZTG-GO ×3, ZTG-JAVA ×5, ZTG-JS ×10, ZTG-PHP ×3, ZTG-PII ×7, ZTG-PY ×8, ZTG-SB ×4, ZTG-SEC ×1, ZTG-SH ×1, ZTG-TF ×4 |
+| A02 Security Misconfiguration | Covered | [24 rules](docs/rules.md): ZTG-AGT ×1, ZTG-CS ×1, ZTG-CTR ×6, ZTG-GHA ×1, ZTG-JAVA ×1, ZTG-JS ×5, ZTG-PHP ×1, ZTG-PY ×7, ZTG-TF ×1 |
 | A03 Software Supply Chain Failures | Covered | [7 rules](docs/rules.md): ZTG-PKG ×6, ZTG-SB ×1 |
-| A04 Cryptographic Failures | Covered | [24 rules](docs/rules.md): ZTG-AGT ×1, ZTG-GO ×2, ZTG-JS ×9, ZTG-PHP ×2, ZTG-PY ×9, ZTG-SEC ×1 |
-| A05 Injection | Covered | [33 rules](docs/rules.md): ZTG-GHA ×1, ZTG-GO ×4, ZTG-JS ×9, ZTG-PHP ×5, ZTG-PY ×11, ZTG-SH ×1, ZTG-TPL ×2 |
+| A04 Cryptographic Failures | Covered | [28 rules](docs/rules.md): ZTG-AGT ×1, ZTG-CS ×2, ZTG-GO ×2, ZTG-JAVA ×2, ZTG-JS ×9, ZTG-PHP ×2, ZTG-PY ×9, ZTG-SEC ×1 |
+| A05 Injection | Covered | [40 rules](docs/rules.md): ZTG-CS ×3, ZTG-GHA ×1, ZTG-GO ×4, ZTG-JAVA ×4, ZTG-JS ×9, ZTG-PHP ×5, ZTG-PY ×11, ZTG-SH ×1, ZTG-TPL ×2 |
 | A06 Insecure Design | Covered | [8 rules](docs/rules.md): ZTG-JS ×5, ZTG-PHP ×1, ZTG-PY ×2 |
-| A07 Authentication Failures | Covered | [61 rules](docs/rules.md): ZTG-CTR ×1, ZTG-GO ×1, ZTG-JS ×8, ZTG-PHP ×1, ZTG-PY ×5, ZTG-SEC ×44, ZTG-SH ×1 |
-| A08 Software or Data Integrity Failures | Covered | [29 rules](docs/rules.md): ZTG-AGT ×2, ZTG-CTR ×2, ZTG-GHA ×3, ZTG-JS ×4, ZTG-PHP ×2, ZTG-PKG ×4, ZTG-PY ×7, ZTG-SH ×2, ZTG-UNI ×3 |
+| A07 Authentication Failures | Covered | [63 rules](docs/rules.md): ZTG-CS ×1, ZTG-CTR ×1, ZTG-GO ×1, ZTG-JAVA ×1, ZTG-JS ×8, ZTG-PHP ×1, ZTG-PY ×5, ZTG-SEC ×44, ZTG-SH ×1 |
+| A08 Software or Data Integrity Failures | Covered | [31 rules](docs/rules.md): ZTG-AGT ×2, ZTG-CS ×1, ZTG-CTR ×2, ZTG-GHA ×3, ZTG-JAVA ×1, ZTG-JS ×4, ZTG-PHP ×2, ZTG-PKG ×4, ZTG-PY ×7, ZTG-SH ×2, ZTG-UNI ×3 |
 | A09 Security Logging and Alerting Failures | Covered | [ZTG-GHA-006](docs/rules.md#ztg-gha-006-secret-printed-in-a-workflow-log), [ZTG-JS-006](docs/rules.md#ztg-js-006-secret-written-to-a-log), [ZTG-PY-007](docs/rules.md#ztg-py-007-secret-written-to-a-log), [ZTG-PY-053](docs/rules.md#ztg-py-053-text-of-the-request-written-to-a-log-as-it-is) |
 | A10 Mishandling of Exceptional Conditions | Covered | [5 rules](docs/rules.md): ZTG-JS ×2, ZTG-PY ×3 |
 
@@ -379,29 +384,29 @@ pairs of vulnerable and safe programs.
 
 | # | Weakness | Status | Rules or reason |
 |---|---|---|---|
-| 1 | CWE-79 Cross-site scripting | Covered | [8 rules](docs/rules.md): ZTG-GO ×2, ZTG-JS ×2, ZTG-PHP ×1, ZTG-PY ×1, ZTG-TPL ×2 |
-| 2 | CWE-89 SQL injection | Covered | [ZTG-GO-001](docs/rules.md#ztg-go-001-sql-injection), [ZTG-JS-004](docs/rules.md#ztg-js-004-sql-injection), [ZTG-PHP-001](docs/rules.md#ztg-php-001-sql-injection), [ZTG-PY-001](docs/rules.md#ztg-py-001-sql-injection) |
-| 3 | CWE-352 Cross-site request forgery | Covered | [ZTG-JS-033](docs/rules.md#ztg-js-033-oauth-login-without-state), [ZTG-PY-011](docs/rules.md#ztg-py-011-csrf-protection-turned-off), [ZTG-PY-039](docs/rules.md#ztg-py-039-oauth-login-without-state) |
-| 4 | CWE-862 Missing authorization | Covered | [6 rules](docs/rules.md): ZTG-FB ×3, ZTG-SB ×3 |
+| 1 | CWE-79 Cross-site scripting | Covered | [10 rules](docs/rules.md): ZTG-CS ×1, ZTG-GO ×2, ZTG-JAVA ×1, ZTG-JS ×2, ZTG-PHP ×1, ZTG-PY ×1, ZTG-TPL ×2 |
+| 2 | CWE-89 SQL injection | Covered | [6 rules](docs/rules.md): ZTG-CS ×1, ZTG-GO ×1, ZTG-JAVA ×1, ZTG-JS ×1, ZTG-PHP ×1, ZTG-PY ×1 |
+| 3 | CWE-352 Cross-site request forgery | Covered | [ZTG-JAVA-010](docs/rules.md#ztg-java-010-csrf-protection-turned-off), [ZTG-JS-033](docs/rules.md#ztg-js-033-oauth-login-without-state), [ZTG-PY-011](docs/rules.md#ztg-py-011-csrf-protection-turned-off), [ZTG-PY-039](docs/rules.md#ztg-py-039-oauth-login-without-state) |
+| 4 | CWE-862 Missing authorization | Covered | [7 rules](docs/rules.md): ZTG-FB ×3, ZTG-JAVA ×1, ZTG-SB ×3 |
 | 5 | CWE-787 Out-of-bounds write | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
-| 6 | CWE-22 Path traversal | Covered | [6 rules](docs/rules.md): ZTG-GO ×1, ZTG-JS ×2, ZTG-PHP ×1, ZTG-PY ×2 |
+| 6 | CWE-22 Path traversal | Covered | [8 rules](docs/rules.md): ZTG-CS ×1, ZTG-GO ×1, ZTG-JAVA ×1, ZTG-JS ×2, ZTG-PHP ×1, ZTG-PY ×2 |
 | 7 | CWE-416 Use after free | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 8 | CWE-125 Out-of-bounds read | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
-| 9 | CWE-78 OS command injection | Covered | [5 rules](docs/rules.md): ZTG-GHA ×1, ZTG-GO ×1, ZTG-JS ×1, ZTG-PHP ×1, ZTG-PY ×1 |
+| 9 | CWE-78 OS command injection | Covered | [7 rules](docs/rules.md): ZTG-CS ×1, ZTG-GHA ×1, ZTG-GO ×1, ZTG-JAVA ×1, ZTG-JS ×1, ZTG-PHP ×1, ZTG-PY ×1 |
 | 10 | CWE-94 Code injection | Covered | [ZTG-JS-001](docs/rules.md#ztg-js-001-code-injection-with-evalfunction), [ZTG-PHP-008](docs/rules.md#ztg-php-008-code-injection), [ZTG-PY-002](docs/rules.md#ztg-py-002-code-injection-with-evalexec), [ZTG-SH-003](docs/rules.md#ztg-sh-003-arguments-of-the-script-run-as-code) |
 | 11 | CWE-120 Classic buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 12 | CWE-434 Unrestricted upload of dangerous files | Covered | [ZTG-JS-039](docs/rules.md#ztg-js-039-upload-saved-in-a-public-folder-with-the-clients-name), [ZTG-JS-040](docs/rules.md#ztg-js-040-upload-saved-with-the-clients-file-name), [ZTG-JS-041](docs/rules.md#ztg-js-041-upload-without-limits-of-size-or-type), [ZTG-PHP-013](docs/rules.md#ztg-php-013-upload-saved-with-the-name-of-the-client) |
 | 13 | CWE-476 NULL pointer dereference | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 14 | CWE-121 Stack-based buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
-| 15 | CWE-502 Deserialization of untrusted data | Covered | [ZTG-PHP-004](docs/rules.md#ztg-php-004-unsafe-deserialization), [ZTG-PY-005](docs/rules.md#ztg-py-005-unsafe-deserialization), [ZTG-PY-019](docs/rules.md#ztg-py-019-ai-model-that-can-run-code-when-it-is-loaded) |
+| 15 | CWE-502 Deserialization of untrusted data | Covered | [5 rules](docs/rules.md): ZTG-CS ×1, ZTG-JAVA ×1, ZTG-PHP ×1, ZTG-PY ×2 |
 | 16 | CWE-122 Heap-based buffer overflow | Out of scope | Memory error of C and C++; Python and JavaScript manage memory themselves |
 | 17 | CWE-863 Incorrect authorization | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 18 | CWE-20 Improper input validation | Out of scope | A whole family of checks, not one line; its concrete cases (injection, path traversal, SSRF) have rules |
 | 19 | CWE-284 Improper access control | Covered | [ZTG-TF-001](docs/rules.md#ztg-tf-001-administration-or-database-port-open-to-the-internet), [ZTG-TF-004](docs/rules.md#ztg-tf-004-database-reachable-from-the-internet) |
 | 20 | CWE-200 Exposure of sensitive information | Covered | [11 rules](docs/rules.md): ZTG-AGT ×1, ZTG-JS ×2, ZTG-PII ×7, ZTG-SEC ×1 |
 | 21 | CWE-306 Missing authentication for a critical function | Covered | [ZTG-JS-034](docs/rules.md#ztg-js-034-websocket-without-login), [ZTG-JS-044](docs/rules.md#ztg-js-044-route-that-changes-data-without-a-login-check), [ZTG-PY-040](docs/rules.md#ztg-py-040-websocket-without-login), [ZTG-PY-043](docs/rules.md#ztg-py-043-route-that-changes-data-without-a-login-check) |
-| 22 | CWE-918 Server-side request forgery | Covered | [ZTG-GO-005](docs/rules.md#ztg-go-005-server-side-request-forgery), [ZTG-JS-009](docs/rules.md#ztg-js-009-server-side-request-forgery), [ZTG-PHP-007](docs/rules.md#ztg-php-007-server-side-request-forgery), [ZTG-PY-010](docs/rules.md#ztg-py-010-server-side-request-forgery) |
-| 23 | CWE-77 Command injection | Covered | [5 rules](docs/rules.md): ZTG-GHA ×1, ZTG-GO ×1, ZTG-JS ×1, ZTG-PHP ×1, ZTG-PY ×1 |
+| 22 | CWE-918 Server-side request forgery | Covered | [6 rules](docs/rules.md): ZTG-CS ×1, ZTG-GO ×1, ZTG-JAVA ×1, ZTG-JS ×1, ZTG-PHP ×1, ZTG-PY ×1 |
+| 23 | CWE-77 Command injection | Covered | [7 rules](docs/rules.md): ZTG-CS ×1, ZTG-GHA ×1, ZTG-GO ×1, ZTG-JAVA ×1, ZTG-JS ×1, ZTG-PHP ×1, ZTG-PY ×1 |
 | 24 | CWE-639 Authorization bypass through a user-controlled key | Out of scope | Depends on who may do what in the app; the code alone does not show it |
 | 25 | CWE-770 Resources allocated without limits | Covered | [ZTG-JS-042](docs/rules.md#ztg-js-042-rate-limit-defined-but-never-used), [ZTG-PY-042](docs/rules.md#ztg-py-042-rate-limit-defined-but-never-used) |
 
