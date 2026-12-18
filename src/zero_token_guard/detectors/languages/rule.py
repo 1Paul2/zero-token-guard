@@ -6,6 +6,7 @@ import bisect
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import ClassVar
 
 from zero_token_guard.detectors.base import Detector, SourceFile
@@ -110,20 +111,25 @@ class LanguageDetector(Detector):
     settings: ClassVar[tuple[Setting, ...]] = ()
     queries: ClassVar[Queries]
 
+    def language_for(self, _path: Path) -> Language:
+        """How the file is written: Java and Kotlin share their rules, for example."""
+        return self.language
+
     def more(self, code: Code) -> Iterator[tuple[Rule, int]]:
         """The rules of the language that need more than a call or a line."""
         return iter(())
 
     def scan(self, source: SourceFile) -> list[Finding]:
-        code = read(source.text, self.language.syntax, source.path)
+        language = self.language_for(source.path)
+        code = read(source.text, language.syntax, source.path)
         line_starts = [0] + [m.end() for m in re.finditer("\n", source.text)]
         found = {
             (bisect.bisect_right(line_starts, offset), rule.rule_id): rule
-            for rule, offset in self._find(code)
+            for rule, offset in self._find(code, language)
         }
         return [rule.finding(source.path, line) for (line, _), rule in sorted(found.items())]
 
-    def _find(self, code: Code) -> Iterator[tuple[Rule, int]]:
+    def _find(self, code: Code, language: Language) -> Iterator[tuple[Rule, int]]:
         for setting in self.settings:
             for match in setting.pattern.finditer(code.text if setting.in_text else code.code):
                 around = code.string_around(match.start())
@@ -131,7 +137,7 @@ class LanguageDetector(Detector):
                     yield setting.rule, match.start()
         yield from self.more(code)
         steps: list[tuple[int, int, Callable[[], bool], Rule]] = []
-        flow = Flow(code, self.language)
+        flow = Flow(code, language)
         for sink in self.sinks:
             for match in sink.call.finditer(code.code):
                 steps.append(
@@ -166,7 +172,7 @@ class LanguageDetector(Detector):
                 match.end(),
                 lambda m=match: m.group("name") in known and self._piece(flow, m.end()),
             )
-        for match in self.language.assign.finditer(code.live):
+        for match in flow.language.assign.finditer(code.live):
             yield match.end(), lambda m=match: self._added(flow, m, known)
 
     def _starts_query(self, flow: Flow, start: int, known: set[str]) -> bool:
@@ -179,7 +185,7 @@ class LanguageDetector(Detector):
             end = matching(code.code, start)
             end = len(code.code) if end is None else end
         else:
-            end = value_end(code, start, self.language.line_ends, commas=True)
+            end = value_end(code, start, flow.language.line_ends, commas=True)
         if not looks_like_sql(code.words(start, end)):
             return False
         line = code.code[code.code.rfind("\n", 0, start) + 1 : start]
@@ -190,17 +196,17 @@ class LanguageDetector(Detector):
 
     def _piece(self, flow: Flow, start: int) -> bool:
         """The text of a call that gets a part of a query is built with a value."""
-        end = value_end(flow.code, start, self.language.line_ends, commas=True)
+        end = value_end(flow.code, start, flow.language.line_ends, commas=True)
         return self._has_value(flow, start, end, False)
 
     def _added(self, flow: Flow, match: re.Match[str], known: set[str]) -> bool:
         """`$sql .= " AND name = '$name'"`."""
-        names = self.language.word.findall(match.group("names"))
+        names = flow.language.word.findall(match.group("names"))
         if not known & set(names):
             return False
-        end = value_end(flow.code, match.end(), self.language.line_ends)
+        end = value_end(flow.code, match.end(), flow.language.line_ends)
         value = flow.code.code[match.end() : end]
-        if match.group("op") in {"=", ":="} and not known & set(self.language.word.findall(value)):
+        if match.group("op") in {"=", ":="} and not known & set(flow.language.word.findall(value)):
             return False  # a new text: if it is a query, its first string says it
         return bool(flow.code.strings_in(match.end(), end)) and self._has_value(
             flow, match.end(), end, False
@@ -280,7 +286,8 @@ def _is_hit(flow: Flow, sink: Sink, match: re.Match[str]) -> bool:
                 if not _text_before(code, a, value.offset).strip():
                     continue
             elif sink.where == AT_START and (
-                value.kind == LATER_INPUT or not starts_with(code, a, value.offset)
+                value.kind == LATER_INPUT
+                or not starts_with(code, a, value.offset, flow.language.same_text)
             ):
                 continue
             elif sink.where == AFTER_TEXT and not code.words(a, value.offset).strip():

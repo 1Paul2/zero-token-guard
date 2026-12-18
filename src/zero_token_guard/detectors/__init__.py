@@ -9,7 +9,9 @@ from zero_token_guard.detectors.containers import ContainersDetector
 from zero_token_guard.detectors.firebase import FirebaseDetector
 from zero_token_guard.detectors.hidden_text import HiddenTextDetector
 from zero_token_guard.detectors.javascript.detector import JavaScriptRulesDetector
+from zero_token_guard.detectors.languages.csharp import CSharpRulesDetector
 from zero_token_guard.detectors.languages.go import GoRulesDetector
+from zero_token_guard.detectors.languages.java import JavaRulesDetector
 from zero_token_guard.detectors.languages.php import PhpRulesDetector
 from zero_token_guard.detectors.packages.osv import VulnerabilitiesDetector
 from zero_token_guard.detectors.packages.registry import PackagesDetector
@@ -25,11 +27,13 @@ from zero_token_guard.detectors.workflows import WorkflowsDetector
 
 __all__ = [
     "AgentConfigDetector",
+    "CSharpRulesDetector",
     "ContainersDetector",
     "Detector",
     "FirebaseDetector",
     "GoRulesDetector",
     "HiddenTextDetector",
+    "JavaRulesDetector",
     "JavaScriptRulesDetector",
     "PackagesDetector",
     "PersonalDataDetector",
@@ -60,6 +64,8 @@ def default_detectors() -> list[Detector]:
         JavaScriptRulesDetector(),
         PhpRulesDetector(),
         GoRulesDetector(),
+        JavaRulesDetector(),
+        CSharpRulesDetector(),
         TemplatesDetector(),
         WorkflowsDetector(),
         ContainersDetector(),

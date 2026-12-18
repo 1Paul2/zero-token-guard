@@ -156,7 +156,8 @@ class Flow:
         kinds = {value.kind for value in values}
         kind = INPUT if INPUT in kinds else LATER_INPUT if LATER_INPUT in kinds else None
         kind = kind or (TEXT if kinds else None)
-        if kind == INPUT and not starts_with(self.code, match.end(), values[0].offset):
+        same = self.language.same_text
+        if kind == INPUT and not starts_with(self.code, match.end(), values[0].offset, same):
             kind = LATER_INPUT
         names = self.language.word.findall(match.group("names"))
         if self.state.names or kind:
@@ -224,9 +225,11 @@ class Flow:
 NO_SERVER_YET = re.compile(r"[\s'\"]*(?:location\s*:\s*)?(?:[a-z]+://)?[^/?#\s]*\s*", re.IGNORECASE)
 
 
-def starts_with(code: Code, start: int, offset: int) -> bool:
+# Correccion - Poll: a call that keeps the text, such as URI.create(url), does not count as a value
+def starts_with(code: Code, start: int, offset: int, same_text: re.Pattern[str] = NOTHING) -> bool:
     """The value at `offset` is the start of the text, or comes right after `https://`."""
-    if re.search(r"[A-Za-z_]\w*", code.live[start:offset].replace("new", "")):
+    before = same_text.sub(" ", code.live[start:offset])
+    if re.search(r"[A-Za-z_]\w*", before.replace("new", "")):
         return False  # a value of the program comes first, such as its own address
     return NO_SERVER_YET.fullmatch(code.words(start, offset)) is not None
 
@@ -239,7 +242,11 @@ def functions(code: Code, language: Language) -> Iterator[Function]:
             continue
         parameters = []
         if bracket:
-            before = code.text[match.start() : match.end()]
+            # The function and what is written right before it: `@GetMapping("/a")`.
+            line = max(
+                code.code.rfind(";", 0, match.start()), code.code.rfind("}", 0, match.start())
+            )
+            before = code.text[max(line + 1, match.start() - 400) : match.end()]
             for a, b in split(code.code, match.end(), close):
                 found = language.parameter(code.text[a:b].strip(), before)
                 if found:

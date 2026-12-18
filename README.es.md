@@ -93,6 +93,10 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     comandos, cross-site scripting, `unserialize` inseguro y archivos elegidos por el usuario;
   - reglas de vulnerabilidades para Go (net/http, gin, echo, fiber, GORM): inyección SQL y de
     comandos, HTML con entrada, rutas y direcciones del usuario, e `InsecureSkipVerify`;
+  - reglas de vulnerabilidades para Java y Kotlin (Spring, servlets, JDBC, JPA) y C# (ASP.NET
+    Core, Entity Framework, Dapper): inyección SQL y de comandos, deserialización insegura,
+    lectores de XML que leen entidades externas y revisiones de certificados que aceptan
+    cualquier servidor;
   - reglas para workflows de GitHub Actions: inyección en scripts, código de un pull request
     ejecutado con secretos, acciones que pueden cambiar y secretos en logs y líneas de
     comandos;
@@ -328,6 +332,8 @@ python = true
 javascript = true
 php = true
 go = true
+java = true              # Java y Kotlin
+csharp = true
 templates = true         # plantillas HTML (Jinja2, Django, EJS, Handlebars...)
 workflows = true         # workflows de GitHub Actions
 containers = true        # archivos Dockerfile, Compose y Kubernetes
