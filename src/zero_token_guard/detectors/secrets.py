@@ -204,7 +204,8 @@ NOT_A_PASSWORD = frozenset(
 )  # fmt: skip
 #: Languages where `name = "value"` gives a value to a variable.
 CODE_EXTENSIONS = frozenset(
-    {".py", ".pyw", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".java", ".kt", ".cs", ".go",
+    {".py", ".pyw", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts",
+     ".java", ".kt", ".cs", ".go",
      ".rb", ".php", ".rs", ".swift", ".scala", ".sh", ".ps1", ".toml", ".ini", ".cfg", ".conf"}
 )  # fmt: skip
 
@@ -651,7 +652,20 @@ PUBLIC_BY_DESIGN = re.compile(
 )
 #: Files whose code goes to the browser.
 BROWSER_CODE_EXTENSIONS = frozenset(
-    {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".html"}
+    {
+        ".js",
+        ".jsx",
+        ".ts",
+        ".tsx",
+        ".mjs",
+        ".cjs",
+        ".mts",
+        ".cts",
+        ".vue",
+        ".svelte",
+        ".astro",
+        ".html",
+    }
 )
 ENV_DEFINITION = re.compile(r"^[ \t]*(?:export[ \t]+)?([A-Za-z0-9_]+)[ \t]*=", re.MULTILINE)
 #: `'use client'` at the top of a React component: the whole file runs in the browser.

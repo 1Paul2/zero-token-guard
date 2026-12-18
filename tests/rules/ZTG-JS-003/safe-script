@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+const { execFile } = require("child_process");
+
+execFile("convert", [process.argv[2], "out.png"]);

@@ -63,7 +63,7 @@ The first version people can install and use (`pip install zero-token-guard`).
   without a hash, versions `*` and `latest`, and `--extra-index-url`, which lets a public
   package replace an internal one.
 - **Python** (54 rules, using `ast`), also in the code cells of Jupyter notebooks, reported
-  with their cell: SQL injection, code injection, OS command injection,
+  with their cell, and in scripts without an extension whose first line runs Python: SQL injection, code injection, OS command injection,
   TLS verification turned off, unsafe deserialization, debug mode left on (Django settings
   and Flask `app.run(debug=True)`), secrets in logs, tracebacks sent to the client, path
   traversal, server-side request forgery, open redirects, CSRF protection turned off, HTML
@@ -89,8 +89,9 @@ The first version people can install and use (`pip install zero-token-guard`).
   session tokens without an expiry, Django sites that answer to any name, forms,
   serializers that accept every field, archives of the request read without a size limit and
   routes that change data without the login check that other routes of the file have.
-- **JavaScript and TypeScript** (53 rules), also in the scripts of `.vue`, `.svelte`,
-  `.astro` and `.html` files, where `v-html`, `{@html}` and `set:html` count as HTML
+- **JavaScript and TypeScript** (53 rules), also in `.mts` and `.cts` files, in scripts
+  without an extension whose first line runs Node, Deno or Bun, and in the scripts of `.vue`,
+  `.svelte`, `.astro` and `.html` files, where `v-html`, `{@html}` and `set:html` count as HTML
   insertions: code injection, cross-site scripting, OS command
   injection, SQL injection (template strings and `+`), TLS verification turned off, secrets
   in logs, error stacks sent to the client, path traversal, server-side request forgery,
