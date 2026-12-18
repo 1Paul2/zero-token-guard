@@ -13,6 +13,7 @@ from zero_token_guard.detectors.languages.csharp import CSharpRulesDetector
 from zero_token_guard.detectors.languages.go import GoRulesDetector
 from zero_token_guard.detectors.languages.java import JavaRulesDetector
 from zero_token_guard.detectors.languages.php import PhpRulesDetector
+from zero_token_guard.detectors.languages.ruby import RubyRulesDetector
 from zero_token_guard.detectors.packages.osv import VulnerabilitiesDetector
 from zero_token_guard.detectors.packages.registry import PackagesDetector
 from zero_token_guard.detectors.packages.sources import SourcesDetector
@@ -39,6 +40,7 @@ __all__ = [
     "PersonalDataDetector",
     "PhpRulesDetector",
     "PythonRulesDetector",
+    "RubyRulesDetector",
     "SecretsDetector",
     "ShellDetector",
     "SourcesDetector",
@@ -66,6 +68,7 @@ def default_detectors() -> list[Detector]:
         GoRulesDetector(),
         JavaRulesDetector(),
         CSharpRulesDetector(),
+        RubyRulesDetector(),
         TemplatesDetector(),
         WorkflowsDetector(),
         ContainersDetector(),

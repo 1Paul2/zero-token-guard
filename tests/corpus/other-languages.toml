@@ -103,7 +103,6 @@ class Reader {
 cwe = "CWE-89"
 name = "Rails, SQL from params"
 path = "users_controller.rb"
-gap = 166
 vulnerable = '''
 def show
   @user = User.where("name = '#{params[:name]}'").first
