@@ -288,10 +288,25 @@ zero-token-guard scan --staged               # lo que `git commit` guardaría
 zero-token-guard scan --min-severity medium  # reporta también los hallazgos medios
 zero-token-guard scan --agent-config         # solo la configuración e instrucciones de agentes:
                                              # úsalo antes de abrir un proyecto ajeno
+zero-token-guard scan --format json          # para otras herramientas
+zero-token-guard scan --format sarif --output results.sarif   # para el code scanning de GitHub
 ```
 
 Una revisión manual lista todos los hallazgos con su severidad, nunca oculta un hallazgo que ya
 reportó y no tiene límite de tiempo. El archivo de configuración (más abajo) sí se aplica.
+
+`--format json` y `--format sarif` (SARIF 2.1.0) se arman con el mismo texto fijo que la lista
+para personas: regla, CWE, categoría OWASP, arreglo y lugar. El código encontrado nunca se
+escribe, así que un reporte nunca contiene un secreto. Los códigos de salida son los mismos en
+todos los formatos. Para ver los hallazgos en la pestaña Security de un repositorio de GitHub:
+
+```yaml
+- run: zero-token-guard scan --format sarif --output results.sarif
+  continue-on-error: true
+- uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: results.sarif
+```
 
 | Código de salida | Significado |
 |---|---|

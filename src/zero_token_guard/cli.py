@@ -31,8 +31,8 @@ def build_parser() -> argparse.ArgumentParser:
         "scan",
         help="Scan files, folders or the staged changes, and list every finding.",
         description="Scan files and folders (default: the current folder) or, with --staged, "
-        "what git would commit. Exit codes: 0 = no problems, 1 = problems found, "
-        "2 = the scan could not run.",
+        "what git would commit. Exit codes, the same in every format: 0 = no problems, "
+        "1 = problems found, 2 = the scan could not run.",
     )
     scan.add_argument("paths", nargs="*", help="files or folders to scan (default: .)")
     scan.add_argument(
@@ -49,6 +49,13 @@ def build_parser() -> argparse.ArgumentParser:
         choices=SEVERITIES,
         help="lowest severity to report (default: the config file's, else high)",
     )
+    scan.add_argument(
+        "--format",
+        choices=("text", "json", "sarif"),
+        default="text",
+        help="text for people (default), json, or sarif for GitHub code scanning",
+    )
+    scan.add_argument("--output", metavar="FILE", help="write the report to FILE, not stdout")
     install = commands.add_parser(
         "install",
         help="Add the hook to Claude Code's settings (this project, --global) or --git-hook.",
@@ -120,13 +127,21 @@ def utf8_output() -> None:
 
 
 # Correccion - Poll: the output encoding is now set for every command in main()
+# Correccion - Poll: the report can be JSON or SARIF, and go to a file (#123)
 def run_scan(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
     from zero_token_guard.findings import Severity
     from zero_token_guard.scan import run_scan as scan
 
     severity = Severity.parse(args.min_severity) if args.min_severity else None
     return scan(
-        args.paths, staged=args.staged, min_severity=severity, agent_config=args.agent_config
+        args.paths,
+        staged=args.staged,
+        min_severity=severity,
+        agent_config=args.agent_config,
+        output_format=args.format,
+        output=Path(args.output) if args.output else None,
     )
 
 
