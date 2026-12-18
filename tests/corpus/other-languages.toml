@@ -67,7 +67,6 @@ var config = &tls.Config{MinVersion: tls.VersionTLS12}
 cwe = "CWE-89"
 name = "Java, SQL by concatenation"
 path = "Users.java"
-gap = 165
 vulnerable = '''
 class Users {
   ResultSet find(HttpServletRequest request) throws SQLException {
@@ -89,7 +88,6 @@ class Users {
 cwe = "CWE-502"
 name = "C#, BinaryFormatter"
 path = "Reader.cs"
-gap = 165
 vulnerable = '''
 class Reader {
   object Read(Stream stream) => new BinaryFormatter().Deserialize(stream);
