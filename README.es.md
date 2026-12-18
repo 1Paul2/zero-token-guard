@@ -97,6 +97,9 @@ escriba código más cuidadoso; `install --no-claude-md` instala solo el hook.
     Core, Entity Framework, Dapper): inyección SQL y de comandos, deserialización insegura,
     lectores de XML que leen entidades externas y revisiones de certificados que aceptan
     cualquier servidor;
+  - reglas de vulnerabilidades para Ruby y Rails: inyección SQL y de comandos, `html_safe` y
+    `raw` con entrada, `Marshal.load`, `send` y `constantize` de la petición, `params.permit!`
+    y la protección CSRF apagada;
   - reglas para workflows de GitHub Actions: inyección en scripts, código de un pull request
     ejecutado con secretos, acciones que pueden cambiar y secretos en logs y líneas de
     comandos;
@@ -334,6 +337,7 @@ php = true
 go = true
 java = true              # Java y Kotlin
 csharp = true
+ruby = true
 templates = true         # plantillas HTML (Jinja2, Django, EJS, Handlebars...)
 workflows = true         # workflows de GitHub Actions
 containers = true        # archivos Dockerfile, Compose y Kubernetes

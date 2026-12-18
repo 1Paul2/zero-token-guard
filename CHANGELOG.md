@@ -36,7 +36,7 @@ The first version people can install and use (`pip install zero-token-guard`).
 - The same command also works as a hook for OpenAI Codex and Gemini CLI, with a manual setup
   ([docs/other-agents.md](docs/other-agents.md)).
 
-### Checks (264 rules)
+### Checks (278 rules)
 
 - **Secrets** (46 rules): cloud, Git hosting, payment, AI and messaging API keys, private
   keys, passwords in code and connection URLs, JSON Web Tokens, tokens of newer services
@@ -144,6 +144,13 @@ The first version people can install and use (`pip install zero-token-guard`).
   value, path traversal, server-side request forgery, `BinaryFormatter` and `TypeNameHandling`
   of Json.NET, `XmlUrlResolver`, certificate checks that accept every server, open redirects,
   passwords stored with a fast hash and tokens made with `System.Random`.
+- **Ruby** (14 rules), with Rails and Sinatra: SQL injection (`where`, `order` and whole
+  queries, also in heredocs), `html_safe` and `raw` with input, commands built with a value
+  (also between back quotes), `eval` and `render inline:`, `send` and `constantize` of the
+  request, `Marshal.load` and `YAML.load`, path traversal, server-side request forgery, open
+  redirects, TLS verification turned off, passwords stored with a fast hash, tokens made with
+  `rand` and, with medium severity, `params.permit!` and CSRF protection turned off for a whole
+  controller. Only the request counts as input: Ruby says nothing of the type of a parameter.
 - **HTML templates** (2 rules): values inserted without escaping in Jinja2, Django,
   Nunjucks and Twig (`|safe`, `|raw`, `{% autoescape off %}`), Handlebars and Mustache
   (`{{{ }}}`), EJS (`<%- %>`), Blade (`{!! !!}`) and ERB (`raw`, `html_safe`). HTML prepared by

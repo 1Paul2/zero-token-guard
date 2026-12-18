@@ -54,6 +54,7 @@ from zero_token_guard.detectors import (
     PersonalDataDetector,
     PhpRulesDetector,
     PythonRulesDetector,
+    RubyRulesDetector,
     SecretsDetector,
     ShellDetector,
     SourcesDetector,
@@ -74,8 +75,8 @@ CONFIG_NAME = ".zero-token-guard.toml"
 #: Detector names, as written in the `[detectors]` table, in the order they run.
 DETECTOR_NAMES = (
     "secrets", "personal-data", "packages", "vulnerabilities", "sources", "python",
-    "javascript", "php", "go", "java", "csharp", "templates", "workflows", "containers",
-    "supabase", "firebase", "terraform", "shell", "agent-config", "hidden-text",
+    "javascript", "php", "go", "java", "csharp", "ruby", "templates", "workflows",
+    "containers", "supabase", "firebase", "terraform", "shell", "agent-config", "hidden-text",
 )  # fmt: skip
 
 COMMIT_EMAIL_MODES = ("warn", "block", "off")
@@ -127,6 +128,7 @@ class Config:
             "go": GoRulesDetector,
             "java": JavaRulesDetector,
             "csharp": CSharpRulesDetector,
+            "ruby": RubyRulesDetector,
             "templates": TemplatesDetector,
             "workflows": WorkflowsDetector,
             "containers": ContainersDetector,
